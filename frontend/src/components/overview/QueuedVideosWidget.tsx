@@ -84,7 +84,9 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+              gridTemplateColumns: twoCol
+                ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                : 'minmax(0, 1fr)',
               gap: 1,
               maxHeight: height === 'sm' ? 140 : height === 'lg' ? 420 : 250,
               overflowY: 'auto',
@@ -99,6 +101,8 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 1.25,
+                  minWidth: 0,
+                  overflow: 'hidden',
                   p: 1.1,
                   borderRadius: 1.5,
                   backgroundColor: '#0D0D10',

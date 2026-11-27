@@ -163,7 +163,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
           )}
         </Box>
 
-        {isExpanded && trends.length > 0 && (
+        {isExpanded && trends.some((t) => t.subs_gained !== 0) && (
           <Box sx={{ mt: 'auto', pt: 1 }}>
             <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 0.5, fontSize: '0.68rem' }}>
               Daily subscriber gains

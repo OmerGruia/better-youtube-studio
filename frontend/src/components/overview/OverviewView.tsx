@@ -109,7 +109,7 @@ const WIDGET_LABELS: Record<string, string> = {
   kpi_watch_hours: 'Watch Hours',
   kpi_subs_gained: 'Subs Gained',
   kpi_vvsa_ctr: 'Avg VVSA / CTR',
-  kpi_avg_pct_viewed: 'Avg % Viewed',
+  kpi_avg_pct_viewed: 'Retention',
   kpi_breakouts: 'Breakouts',
   kpi_comments: 'Comments',
   chart_daily_views: 'Daily Views Trend',
@@ -356,6 +356,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 1,
+        minWidth: 0,
+        overflow: 'hidden',
         px: 1.1,
         py: 0.75,
         borderRadius: 1.25,
@@ -365,7 +367,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         '&:hover': { borderColor: 'rgba(255,255,255,0.16)', backgroundColor: '#141418' },
       }}
     >
-      <Typography variant="caption" noWrap sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1 }}>
+      <Typography variant="caption" noWrap sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1, minWidth: 0 }}>
         {v.title}
       </Typography>
       <Typography
@@ -397,6 +399,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         );
 
       case 'kpi_views': {
+        const hasViewTrend = trends.length > 1 && trends.some((t) => t.views > 0);
+        const maxBest = tall ? (w.size === 'full' ? 8 : 6) : w.size === 'full' ? 6 : 4;
         const bestDoing: VideoRow[] = expanded
           ? (() => {
               const eligible = videos.filter((v) => v.views >= 100);
@@ -428,7 +432,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               return pool
                 .map((v) => ({ v, score: scoreVideo(v) }))
                 .sort((a, b) => b.score - a.score)
-                .slice(0, tall ? 4 : 3)
+                .slice(0, maxBest)
                 .map((x) => x.v);
             })()
           : [];
@@ -446,6 +450,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           }
           return parts.join(' · ');
         };
+        const twoCol = w.size === 'full' && bestDoing.length > 1;
         return (
           <KpiShell
             label="Views"
@@ -454,9 +459,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             icon={<Eye size={15} strokeWidth={1.75} />}
           >
             {expanded && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 'auto' }}>
-                {trends.length > 1 && (
-                  <Box sx={{ width: '100%', height: tall ? 78 : 48 }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.1, mt: 0.75, flex: 1 }}>
+                {hasViewTrend && (
+                  <Box sx={{ width: '100%', height: tall ? 70 : 44 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={trends.slice(-28)} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
                         <Area type="monotone" dataKey="views" stroke="#7C86E3" fill="rgba(94,106,210,0.22)" strokeWidth={1.75} />
@@ -478,71 +483,82 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     >
                       Best Performing
                     </Typography>
-                    {bestDoing.map((v) => {
-                      const signal = formatBestSignal(v);
-                      return (
-                        <Box
-                          key={v.video_id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => onSelectVideo(v.video_id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') onSelectVideo(v.video_id);
-                          }}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 1,
-                            px: 1.1,
-                            py: 0.7,
-                            borderRadius: 1.25,
-                            backgroundColor: '#0D0D10',
-                            border: '1px solid rgba(255,255,255,0.06)',
-                            cursor: 'pointer',
-                            '&:hover': {
-                              borderColor: 'rgba(255,255,255,0.16)',
-                              backgroundColor: '#141418',
-                            },
-                          }}
-                        >
-                          <Typography
-                            variant="caption"
-                            noWrap
-                            sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1 }}
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: twoCol
+                          ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                          : 'minmax(0, 1fr)',
+                        gap: 0.6,
+                      }}
+                    >
+                      {bestDoing.map((v) => {
+                        const signal = formatBestSignal(v);
+                        return (
+                          <Box
+                            key={v.video_id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => onSelectVideo(v.video_id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') onSelectVideo(v.video_id);
+                            }}
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 1,
+                              minWidth: 0,
+                              px: 1.1,
+                              py: 0.65,
+                              borderRadius: 1.25,
+                              backgroundColor: '#0D0D10',
+                              border: '1px solid rgba(255,255,255,0.06)',
+                              cursor: 'pointer',
+                              '&:hover': {
+                                borderColor: 'rgba(255,255,255,0.16)',
+                                backgroundColor: '#141418',
+                              },
+                            }}
                           >
-                            {v.title}
-                          </Typography>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
-                            {signal && (
+                            <Typography
+                              variant="caption"
+                              noWrap
+                              sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1, minWidth: 0 }}
+                            >
+                              {v.title}
+                            </Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+                              {signal && (
+                                <Typography
+                                  variant="caption"
+                                  className="tabular-nums"
+                                  sx={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 600,
+                                    color: '#4ADE80',
+                                    backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                                    border: '1px solid rgba(34, 197, 94, 0.22)',
+                                    borderRadius: 1,
+                                    px: 0.65,
+                                    py: 0.1,
+                                  }}
+                                >
+                                  {signal}
+                                </Typography>
+                              )}
                               <Typography
                                 variant="caption"
                                 className="tabular-nums"
-                                sx={{
-                                  fontSize: '0.66rem',
-                                  fontWeight: 600,
-                                  color: '#4ADE80',
-                                  backgroundColor: 'rgba(34, 197, 94, 0.1)',
-                                  border: '1px solid rgba(34, 197, 94, 0.22)',
-                                  borderRadius: 1,
-                                  px: 0.65,
-                                  py: 0.1,
-                                }}
+                                sx={{ color: '#FAFAFA', fontWeight: 600 }}
                               >
-                                {signal}
+                                {formatCompactNumber(v.views)}
                               </Typography>
-                            )}
-                            <Typography
-                              variant="caption"
-                              className="tabular-nums"
-                              sx={{ color: '#FAFAFA', fontWeight: 600 }}
-                            >
-                              {formatCompactNumber(v.views)}
-                            </Typography>
+                            </Box>
                           </Box>
-                        </Box>
-                      );
-                    })}
+                        );
+                      })}
+                    </Box>
                   </Box>
                 )}
               </Box>
@@ -556,12 +572,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           (kpis?.video_count ?? 0) > 0
             ? (kpis?.total_watch_hours ?? 0) / (kpis?.video_count ?? 1)
             : 0;
-        const topByWt =
-          expanded && (tall || w.size === 'full')
-            ? [...videos]
-                .sort((a, b) => b.watch_time_hours - a.watch_time_hours)
-                .slice(0, tall ? 4 : 2)
-            : [];
+        const hasWtTrend = trends.length > 1 && trends.some((t) => t.watch_time_hours > 0);
+        const maxWt = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
+        const topByWt = expanded
+          ? [...videos]
+              .filter((v) => v.watch_time_hours > 0)
+              .sort((a, b) => b.watch_time_hours - a.watch_time_hours)
+              .slice(0, maxWt)
+          : [];
+        const twoCol = w.size === 'full' && topByWt.length > 1;
         return (
           <KpiShell
             label="Watch Hours"
@@ -571,9 +590,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             icon={<Clock size={15} strokeWidth={1.75} />}
           >
             {expanded && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 'auto' }}>
-                {trends.length > 1 && (
-                  <Box sx={{ width: '100%', height: tall ? 84 : 52 }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.75, flex: 1 }}>
+                {hasWtTrend && (
+                  <Box sx={{ width: '100%', height: tall ? 64 : 44 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
                         <Bar dataKey="watch_time_hours" fill="#38BDF8" radius={[2, 2, 0, 0]} />
@@ -581,11 +600,33 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </ResponsiveContainer>
                   </Box>
                 )}
-                {(tall || w.size === 'full') && topByWt.length > 0 && (
+                {topByWt.length > 0 && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
-                    {topByWt.map((v) =>
-                      renderMiniVideoRow(v, `${formatCompactNumber(v.watch_time_hours)}h`, '#38BDF8'),
-                    )}
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: '#71717A',
+                        fontSize: '0.66rem',
+                        fontWeight: 600,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Top Watch Time
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: twoCol
+                          ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                          : 'minmax(0, 1fr)',
+                        gap: 0.6,
+                      }}
+                    >
+                      {topByWt.map((v) =>
+                        renderMiniVideoRow(v, `${v.watch_time_hours.toFixed(1)}h`, '#38BDF8'),
+                      )}
+                    </Box>
                   </Box>
                 )}
               </Box>
@@ -599,12 +640,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           (kpis?.total_views ?? 0) > 0
             ? ((kpis?.total_subs_gained ?? 0) / (kpis?.total_views ?? 1)) * 1000
             : 0;
+        const maxSubs = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const topSubs = expanded
           ? [...videos]
               .filter((v) => v.subs_gained > 0)
               .sort((a, b) => b.subs_gained - a.subs_gained)
-              .slice(0, tall ? 4 : 2)
+              .slice(0, maxSubs)
           : [];
+        const twoCol = w.size === 'full' && topSubs.length > 1;
         return (
           <KpiShell
             label="Subs Gained"
@@ -613,9 +656,39 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             sublabel={expanded ? `${subsPer1k.toFixed(2)} subs per 1K views` : 'Net new subscribers'}
             icon={<UserPlus size={15} strokeWidth={1.75} />}
           >
-            {expanded && topSubs.length > 0 && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 'auto' }}>
-                {topSubs.map((v) => renderMiniVideoRow(v, `+${v.subs_gained}`, '#4ADE80'))}
+            {expanded && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 0.75, flex: 1 }}>
+                {topSubs.length > 0 ? (
+                  <>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: '#71717A',
+                        fontSize: '0.66rem',
+                        fontWeight: 600,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Top Sub Drivers
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: twoCol
+                          ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                          : 'minmax(0, 1fr)',
+                        gap: 0.6,
+                      }}
+                    >
+                      {topSubs.map((v) => renderMiniVideoRow(v, `+${v.subs_gained}`, '#4ADE80'))}
+                    </Box>
+                  </>
+                ) : (
+                  <Typography variant="caption" sx={{ color: '#71717A' }}>
+                    No per-video subscriber gains attributed in this window yet.
+                  </Typography>
+                )}
               </Box>
             )}
           </KpiShell>
@@ -625,6 +698,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       case 'kpi_vvsa_ctr': {
         const isLong = contentType === 'long_form';
         const metricVal = isLong ? kpis?.avg_ctr_pct : kpis?.avg_viewed_pct;
+        const maxHook = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const topHook = expanded
           ? [...videos]
               .filter((v) => (isLong ? v.ctr_pct !== null : v.viewed_pct !== null))
@@ -633,8 +707,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   ? (b.ctr_pct ?? 0) - (a.ctr_pct ?? 0)
                   : (b.viewed_pct ?? 0) - (a.viewed_pct ?? 0),
               )
-              .slice(0, tall ? 4 : 2)
+              .slice(0, maxHook)
           : [];
+        const twoCol = w.size === 'full' && topHook.length > 1;
         return (
           <KpiShell
             label={isLong ? 'Avg CTR' : 'Avg VVSA'}
@@ -644,7 +719,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             icon={<MousePointerClick size={15} strokeWidth={1.75} />}
           >
             {expanded && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 'auto' }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.75, flex: 1 }}>
                 {!isLong && metricVal !== null && metricVal !== undefined && (
                   <Box>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.4 }}>
@@ -669,13 +744,35 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 )}
                 {topHook.length > 0 && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
-                    {topHook.map((v) =>
-                      renderMiniVideoRow(
-                        v,
-                        formatPercent(isLong ? v.ctr_pct : v.viewed_pct),
-                        isLong ? '#A78BFA' : '#4ADE80',
-                      ),
-                    )}
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: '#71717A',
+                        fontSize: '0.66rem',
+                        fontWeight: 600,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Top Hooks
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: twoCol
+                          ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                          : 'minmax(0, 1fr)',
+                        gap: 0.6,
+                      }}
+                    >
+                      {topHook.map((v) =>
+                        renderMiniVideoRow(
+                          v,
+                          formatPercent(isLong ? v.ctr_pct : v.viewed_pct),
+                          isLong ? '#A78BFA' : '#4ADE80',
+                        ),
+                      )}
+                    </Box>
                   </Box>
                 )}
               </Box>
@@ -685,27 +782,78 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       }
 
       case 'kpi_avg_pct_viewed': {
+        const retVal = kpis?.avg_pct_viewed;
+        const maxRet = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const topRet = expanded
           ? [...videos]
               .filter((v) => v.avg_pct_viewed !== null)
               .sort((a, b) => (b.avg_pct_viewed ?? 0) - (a.avg_pct_viewed ?? 0))
-              .slice(0, tall ? 4 : 2)
+              .slice(0, maxRet)
           : [];
+        const twoCol = w.size === 'full' && topRet.length > 1;
         return (
           <KpiShell
-            label="Avg % Viewed"
+            label="Retention"
             tooltip={METRIC_TOOLTIPS.avgPctViewed}
-            value={formatPercent(kpis?.avg_pct_viewed)}
+            value={formatPercent(retVal)}
             sublabel={
               kpis?.avg_avd_seconds != null
                 ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
-                : 'Retention average'
+                : 'Average % viewed'
             }
             icon={<Percent size={15} strokeWidth={1.75} />}
           >
-            {expanded && topRet.length > 0 && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 'auto' }}>
-                {topRet.map((v) => renderMiniVideoRow(v, formatPercent(v.avg_pct_viewed), '#38BDF8'))}
+            {expanded && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.75, flex: 1 }}>
+                {retVal !== null && retVal !== undefined && (
+                  <Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.4 }}>
+                      <Typography variant="caption" sx={{ color: '#38BDF8', fontSize: '0.68rem' }}>
+                        Avg Viewed {retVal.toFixed(1)}%
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: '#71717A', fontSize: '0.68rem' }}>
+                        100% target
+                      </Typography>
+                    </Box>
+                    <LinearProgress
+                      variant="determinate"
+                      value={Math.min(100, Math.max(0, retVal))}
+                      sx={{
+                        height: 6,
+                        borderRadius: 99,
+                        backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                        '& .MuiLinearProgress-bar': { backgroundColor: '#38BDF8', borderRadius: 99 },
+                      }}
+                    />
+                  </Box>
+                )}
+                {topRet.length > 0 && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: '#71717A',
+                        fontSize: '0.66rem',
+                        fontWeight: 600,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Top Retention
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: twoCol
+                          ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                          : 'minmax(0, 1fr)',
+                        gap: 0.6,
+                      }}
+                    >
+                      {topRet.map((v) => renderMiniVideoRow(v, formatPercent(v.avg_pct_viewed), '#38BDF8'))}
+                    </Box>
+                  </Box>
+                )}
               </Box>
             )}
           </KpiShell>
@@ -713,7 +861,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       }
 
       case 'kpi_breakouts': {
-        const maxRows = tall ? 6 : 3;
+        const maxRows = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const twoCol = w.size === 'full' && breakouts.length > 1;
         return (
           <KpiShell
@@ -724,21 +872,36 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             icon={<Flame size={15} strokeWidth={1.75} color="#22C55E" />}
           >
             {expanded && breakouts.length > 0 && (
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
-                  gap: 0.6,
-                  mt: 'auto',
-                }}
-              >
-                {breakouts.slice(0, maxRows).map((v) =>
-                  renderMiniVideoRow(
-                    v,
-                    `${formatOutlier(v.outlier_score)} · ${formatCompactNumber(v.views)}`,
-                    '#4ADE80',
-                  ),
-                )}
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 0.75, flex: 1 }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: '#71717A',
+                    fontSize: '0.66rem',
+                    fontWeight: 600,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Breakout Videos
+                </Typography>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: twoCol
+                      ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                      : 'minmax(0, 1fr)',
+                    gap: 0.6,
+                  }}
+                >
+                  {breakouts.slice(0, maxRows).map((v) =>
+                    renderMiniVideoRow(
+                      v,
+                      `${formatOutlier(v.outlier_score)} · ${formatCompactNumber(v.views)}`,
+                      '#4ADE80',
+                    ),
+                  )}
+                </Box>
               </Box>
             )}
           </KpiShell>
@@ -807,7 +970,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+                      gridTemplateColumns: twoCol
+                        ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                        : 'minmax(0, 1fr)',
                       gap: 0.85,
                       maxHeight: h === 'lg' ? 340 : 210,
                       overflowY: 'auto',
@@ -1080,7 +1245,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <Box
                   sx={{
                     display: 'grid',
-                    gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+                    gridTemplateColumns: twoCol
+                      ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
+                      : 'minmax(0, 1fr)',
                     gap: 1,
                   }}
                 >
@@ -1098,6 +1265,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 1.5,
+                        minWidth: 0,
+                        overflow: 'hidden',
                         p: 1.15,
                         borderRadius: 1.5,
                         backgroundColor: '#0D0D10',
@@ -1109,7 +1278,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         },
                       }}
                     >
-                      <Box sx={{ minWidth: 0 }}>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
                         <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
                           {v.title}
                         </Typography>

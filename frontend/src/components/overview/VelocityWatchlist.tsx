@@ -78,11 +78,16 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+              gridTemplateColumns: twoCol
+                ? { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' }
+                : '1fr',
               gap: 1,
             }}
           >
-            {visibleVideos.map((v) => (
+            {visibleVideos.map((v) => {
+              const showCtr =
+                v.ctr_pct !== null && (v.content_type === 'long_form' || v.ctr_pct > 0);
+              return (
               <Box
                 key={v.video_id}
                 role="button"
@@ -95,7 +100,9 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 2,
+                  gap: twoCol ? 1.25 : 2,
+                  minWidth: 0,
+                  overflow: 'hidden',
                   p: 1.25,
                   borderRadius: 1.5,
                   backgroundColor: '#0D0D10',
@@ -108,57 +115,71 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                   },
                 }}
               >
-                <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
                   <Typography variant="body2" noWrap sx={{ fontWeight: 500, color: '#FAFAFA' }}>
                     {v.title}
                   </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.35 }}>
-                    <Typography variant="caption" sx={{ color: '#71717A' }}>
-                      {v.channel_name}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: '#52525B' }}>
-                      •
-                    </Typography>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 0.75,
+                      mt: 0.35,
+                      overflow: 'hidden',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
                     <Typography
                       variant="caption"
                       className="tabular-nums"
-                      sx={{ color: '#A1A1AA' }}
+                      sx={{ color: '#A1A1AA', flexShrink: 0 }}
                       title={v.published_at ? new Date(v.published_at).toLocaleString() : undefined}
                     >
                       {formatRelativeTime(v.published_at)}
-                      {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
+                      {!twoCol && formatShortTime(v.published_at)
+                        ? ` (${formatShortTime(v.published_at)})`
+                        : ''}
                     </Typography>
                     {v.viewed_pct !== null && (
                       <Tooltip title={METRIC_TOOLTIPS.vvsa} arrow placement="top">
                         <Typography
                           variant="caption"
                           className="tabular-nums"
-                          sx={{ color: '#38BDF8', cursor: 'help' }}
+                          sx={{ color: '#38BDF8', cursor: 'help', flexShrink: 0 }}
                         >
-                          VVSA {formatPercent(v.viewed_pct)}
+                          · VVSA {formatPercent(v.viewed_pct)}
                         </Typography>
                       </Tooltip>
                     )}
-                    {v.ctr_pct !== null && (
+                    {showCtr && (
                       <Tooltip title={METRIC_TOOLTIPS.ctr} arrow placement="top">
                         <Typography
                           variant="caption"
                           className="tabular-nums"
-                          sx={{ color: '#A78BFA', cursor: 'help' }}
+                          sx={{
+                            color: '#A78BFA',
+                            cursor: 'help',
+                            flexShrink: 0,
+                            display: { xs: v.viewed_pct !== null ? 'none' : 'inline', sm: 'inline' },
+                          }}
                         >
-                          CTR {formatPercent(v.ctr_pct)}
+                          · CTR {formatPercent(v.ctr_pct)}
                         </Typography>
                       </Tooltip>
                     )}
                   </Box>
                 </Box>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: twoCol ? 1.25 : 2, flexShrink: 0 }}>
                   <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-                    <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={76} />
+                    <InlineSparkline
+                      points={v.sparkline_24h}
+                      status={v.status_badge}
+                      width={twoCol ? 58 : 76}
+                    />
                   </Box>
 
-                  <Box sx={{ textAlign: 'right', minWidth: 78 }}>
+                  <Box sx={{ textAlign: 'right', minWidth: twoCol ? 54 : 72 }}>
                     <Typography
                       variant="body2"
                       className="tabular-nums"
@@ -218,7 +239,8 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                   )}
                 </Box>
               </Box>
-            ))}
+              );
+            })}
           </Box>
         )}
       </CardContent>

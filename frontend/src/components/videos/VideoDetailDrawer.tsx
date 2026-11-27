@@ -141,16 +141,21 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          px: 2.5,
-          py: 1.75,
+          gap: 1,
+          px: { xs: 1.75, sm: 2.5 },
+          py: 1.5,
           backgroundColor: '#0D0D10',
           borderBottom: '1px solid rgba(255,255,255,0.08)',
         }}
       >
-        <Typography variant="subtitle2" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+        <Typography
+          variant="subtitle2"
+          noWrap
+          sx={{ color: '#A1A1AA', fontWeight: 600, minWidth: 0 }}
+        >
           Video Deep-Dive
         </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
           {video && (
             <>
               <Button
@@ -158,6 +163,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                 variant="outlined"
                 disabled={deepRefreshMutation.isPending}
                 onClick={() => deepRefreshMutation.mutate()}
+                sx={{ whiteSpace: 'nowrap', px: { xs: 1, sm: 1.5 } }}
                 startIcon={
                   <RefreshCw
                     size={12}
@@ -176,6 +182,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                 href={`https://www.youtube.com/watch?v=${video.video_id}`}
                 target="_blank"
                 rel="noreferrer"
+                sx={{ whiteSpace: 'nowrap', px: { xs: 1, sm: 1.5 } }}
                 endIcon={<ExternalLink size={12} />}
               >
                 YouTube
@@ -193,7 +200,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         </Box>
       </Box>
 
-      <Box sx={{ p: 2.5, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+      <Box sx={{ p: { xs: 2, sm: 2.5 }, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2.25 }}>
         {isLoading || !video ? (
           <Stack spacing={2}>
             <Skeleton variant="rounded" height={88} sx={{ bgcolor: '#141418' }} />
@@ -203,29 +210,56 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         ) : (
           <>
             {/* Video Identity & Outlier Banner */}
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <Box
-                component="img"
-                src={video.thumbnail_url || `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`}
-                alt=""
-                sx={{
-                  width: 128,
-                  height: 72,
-                  borderRadius: 1.5,
-                  objectFit: 'cover',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  flexShrink: 0,
-                }}
-              />
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="h6" sx={{ lineHeight: 1.3, mb: 0.75 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
+                <Box
+                  component="img"
+                  src={video.thumbnail_url || `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`}
+                  alt=""
+                  sx={{
+                    width: { xs: 108, sm: 128 },
+                    height: { xs: 62, sm: 72 },
+                    borderRadius: 1.5,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    flexShrink: 0,
+                  }}
+                />
+                <Typography
+                  variant="h6"
+                  sx={{
+                    lineHeight: 1.3,
+                    fontSize: { xs: '1rem', sm: '1.125rem' },
+                    minWidth: 0,
+                    flex: 1,
+                  }}
+                >
                   {video.title}
                 </Typography>
+              </Box>
+
+              {/* Full-width metadata strip */}
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 0.75,
+                  px: 1.25,
+                  py: 0.9,
+                  borderRadius: 1.5,
+                  backgroundColor: '#111114',
+                  border: '1px solid rgba(255,255,255,0.06)',
+                }}
+              >
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
                   <Chip
                     size="small"
                     label={video.content_type === 'short' ? 'Short' : 'Long-form'}
                     sx={{
+                      height: 22,
+                      fontSize: '0.7rem',
                       backgroundColor:
                         video.content_type === 'short'
                           ? 'rgba(56, 189, 248, 0.14)'
@@ -239,6 +273,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       icon={<Flame size={12} color="#4ADE80" />}
                       label={`${formatOutlier(video.outlier_score)} Breakout`}
                       sx={{
+                        height: 22,
+                        fontSize: '0.7rem',
                         backgroundColor: 'rgba(34, 197, 94, 0.14)',
                         color: '#4ADE80',
                         border: '1px solid rgba(34, 197, 94, 0.3)',
@@ -252,6 +288,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       icon={<TrendingDown size={12} color="#FB7185" />}
                       label={`${formatOutlier(video.outlier_score)} Flatlined`}
                       sx={{
+                        height: 22,
+                        fontSize: '0.7rem',
                         backgroundColor: 'rgba(244, 63, 94, 0.14)',
                         color: '#FB7185',
                         border: '1px solid rgba(244, 63, 94, 0.3)',
@@ -259,14 +297,16 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       }}
                     />
                   )}
-                  <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A' }}>
-                    {video.channel_name} • {formatShortDateTime(video.published_at)}
+                  <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+                    {video.channel_name} · {formatShortDateTime(video.published_at)}
                   </Typography>
                 </Box>
                 {video.channel_30d_median_views !== null && (
-                  <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', mt: 0.5, display: 'block' }}>
-                    Channel 30d median: {formatCompactNumber(video.channel_30d_median_views)} views •
-                    Outlier: {formatOutlier(video.outlier_score)}
+                  <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A' }}>
+                    30d median: {formatCompactNumber(video.channel_30d_median_views)} · Outlier:{' '}
+                    <span style={{ color: '#E4E4E7', fontWeight: 600 }}>
+                      {formatOutlier(video.outlier_score)}
+                    </span>
                   </Typography>
                 )}
               </Box>

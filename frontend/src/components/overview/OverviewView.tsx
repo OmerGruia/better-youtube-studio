@@ -5,6 +5,7 @@ import {
   CardContent,
   Grid,
   Skeleton,
+  Tooltip as MuiTooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -33,6 +34,7 @@ import {
   formatPercent,
 } from '../../utils/format';
 import { VelocityWatchlist } from './VelocityWatchlist';
+import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
 interface OverviewViewProps {
   data?: OverviewResponse;
@@ -43,27 +45,33 @@ interface OverviewViewProps {
 
 interface KpiCardProps {
   label: string;
+  tooltip?: string;
   value: string;
   sublabel?: string;
   icon: React.ReactNode;
 }
 
-const KpiCard: React.FC<KpiCardProps> = ({ label, value, sublabel, icon }) => (
+const KpiCard: React.FC<KpiCardProps> = ({ label, tooltip, value, sublabel, icon }) => (
   <Card sx={{ height: '100%' }}>
     <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-        <Typography
-          variant="caption"
-          sx={{
-            color: '#A1A1AA',
-            fontWeight: 500,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-            fontSize: '0.68rem',
-          }}
-        >
-          {label}
-        </Typography>
+        <MuiTooltip title={tooltip ?? ''} disableHoverListener={!tooltip} arrow placement="top">
+          <Typography
+            variant="caption"
+            sx={{
+              color: '#A1A1AA',
+              fontWeight: 500,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              fontSize: '0.68rem',
+              cursor: tooltip ? 'help' : 'default',
+              textDecoration: tooltip ? 'underline dotted rgba(161, 161, 170, 0.45)' : 'none',
+              textUnderlineOffset: '3px',
+            }}
+          >
+            {label}
+          </Typography>
+        </MuiTooltip>
         <Box sx={{ color: '#71717A', display: 'flex' }} aria-hidden="true">
           {icon}
         </Box>
@@ -122,6 +130,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <Grid item xs={6} sm={4} lg={2}>
           <KpiCard
             label="Watch Hours"
+            tooltip={METRIC_TOOLTIPS.watchHours}
             value={formatCompactNumber(kpis?.total_watch_hours ?? 0)}
             sublabel="Total watch time"
             icon={<Clock size={15} strokeWidth={1.75} />}
@@ -130,6 +139,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <Grid item xs={6} sm={4} lg={2}>
           <KpiCard
             label="Subs Gained"
+            tooltip={METRIC_TOOLTIPS.subs}
             value={`+${formatCompactNumber(kpis?.total_subs_gained ?? 0)}`}
             sublabel="Net new subscribers"
             icon={<UserPlus size={15} strokeWidth={1.75} />}
@@ -138,6 +148,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <Grid item xs={6} sm={4} lg={2}>
           <KpiCard
             label={contentType === 'long_form' ? 'Avg CTR' : 'Avg VVSA'}
+            tooltip={contentType === 'long_form' ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa}
             value={
               contentType === 'long_form'
                 ? formatPercent(kpis?.avg_ctr_pct)
@@ -150,6 +161,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <Grid item xs={6} sm={4} lg={2}>
           <KpiCard
             label="Avg % Viewed"
+            tooltip={METRIC_TOOLTIPS.avgPctViewed}
             value={formatPercent(kpis?.avg_pct_viewed)}
             sublabel={
               contentType === 'all' && kpis?.avg_ctr_pct != null
@@ -162,6 +174,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <Grid item xs={6} sm={4} lg={2}>
           <KpiCard
             label="Breakouts"
+            tooltip={METRIC_TOOLTIPS.breakouts}
             value={String(kpis?.breakout_count ?? 0)}
             sublabel="Above outlier median"
             icon={<Flame size={15} strokeWidth={1.75} color="#22C55E" />}

@@ -10,6 +10,7 @@ import {
   Skeleton,
   Stack,
   TextField,
+  Tooltip as MuiTooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -47,6 +48,7 @@ import {
   formatPercent,
   formatShortDateTime,
 } from '../../utils/format';
+import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
 interface VideoDetailDrawerProps {
   videoId: string | null;
@@ -373,34 +375,51 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
               <Grid container spacing={1}>
                 {[
                   { label: 'Views', value: formatExactNumber(video.views) },
-                  { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours) },
-                  { label: 'Subs Gained', value: `+${formatExactNumber(video.subs_gained)}` },
-                  { label: 'VVSA (Viewed)', value: formatPercent(video.viewed_pct) },
-                  { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct) },
-                  { label: 'Avg % Viewed', value: formatPercent(video.avg_pct_viewed) },
-                  { label: 'Loop %', value: formatPercent(video.loop_pct) },
-                  { label: 'Impressions', value: formatCompactNumber(video.impressions) },
-                  { label: 'CTR', value: formatPercent(video.ctr_pct) },
-                  { label: 'AVD', value: formatDuration(video.avd_seconds) },
+                  { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours), tooltip: METRIC_TOOLTIPS.watchHours },
+                  { label: 'Subs Gained', value: `+${formatExactNumber(video.subs_gained)}`, tooltip: METRIC_TOOLTIPS.subs },
+                  { label: 'VVSA (Viewed)', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
+                  { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
+                  { label: 'Avg % Viewed', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
+                  { label: 'Loop %', value: formatPercent(video.loop_pct), tooltip: METRIC_TOOLTIPS.loopPct },
+                  { label: 'Impressions', value: formatCompactNumber(video.impressions), tooltip: METRIC_TOOLTIPS.impressions },
+                  { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },
+                  { label: 'AVD', value: formatDuration(video.avd_seconds), tooltip: METRIC_TOOLTIPS.avd },
                   { label: 'Likes', value: formatExactNumber(video.likes) },
-                  { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct) },
+                  { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct), tooltip: METRIC_TOOLTIPS.likesPerView },
                 ].map((metric) => (
                   <Grid item xs={4} sm={3} key={metric.label}>
-                    <Box
-                      sx={{
-                        p: 1.1,
-                        borderRadius: 1.25,
-                        backgroundColor: '#111114',
-                        border: '1px solid rgba(255,255,255,0.07)',
-                      }}
+                    <MuiTooltip
+                      title={metric.tooltip ?? ''}
+                      disableHoverListener={!metric.tooltip}
+                      arrow
+                      placement="top"
                     >
-                      <Typography variant="caption" sx={{ color: '#71717A', display: 'block', fontSize: '0.68rem' }}>
-                        {metric.label}
-                      </Typography>
-                      <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
-                        {metric.value}
-                      </Typography>
-                    </Box>
+                      <Box
+                        sx={{
+                          p: 1.1,
+                          borderRadius: 1.25,
+                          backgroundColor: '#111114',
+                          border: '1px solid rgba(255,255,255,0.07)',
+                          cursor: metric.tooltip ? 'help' : 'default',
+                        }}
+                      >
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            color: '#71717A',
+                            display: 'block',
+                            fontSize: '0.68rem',
+                            textDecoration: metric.tooltip ? 'underline dotted rgba(113,113,122,0.5)' : 'none',
+                            textUnderlineOffset: '2px',
+                          }}
+                        >
+                          {metric.label}
+                        </Typography>
+                        <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                          {metric.value}
+                        </Typography>
+                      </Box>
+                    </MuiTooltip>
                   </Grid>
                 ))}
               </Grid>

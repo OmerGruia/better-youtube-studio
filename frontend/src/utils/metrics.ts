@@ -1,0 +1,15 @@
+export const METRIC_TOOLTIPS = {
+  vvsa: 'Viewed vs. Swiped Away — % of Shorts viewers who stayed to watch',
+  swipedAway: 'Swiped Away — % of Shorts viewers who swiped past immediately',
+  ctr: 'Click-Through Rate — % of thumbnail impressions that resulted in a view',
+  avd: 'Average View Duration — average time watched per view',
+  avgPctViewed: 'Average Percentage Viewed — average % of the video watched per view',
+  loopPct: 'Loop Rate — % watched past 100% of video duration',
+  impressions: 'Impressions — times your thumbnail was shown to viewers on YouTube',
+  likesPerView: 'Likes-to-Views Ratio — likes divided by total views',
+  outlier: 'Outlier Score — views divided by channel 30-day median views',
+  velocity24h: '24-Hour Velocity — view trend across recent sync snapshots',
+  subs: 'Subscribers Gained — net new subscribers attributed to this video',
+  breakouts: 'Breakout Videos — videos exceeding your outlier threshold vs. 30-day median',
+  watchHours: 'Watch Time (Hours) — cumulative hours viewers spent watching',
+} as const;

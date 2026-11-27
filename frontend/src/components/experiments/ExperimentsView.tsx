@@ -15,6 +15,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip as MuiTooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -36,6 +37,7 @@ import {
   formatOutlier,
   formatPercent,
 } from '../../utils/format';
+import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
 interface ExperimentsViewProps {
   data?: ExperimentsResponse;
@@ -334,11 +336,41 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                     <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Videos (n)</TableCell>
                     <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Avg Views</TableCell>
                     <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Median Views</TableCell>
-                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Avg VVSA</TableCell>
-                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Avg % Viewed</TableCell>
-                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Avg CTR</TableCell>
-                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Avg Outlier</TableCell>
-                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Likes / View</TableCell>
+                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+                      <MuiTooltip title={METRIC_TOOLTIPS.vvsa} arrow placement="top">
+                        <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
+                          Avg VVSA
+                        </span>
+                      </MuiTooltip>
+                    </TableCell>
+                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+                      <MuiTooltip title={METRIC_TOOLTIPS.avgPctViewed} arrow placement="top">
+                        <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
+                          Avg % Viewed
+                        </span>
+                      </MuiTooltip>
+                    </TableCell>
+                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+                      <MuiTooltip title={METRIC_TOOLTIPS.ctr} arrow placement="top">
+                        <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
+                          Avg CTR
+                        </span>
+                      </MuiTooltip>
+                    </TableCell>
+                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+                      <MuiTooltip title={METRIC_TOOLTIPS.outlier} arrow placement="top">
+                        <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
+                          Avg Outlier
+                        </span>
+                      </MuiTooltip>
+                    </TableCell>
+                    <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
+                      <MuiTooltip title={METRIC_TOOLTIPS.likesPerView} arrow placement="top">
+                        <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
+                          Likes / View
+                        </span>
+                      </MuiTooltip>
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>

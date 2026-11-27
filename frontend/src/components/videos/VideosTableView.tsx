@@ -20,6 +20,7 @@ import {
   formatShortTime,
 } from '../../utils/format';
 import { InlineSparkline } from './InlineSparkline';
+import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
 interface VideosTableViewProps {
   videos: VideoRow[];
@@ -156,6 +157,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'sparkline_24h',
         headerName: '24h Velocity',
+        description: METRIC_TOOLTIPS.velocity24h,
         sortable: false,
         filterable: false,
         width: 110,
@@ -166,6 +168,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'outlier_score',
         headerName: 'Outlier',
+        description: METRIC_TOOLTIPS.outlier,
         type: 'number',
         width: 136,
         renderCell: ({ row }) => {
@@ -214,6 +217,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'viewed_pct',
         headerName: 'VVSA',
+        description: METRIC_TOOLTIPS.vvsa,
         type: 'number',
         width: 92,
         renderCell: ({ value }) => (
@@ -234,6 +238,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'avg_pct_viewed',
         headerName: 'Avg % Viewed',
+        description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
         width: 118,
         renderCell: ({ value }) => (
@@ -245,6 +250,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'loop_pct',
         headerName: 'Loop %',
+        description: METRIC_TOOLTIPS.loopPct,
         type: 'number',
         width: 88,
         renderCell: ({ value }) => (
@@ -256,6 +262,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'likes_per_view_pct',
         headerName: 'Likes/View',
+        description: METRIC_TOOLTIPS.likesPerView,
         type: 'number',
         width: 102,
         renderCell: ({ value }) => (
@@ -270,6 +277,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'impressions',
         headerName: 'Impressions',
+        description: METRIC_TOOLTIPS.impressions,
         type: 'number',
         width: 112,
         renderCell: ({ value }) => (
@@ -281,6 +289,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'ctr_pct',
         headerName: 'CTR',
+        description: METRIC_TOOLTIPS.ctr,
         type: 'number',
         width: 84,
         renderCell: ({ value }) => (
@@ -292,6 +301,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'avd_seconds',
         headerName: 'AVD',
+        description: METRIC_TOOLTIPS.avd,
         type: 'number',
         width: 84,
         renderCell: ({ value }) => (
@@ -303,6 +313,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'avg_pct_viewed',
         headerName: 'Avg %',
+        description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
         width: 86,
         renderCell: ({ value }) => (
@@ -317,6 +328,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'subs_gained',
         headerName: 'Subs',
+        description: METRIC_TOOLTIPS.subs,
         type: 'number',
         width: 80,
         renderCell: ({ value }) => (

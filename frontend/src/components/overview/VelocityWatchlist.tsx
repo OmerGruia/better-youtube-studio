@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
+import { Box, Card, CardContent, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { Flame, Radio, TrendingDown, Zap } from 'lucide-react';
 import type { VideoRow } from '../../api/types';
 import {
@@ -10,6 +10,7 @@ import {
   formatShortTime,
 } from '../../utils/format';
 import { InlineSparkline } from '../videos/InlineSparkline';
+import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
 interface VelocityWatchlistProps {
   videos: VideoRow[];
@@ -107,14 +108,26 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                       {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
                     </Typography>
                     {v.viewed_pct !== null && (
-                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#38BDF8' }}>
-                        VVSA {formatPercent(v.viewed_pct)}
-                      </Typography>
+                      <Tooltip title={METRIC_TOOLTIPS.vvsa} arrow placement="top">
+                        <Typography
+                          variant="caption"
+                          className="tabular-nums"
+                          sx={{ color: '#38BDF8', cursor: 'help' }}
+                        >
+                          VVSA {formatPercent(v.viewed_pct)}
+                        </Typography>
+                      </Tooltip>
                     )}
                     {v.ctr_pct !== null && (
-                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#A78BFA' }}>
-                        CTR {formatPercent(v.ctr_pct)}
-                      </Typography>
+                      <Tooltip title={METRIC_TOOLTIPS.ctr} arrow placement="top">
+                        <Typography
+                          variant="caption"
+                          className="tabular-nums"
+                          sx={{ color: '#A78BFA', cursor: 'help' }}
+                        >
+                          CTR {formatPercent(v.ctr_pct)}
+                        </Typography>
+                      </Tooltip>
                     )}
                   </Box>
                 </Box>

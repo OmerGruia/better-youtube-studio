@@ -246,10 +246,12 @@ export interface CommentItem {
 }
 
 export type WidgetSize = 'compact' | 'half' | 'full';
+export type WidgetHeight = 'sm' | 'md' | 'lg';
 
 export interface OverviewWidgetConfig {
   id: string;
   size: WidgetSize;
+  height?: WidgetHeight;
   visible: boolean;
 }
 

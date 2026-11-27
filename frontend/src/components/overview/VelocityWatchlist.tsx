@@ -1,7 +1,7 @@
 import React from 'react';
-import { Box, Card, CardContent, Chip, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Card, CardContent, Chip, Tooltip, Typography } from '@mui/material';
 import { Flame, Radio, TrendingDown, Zap } from 'lucide-react';
-import type { VideoRow } from '../../api/types';
+import type { VideoRow, WidgetHeight, WidgetSize } from '../../api/types';
 import {
   formatCompactNumber,
   formatOutlier,
@@ -15,12 +15,19 @@ import { METRIC_TOOLTIPS } from '../../utils/metrics';
 interface VelocityWatchlistProps {
   videos: VideoRow[];
   onSelectVideo: (videoId: string) => void;
+  size?: WidgetSize;
+  height?: WidgetHeight;
 }
 
 export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
   videos,
   onSelectVideo,
+  size = 'half',
+  height = 'md',
 }) => {
+  const maxItems = height === 'sm' ? 2 : height === 'lg' ? 12 : 6;
+  const visibleVideos = videos.slice(0, maxItems);
+  const twoCol = size === 'full' && visibleVideos.length > 1;
   return (
     <Card>
       <CardContent sx={{ p: 2.25 }}>
@@ -60,8 +67,14 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
             </Typography>
           </Box>
         ) : (
-          <Stack spacing={1}>
-            {videos.map((v) => (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+              gap: 1,
+            }}
+          >
+            {visibleVideos.map((v) => (
               <Box
                 key={v.video_id}
                 role="button"
@@ -198,7 +211,7 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                 </Box>
               </Box>
             ))}
-          </Stack>
+          </Box>
         )}
       </CardContent>
     </Card>

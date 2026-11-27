@@ -1,23 +1,31 @@
 import React from 'react';
-import { Box, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
+import { Box, Card, CardContent, Chip, Typography } from '@mui/material';
 import { CalendarClock, Clock } from 'lucide-react';
-import type { QueueFeedResponse } from '../../api/types';
+import type { QueueFeedResponse, WidgetHeight, WidgetSize } from '../../api/types';
 import { formatCountdown, formatReleaseDateTime } from '../../utils/format';
 
 interface QueuedVideosWidgetProps {
   queueData?: QueueFeedResponse;
+  size?: WidgetSize;
+  height?: WidgetHeight;
 }
 
-export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({ queueData }) => {
+export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
+  queueData,
+  size = 'half',
+  height = 'md',
+}) => {
+  const maxItems = height === 'sm' ? 2 : height === 'lg' ? 12 : 6;
   const upcoming = (queueData?.items ?? [])
     .filter((item) => item.status !== 'published' && item.status !== 'uploaded' && item.status !== 'live')
-    .slice(0, 8);
+    .slice(0, maxItems);
   const totalScheduled = queueData?.summary?.scheduled ?? upcoming.length;
   const runwayDays = queueData?.summary?.runway_days ?? 0;
+  const twoCol = size === 'full' && upcoming.length > 1;
 
   return (
     <Card sx={{ height: '100%' }}>
-      <CardContent sx={{ p: 2.25 }}>
+      <CardContent sx={{ p: 2.25, height: '100%', display: 'flex', flexDirection: 'column' }}>
         <Box
           sx={{
             display: 'flex',
@@ -25,7 +33,7 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({ queueDat
             justifyContent: 'space-between',
             gap: 1,
             flexWrap: 'wrap',
-            mb: 1.75,
+            mb: 1.5,
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -56,23 +64,31 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({ queueDat
         {upcoming.length === 0 ? (
           <Box
             sx={{
-              py: 4,
+              py: 3,
               px: 2,
               textAlign: 'center',
               borderRadius: 1.5,
               border: '1px dashed rgba(255,255,255,0.08)',
               backgroundColor: '#0D0D10',
+              my: 'auto',
             }}
           >
             <Typography variant="body2" sx={{ color: '#A1A1AA', mb: 0.5 }}>
               No upcoming scheduled videos found.
             </Typography>
             <Typography variant="caption" sx={{ color: '#71717A' }}>
-              Scheduled uploads from YouTube Studio (or an external Queue Feed) appear here automatically after sync.
+              Scheduled uploads from YouTube Studio (or an external Queue Feed) appear here automatically.
             </Typography>
           </Box>
         ) : (
-          <Stack spacing={1}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+              gap: 1,
+              overflowY: 'auto',
+            }}
+          >
             {upcoming.map((item) => (
               <Box
                 key={item.id}
@@ -80,15 +96,15 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({ queueDat
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 1.5,
-                  p: 1.15,
+                  gap: 1.25,
+                  p: 1.1,
                   borderRadius: 1.5,
                   backgroundColor: '#0D0D10',
                   border: '1px solid rgba(255,255,255,0.06)',
                 }}
               >
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1 }}>
-                  {item.thumbnail_url && (
+                  {item.thumbnail_url && size !== 'compact' && (
                     <Box
                       component="img"
                       src={item.thumbnail_url}
@@ -162,7 +178,7 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({ queueDat
                 </Box>
               </Box>
             ))}
-          </Stack>
+          </Box>
         )}
       </CardContent>
     </Card>

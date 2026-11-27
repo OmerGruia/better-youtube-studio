@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Avatar,
   Box,
   Button,
   Card,
   CardContent,
-  Grid,
+  Chip,
   IconButton,
+  LinearProgress,
   Menu,
   MenuItem,
   Skeleton,
@@ -31,6 +33,7 @@ import {
   Eye,
   Flame,
   GripVertical,
+  Heart,
   LayoutGrid,
   MessageSquare,
   MousePointerClick,
@@ -41,16 +44,24 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CommentItem,
   ContentFilter,
   DateRangeFilter,
   OverviewResponse,
   OverviewWidgetConfig,
   QueueFeedResponse,
+  VideoRow,
+  WidgetHeight,
   WidgetSize,
 } from '../../api/types';
-import { useOverviewLayout, useSaveOverviewLayout } from '../../hooks/useDashboardData';
+import {
+  useHeartComment,
+  useOverviewLayout,
+  useSaveOverviewLayout,
+} from '../../hooks/useDashboardData';
 import {
   formatCompactNumber,
+  formatDuration,
   formatOutlier,
   formatPercent,
 } from '../../utils/format';
@@ -62,103 +73,145 @@ import { VelocityWatchlist } from './VelocityWatchlist';
 interface OverviewViewProps {
   data?: OverviewResponse;
   queueData?: QueueFeedResponse;
+  videos: VideoRow[];
+  comments: CommentItem[];
   loading: boolean;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
+  onNavigateComments: () => void;
 }
 
 const DEFAULT_WIDGETS: OverviewWidgetConfig[] = [
-  { id: 'subscribers', size: 'half', visible: true },
-  { id: 'kpi_views', size: 'compact', visible: true },
-  { id: 'kpi_watch_hours', size: 'compact', visible: true },
-  { id: 'kpi_subs_gained', size: 'compact', visible: true },
-  { id: 'kpi_vvsa_ctr', size: 'compact', visible: true },
-  { id: 'kpi_avg_pct_viewed', size: 'compact', visible: true },
-  { id: 'kpi_breakouts', size: 'compact', visible: true },
-  { id: 'kpi_comments', size: 'compact', visible: true },
-  { id: 'chart_daily_views', size: 'half', visible: true },
-  { id: 'chart_watch_hours', size: 'half', visible: true },
-  { id: 'live_watchlist', size: 'half', visible: true },
-  { id: 'queued_videos', size: 'half', visible: true },
-  { id: 'top_performers', size: 'half', visible: true },
+  { id: 'subscribers', size: 'half', height: 'sm', visible: true },
+  { id: 'kpi_views', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_watch_hours', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_subs_gained', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_vvsa_ctr', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_avg_pct_viewed', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_breakouts', size: 'compact', height: 'sm', visible: true },
+  { id: 'kpi_comments', size: 'half', height: 'md', visible: true },
+  { id: 'chart_daily_views', size: 'half', height: 'md', visible: true },
+  { id: 'chart_watch_hours', size: 'half', height: 'md', visible: true },
+  { id: 'live_watchlist', size: 'half', height: 'md', visible: true },
+  { id: 'queued_videos', size: 'half', height: 'md', visible: true },
+  { id: 'top_performers', size: 'half', height: 'md', visible: true },
 ];
+
+const DEFAULT_HEIGHT_BY_ID: Record<string, WidgetHeight> = Object.fromEntries(
+  DEFAULT_WIDGETS.map((w) => [w.id, w.height ?? 'sm']),
+);
 
 const WIDGET_LABELS: Record<string, string> = {
   subscribers: 'Subscriber Count & Milestone',
-  kpi_views: 'Views KPI',
-  kpi_watch_hours: 'Watch Hours KPI',
-  kpi_subs_gained: 'Subs Gained KPI',
-  kpi_vvsa_ctr: 'Avg VVSA / CTR KPI',
-  kpi_avg_pct_viewed: 'Avg % Viewed KPI',
-  kpi_breakouts: 'Breakouts KPI',
-  kpi_comments: 'Comments KPI',
+  kpi_views: 'Views',
+  kpi_watch_hours: 'Watch Hours',
+  kpi_subs_gained: 'Subs Gained',
+  kpi_vvsa_ctr: 'Avg VVSA / CTR',
+  kpi_avg_pct_viewed: 'Avg % Viewed',
+  kpi_breakouts: 'Breakouts',
+  kpi_comments: 'Comments',
   chart_daily_views: 'Daily Views Trend',
-  chart_watch_hours: 'Watch Hours & Subscribers Chart',
-  live_watchlist: 'Live Velocity Watchlist (<24h)',
-  queued_videos: 'Queued Videos (Upcoming)',
-  top_performers: 'Top Outliers in Range',
+  chart_watch_hours: 'Watch Hours Chart',
+  live_watchlist: 'Live Watchlist (<24h)',
+  queued_videos: 'Queued Videos',
+  top_performers: 'Top Outliers',
 };
 
-function gridPropsForSize(size: WidgetSize, widgetId: string): { xs: number; sm?: number; md?: number; lg?: number } {
-  const isChartOrList =
-    widgetId === 'subscribers' ||
-    widgetId.startsWith('chart_') ||
-    widgetId === 'live_watchlist' ||
-    widgetId === 'queued_videos' ||
-    widgetId === 'top_performers';
-
-  if (size === 'full') return { xs: 12 };
-  if (size === 'half') return { xs: 12, md: 6 };
-  // compact
-  if (isChartOrList) return { xs: 12, sm: 6, lg: 4 };
-  return { xs: 6, sm: 4, lg: 3 };
+function resolveHeight(w: OverviewWidgetConfig): WidgetHeight {
+  return w.height ?? DEFAULT_HEIGHT_BY_ID[w.id] ?? 'sm';
 }
 
-interface KpiCardProps {
+function cssGridSpan(w: OverviewWidgetConfig) {
+  const h = resolveHeight(w);
+  const isWideDefault =
+    w.id === 'subscribers' ||
+    w.id.startsWith('chart_') ||
+    w.id === 'live_watchlist' ||
+    w.id === 'queued_videos' ||
+    w.id === 'top_performers' ||
+    (w.id === 'kpi_comments' && h !== 'sm');
+
+  const colSpanXs = w.size === 'compact' && !isWideDefault ? 'span 1' : 'span 2';
+  const colSpanSm = w.size === 'compact' ? 'span 3' : 'span 6';
+  const colSpanMd = w.size === 'full' ? 'span 12' : w.size === 'half' ? 'span 6' : 'span 3';
+  const rowSpanMd = h === 'lg' ? 'span 3' : h === 'md' ? 'span 2' : 'span 1';
+
+  return {
+    gridColumn: { xs: colSpanXs, sm: colSpanSm, md: colSpanMd },
+    gridRow: { xs: 'auto', md: rowSpanMd },
+  };
+}
+
+interface KpiShellProps {
   label: string;
   tooltip?: string;
   value: string;
   sublabel?: string;
   icon: React.ReactNode;
+  headerRight?: React.ReactNode;
+  children?: React.ReactNode;
 }
 
-const KpiCard: React.FC<KpiCardProps> = ({ label, tooltip, value, sublabel, icon }) => (
+const KpiShell: React.FC<KpiShellProps> = ({
+  label,
+  tooltip,
+  value,
+  sublabel,
+  icon,
+  headerRight,
+  children,
+}) => (
   <Card sx={{ height: '100%' }}>
-    <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-        <MuiTooltip title={tooltip ?? ''} disableHoverListener={!tooltip} arrow placement="top">
-          <Typography
-            variant="caption"
-            sx={{
-              color: '#A1A1AA',
-              fontWeight: 500,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              fontSize: '0.68rem',
-              cursor: tooltip ? 'help' : 'default',
-              textDecoration: tooltip ? 'underline dotted rgba(161, 161, 170, 0.45)' : 'none',
-              textUnderlineOffset: '3px',
-            }}
-          >
-            {label}
-          </Typography>
-        </MuiTooltip>
-        <Box sx={{ color: '#71717A', display: 'flex' }} aria-hidden="true">
-          {icon}
+    <CardContent
+      sx={{
+        p: 2,
+        height: '100%',
+        '&:last-child': { pb: 2 },
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.25,
+      }}
+    >
+      <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75, gap: 1 }}>
+          <MuiTooltip title={tooltip ?? ''} disableHoverListener={!tooltip} arrow placement="top">
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#A1A1AA',
+                fontWeight: 500,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                fontSize: '0.68rem',
+                cursor: tooltip ? 'help' : 'default',
+                textDecoration: tooltip ? 'underline dotted rgba(161, 161, 170, 0.45)' : 'none',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {label}
+            </Typography>
+          </MuiTooltip>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            {headerRight}
+            <Box sx={{ color: '#71717A', display: 'flex' }} aria-hidden="true">
+              {icon}
+            </Box>
+          </Box>
         </Box>
-      </Box>
-      <Typography
-        className="tabular-nums"
-        sx={{ fontSize: { xs: '1.3rem', sm: '1.5rem' }, fontWeight: 600, letterSpacing: '-0.02em', color: '#FAFAFA' }}
-      >
-        {value}
-      </Typography>
-      {sublabel && (
-        <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mt: 0.4 }}>
-          {sublabel}
+        <Typography
+          className="tabular-nums"
+          sx={{ fontSize: { xs: '1.35rem', sm: '1.55rem' }, fontWeight: 600, letterSpacing: '-0.02em', color: '#FAFAFA' }}
+        >
+          {value}
         </Typography>
-      )}
+        {sublabel && (
+          <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mt: 0.35 }}>
+            {sublabel}
+          </Typography>
+        )}
+      </Box>
+      {children}
     </CardContent>
   </Card>
 );
@@ -166,25 +219,31 @@ const KpiCard: React.FC<KpiCardProps> = ({ label, tooltip, value, sublabel, icon
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
   queueData,
+  videos,
+  comments,
   loading,
   contentType,
   dateRange,
   onSelectVideo,
+  onNavigateComments,
 }) => {
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
+  const heartMutation = useHeartComment();
 
   const [editMode, setEditMode] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [addMenuAnchor, setAddMenuAnchor] = useState<null | HTMLElement>(null);
+  const [heartBusyId, setHeartBusyId] = useState<string | null>(null);
 
-  // Merge saved layout with any newly introduced default widgets so nothing is ever lost
   const widgets = useMemo<OverviewWidgetConfig[]>(() => {
     const saved = layoutQuery.data?.widgets;
     if (!saved || saved.length === 0) return DEFAULT_WIDGETS;
     const knownIds = new Set(DEFAULT_WIDGETS.map((w) => w.id));
-    const filtered = saved.filter((w) => knownIds.has(w.id));
+    const filtered = saved
+      .filter((w) => knownIds.has(w.id))
+      .map((w) => ({ ...w, height: resolveHeight(w) }));
     const presentIds = new Set(filtered.map((w) => w.id));
     const missing = DEFAULT_WIDGETS.filter((w) => !presentIds.has(w.id));
     return [...filtered, ...missing];
@@ -197,8 +256,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     saveLayout.mutate({ widgets: next });
   };
 
-  const handleResize = (id: string, size: WidgetSize) => {
+  const handleResizeWidth = (id: string, size: WidgetSize) => {
     commitLayout(widgets.map((w) => (w.id === id ? { ...w, size } : w)));
+  };
+
+  const handleResizeHeight = (id: string, height: WidgetHeight) => {
+    commitLayout(widgets.map((w) => (w.id === id ? { ...w, height } : w)));
   };
 
   const handleHide = (id: string) => {
@@ -243,125 +306,599 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   if (loading && !data) {
     return (
-      <Grid container spacing={2}>
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <Grid item xs={6} sm={4} lg={3} key={i}>
-            <Skeleton variant="rounded" height={104} sx={{ bgcolor: '#141418' }} />
-          </Grid>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(12, 1fr)' },
+          gap: 1.75,
+        }}
+      >
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton
+            key={i}
+            variant="rounded"
+            height={116}
+            sx={{ bgcolor: '#141418', gridColumn: { xs: 'span 1', md: 'span 3' } }}
+          />
         ))}
-        <Grid item xs={12}>
-          <Skeleton variant="rounded" height={300} sx={{ bgcolor: '#141418' }} />
-        </Grid>
-      </Grid>
+        <Skeleton
+          variant="rounded"
+          height={280}
+          sx={{ bgcolor: '#141418', gridColumn: { xs: 'span 2', md: 'span 12' } }}
+        />
+      </Box>
     );
   }
 
   const kpis = data?.kpis;
   const trends = data?.daily_trends ?? [];
+  const breakouts = videos
+    .filter((v) => v.status_badge === 'breakout')
+    .sort((a, b) => (b.outlier_score ?? 0) - (a.outlier_score ?? 0));
 
-  const renderWidgetBody = (widgetId: string): React.ReactNode => {
-    switch (widgetId) {
+  const renderMiniVideoRow = (v: VideoRow, rightText: string, accent = '#FAFAFA') => (
+    <Box
+      key={v.video_id}
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelectVideo(v.video_id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') onSelectVideo(v.video_id);
+      }}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 1,
+        px: 1.1,
+        py: 0.75,
+        borderRadius: 1.25,
+        backgroundColor: '#0D0D10',
+        border: '1px solid rgba(255,255,255,0.06)',
+        cursor: 'pointer',
+        '&:hover': { borderColor: 'rgba(255,255,255,0.16)', backgroundColor: '#141418' },
+      }}
+    >
+      <Typography variant="caption" noWrap sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1 }}>
+        {v.title}
+      </Typography>
+      <Typography
+        variant="caption"
+        className="tabular-nums"
+        sx={{ color: accent, fontWeight: 600, flexShrink: 0 }}
+      >
+        {rightText}
+      </Typography>
+    </Box>
+  );
+
+  const renderWidgetBody = (w: OverviewWidgetConfig): React.ReactNode => {
+    const h = resolveHeight(w);
+    const expanded = h !== 'sm' || w.size === 'full';
+    const tall = h === 'lg';
+
+    switch (w.id) {
       case 'subscribers':
         return (
           <SubscriberWidget
             totalSubscribers={kpis?.total_subscribers}
             subsGained={kpis?.total_subs_gained ?? 0}
             dateRange={dateRange}
+            trends={trends}
+            size={w.size}
+            height={h}
           />
         );
-      case 'kpi_views':
+
+      case 'kpi_views': {
+        const eligible = videos.filter((v) => v.views >= 100);
+        const pool = eligible.length > 0 ? eligible : videos.filter((v) => v.views > 0);
+        const scoreVideo = (v: VideoRow): number => {
+          let weightedSum = 0;
+          let weightTotal = 0;
+          if (v.outlier_score != null && v.outlier_score > 0) {
+            const outlierNorm = Math.min(Math.log2(1 + v.outlier_score) / Math.log2(4), 1.5);
+            weightedSum += outlierNorm * 0.45;
+            weightTotal += 0.45;
+          }
+          if (v.avg_pct_viewed != null && v.avg_pct_viewed > 0) {
+            const retTarget = v.content_type === 'short' ? 100 : 50;
+            const retNorm = Math.min(v.avg_pct_viewed / retTarget, 1.4);
+            weightedSum += retNorm * 0.3;
+            weightTotal += 0.3;
+          }
+          const hookVal =
+            v.content_type === 'short' ? v.viewed_pct : v.ctr_pct;
+          if (hookVal != null && hookVal > 0) {
+            const hookTarget = v.content_type === 'short' ? 70 : 8;
+            const hookNorm = Math.min(hookVal / hookTarget, 1.4);
+            weightedSum += hookNorm * 0.25;
+            weightTotal += 0.25;
+          }
+          if (weightTotal === 0) return Math.log10(1 + v.views) * 0.05;
+          return weightedSum / weightTotal;
+        };
+        const bestDoing = [...pool]
+          .sort((a, b) => scoreVideo(b) - scoreVideo(a))
+          .slice(0, tall ? 4 : 3);
+        const formatBestSignal = (v: VideoRow): string => {
+          const parts: string[] = [];
+          if (v.outlier_score != null && v.outlier_score > 0) {
+            parts.push(`${v.outlier_score.toFixed(1)}x`);
+          }
+          if (v.avg_pct_viewed != null && v.avg_pct_viewed > 0) {
+            parts.push(`${Math.round(v.avg_pct_viewed)}% ret`);
+          } else if (v.content_type === 'short' && v.viewed_pct != null) {
+            parts.push(`${Math.round(v.viewed_pct)}% VVSA`);
+          } else if (v.content_type === 'long_form' && v.ctr_pct != null) {
+            parts.push(`${v.ctr_pct.toFixed(1)}% CTR`);
+          }
+          return parts.join(' · ');
+        };
         return (
-          <KpiCard
+          <KpiShell
             label="Views"
             value={formatCompactNumber(kpis?.total_views ?? 0)}
             sublabel={`${kpis?.video_count ?? 0} videos in window`}
             icon={<Eye size={15} strokeWidth={1.75} />}
-          />
+          >
+            {expanded && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 'auto' }}>
+                {trends.length > 1 && (
+                  <Box sx={{ width: '100%', height: tall ? 78 : 48 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={trends.slice(-28)} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
+                        <Area type="monotone" dataKey="views" stroke="#7C86E3" fill="rgba(94,106,210,0.22)" strokeWidth={1.75} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </Box>
+                )}
+                {bestDoing.length > 0 && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: '#71717A',
+                        fontSize: '0.66rem',
+                        fontWeight: 600,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Best Performing
+                    </Typography>
+                    {bestDoing.map((v) => {
+                      const signal = formatBestSignal(v);
+                      return (
+                        <Box
+                          key={v.video_id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => onSelectVideo(v.video_id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') onSelectVideo(v.video_id);
+                          }}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 1,
+                            px: 1.1,
+                            py: 0.7,
+                            borderRadius: 1.25,
+                            backgroundColor: '#0D0D10',
+                            border: '1px solid rgba(255,255,255,0.06)',
+                            cursor: 'pointer',
+                            '&:hover': {
+                              borderColor: 'rgba(255,255,255,0.16)',
+                              backgroundColor: '#141418',
+                            },
+                          }}
+                        >
+                          <Typography
+                            variant="caption"
+                            noWrap
+                            sx={{ color: '#E4E4E7', fontWeight: 500, flex: 1 }}
+                          >
+                            {v.title}
+                          </Typography>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+                            {signal && (
+                              <Typography
+                                variant="caption"
+                                className="tabular-nums"
+                                sx={{
+                                  fontSize: '0.66rem',
+                                  fontWeight: 600,
+                                  color: '#4ADE80',
+                                  backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                                  border: '1px solid rgba(34, 197, 94, 0.22)',
+                                  borderRadius: 1,
+                                  px: 0.65,
+                                  py: 0.1,
+                                }}
+                              >
+                                {signal}
+                              </Typography>
+                            )}
+                            <Typography
+                              variant="caption"
+                              className="tabular-nums"
+                              sx={{ color: '#FAFAFA', fontWeight: 600 }}
+                            >
+                              {formatCompactNumber(v.views)}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                )}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_watch_hours':
+      }
+
+      case 'kpi_watch_hours': {
+        const avgPerVideo =
+          (kpis?.video_count ?? 0) > 0
+            ? (kpis?.total_watch_hours ?? 0) / (kpis?.video_count ?? 1)
+            : 0;
+        const topByWt = [...videos]
+          .sort((a, b) => b.watch_time_hours - a.watch_time_hours)
+          .slice(0, tall ? 4 : 2);
         return (
-          <KpiCard
+          <KpiShell
             label="Watch Hours"
             tooltip={METRIC_TOOLTIPS.watchHours}
             value={formatCompactNumber(kpis?.total_watch_hours ?? 0)}
-            sublabel="Total watch time"
+            sublabel={expanded ? `${avgPerVideo.toFixed(1)} hrs / video avg` : 'Total watch time'}
             icon={<Clock size={15} strokeWidth={1.75} />}
-          />
+          >
+            {expanded && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 'auto' }}>
+                {trends.length > 1 && (
+                  <Box sx={{ width: '100%', height: tall ? 84 : 52 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
+                        <Bar dataKey="watch_time_hours" fill="#38BDF8" radius={[2, 2, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </Box>
+                )}
+                {(tall || w.size === 'full') && topByWt.length > 0 && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                    {topByWt.map((v) =>
+                      renderMiniVideoRow(v, `${formatCompactNumber(v.watch_time_hours)}h`, '#38BDF8'),
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_subs_gained':
+      }
+
+      case 'kpi_subs_gained': {
+        const subsPer1k =
+          (kpis?.total_views ?? 0) > 0
+            ? ((kpis?.total_subs_gained ?? 0) / (kpis?.total_views ?? 1)) * 1000
+            : 0;
+        const topSubs = [...videos]
+          .filter((v) => v.subs_gained > 0)
+          .sort((a, b) => b.subs_gained - a.subs_gained)
+          .slice(0, tall ? 4 : 2);
         return (
-          <KpiCard
+          <KpiShell
             label="Subs Gained"
             tooltip={METRIC_TOOLTIPS.subs}
             value={`+${formatCompactNumber(kpis?.total_subs_gained ?? 0)}`}
-            sublabel="Net new subscribers"
+            sublabel={expanded ? `${subsPer1k.toFixed(2)} subs per 1K views` : 'Net new subscribers'}
             icon={<UserPlus size={15} strokeWidth={1.75} />}
-          />
+          >
+            {expanded && topSubs.length > 0 && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 'auto' }}>
+                {topSubs.map((v) => renderMiniVideoRow(v, `+${v.subs_gained}`, '#4ADE80'))}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_vvsa_ctr':
+      }
+
+      case 'kpi_vvsa_ctr': {
+        const isLong = contentType === 'long_form';
+        const metricVal = isLong ? kpis?.avg_ctr_pct : kpis?.avg_viewed_pct;
+        const topHook = [...videos]
+          .filter((v) => (isLong ? v.ctr_pct !== null : v.viewed_pct !== null))
+          .sort((a, b) =>
+            isLong
+              ? (b.ctr_pct ?? 0) - (a.ctr_pct ?? 0)
+              : (b.viewed_pct ?? 0) - (a.viewed_pct ?? 0),
+          )
+          .slice(0, tall ? 4 : 2);
         return (
-          <KpiCard
-            label={contentType === 'long_form' ? 'Avg CTR' : 'Avg VVSA'}
-            tooltip={contentType === 'long_form' ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa}
-            value={
-              contentType === 'long_form'
-                ? formatPercent(kpis?.avg_ctr_pct)
-                : formatPercent(kpis?.avg_viewed_pct)
-            }
-            sublabel={contentType === 'long_form' ? 'Impressions CTR' : 'Viewed vs Swiped'}
+          <KpiShell
+            label={isLong ? 'Avg CTR' : 'Avg VVSA'}
+            tooltip={isLong ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa}
+            value={formatPercent(metricVal)}
+            sublabel={isLong ? 'Impressions CTR' : 'Viewed vs Swiped'}
             icon={<MousePointerClick size={15} strokeWidth={1.75} />}
-          />
+          >
+            {expanded && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 'auto' }}>
+                {!isLong && metricVal !== null && metricVal !== undefined && (
+                  <Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.4 }}>
+                      <Typography variant="caption" sx={{ color: '#4ADE80', fontSize: '0.68rem' }}>
+                        Stayed {metricVal.toFixed(1)}%
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: '#FB7185', fontSize: '0.68rem' }}>
+                        Swiped {(100 - metricVal).toFixed(1)}%
+                      </Typography>
+                    </Box>
+                    <LinearProgress
+                      variant="determinate"
+                      value={Math.min(100, Math.max(0, metricVal))}
+                      sx={{
+                        height: 6,
+                        borderRadius: 99,
+                        backgroundColor: 'rgba(244, 63, 94, 0.35)',
+                        '& .MuiLinearProgress-bar': { backgroundColor: '#22C55E', borderRadius: 99 },
+                      }}
+                    />
+                  </Box>
+                )}
+                {topHook.length > 0 && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                    {topHook.map((v) =>
+                      renderMiniVideoRow(
+                        v,
+                        formatPercent(isLong ? v.ctr_pct : v.viewed_pct),
+                        isLong ? '#A78BFA' : '#4ADE80',
+                      ),
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_avg_pct_viewed':
+      }
+
+      case 'kpi_avg_pct_viewed': {
+        const topRet = [...videos]
+          .filter((v) => v.avg_pct_viewed !== null)
+          .sort((a, b) => (b.avg_pct_viewed ?? 0) - (a.avg_pct_viewed ?? 0))
+          .slice(0, tall ? 4 : 2);
         return (
-          <KpiCard
+          <KpiShell
             label="Avg % Viewed"
             tooltip={METRIC_TOOLTIPS.avgPctViewed}
             value={formatPercent(kpis?.avg_pct_viewed)}
             sublabel={
-              contentType === 'all' && kpis?.avg_ctr_pct != null
-                ? `Long CTR ${formatPercent(kpis.avg_ctr_pct)}`
+              kpis?.avg_avd_seconds != null
+                ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
                 : 'Retention average'
             }
             icon={<Percent size={15} strokeWidth={1.75} />}
-          />
+          >
+            {expanded && topRet.length > 0 && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mt: 'auto' }}>
+                {topRet.map((v) => renderMiniVideoRow(v, formatPercent(v.avg_pct_viewed), '#38BDF8'))}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_breakouts':
+      }
+
+      case 'kpi_breakouts': {
+        const maxRows = tall ? 6 : 3;
+        const twoCol = w.size === 'full' && breakouts.length > 1;
         return (
-          <KpiCard
+          <KpiShell
             label="Breakouts"
             tooltip={METRIC_TOOLTIPS.breakouts}
             value={String(kpis?.breakout_count ?? 0)}
             sublabel="Above outlier median"
             icon={<Flame size={15} strokeWidth={1.75} color="#22C55E" />}
-          />
+          >
+            {expanded && breakouts.length > 0 && (
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+                  gap: 0.6,
+                  mt: 'auto',
+                }}
+              >
+                {breakouts.slice(0, maxRows).map((v) =>
+                  renderMiniVideoRow(
+                    v,
+                    `${formatOutlier(v.outlier_score)} · ${formatCompactNumber(v.views)}`,
+                    '#4ADE80',
+                  ),
+                )}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'kpi_comments':
+      }
+
+      case 'kpi_comments': {
+        const unheartedCount = comments.filter((c) => !c.is_hearted).length;
+        const maxComments = tall ? 8 : 3;
+        const shownComments = comments.slice(0, maxComments);
+        const twoCol = w.size === 'full' && shownComments.length > 1;
         return (
-          <KpiCard
+          <KpiShell
             label="Comments"
             tooltip={METRIC_TOOLTIPS.comments}
             value={formatCompactNumber(kpis?.total_comments ?? 0)}
-            sublabel="Total viewer comments"
+            sublabel={
+              unheartedCount > 0
+                ? `${unheartedCount} unhearted in current filter`
+                : 'Total viewer comments'
+            }
             icon={<MessageSquare size={15} strokeWidth={1.75} color="#38BDF8" />}
-          />
+            headerRight={
+              expanded ? (
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={onNavigateComments}
+                  sx={{ minHeight: 22, px: 0.75, py: 0, fontSize: '0.7rem', color: '#38BDF8' }}
+                >
+                  View all
+                </Button>
+              ) : undefined
+            }
+          >
+            {expanded && (
+              <Box sx={{ mt: 0.5, flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                {shownComments.length === 0 ? (
+                  <Box
+                    sx={{
+                      p: 2,
+                      textAlign: 'center',
+                      borderRadius: 1.5,
+                      border: '1px dashed rgba(255,255,255,0.08)',
+                      backgroundColor: '#0D0D10',
+                      my: 'auto',
+                    }}
+                  >
+                    <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 0.75 }}>
+                      No recent comments cached for this filter.
+                    </Typography>
+                    <Button size="small" variant="outlined" onClick={onNavigateComments}>
+                      Open Comments Inbox
+                    </Button>
+                  </Box>
+                ) : (
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+                      gap: 0.85,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {shownComments.map((c) => {
+                      const busy = heartBusyId === c.comment_id;
+                      return (
+                        <Box
+                          key={c.comment_id}
+                          sx={{
+                            p: 1.1,
+                            borderRadius: 1.5,
+                            backgroundColor: '#0D0D10',
+                            border: '1px solid rgba(255,255,255,0.06)',
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 1,
+                          }}
+                        >
+                          <Avatar
+                            src={c.author_avatar_url ?? undefined}
+                            alt={c.author_name}
+                            sx={{ width: 24, height: 24, fontSize: '0.65rem', bgcolor: '#1E1E24', mt: 0.15 }}
+                          >
+                            {c.author_name.slice(0, 2).toUpperCase()}
+                          </Avatar>
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}>
+                              <Typography variant="caption" noWrap sx={{ fontWeight: 600, color: '#E4E4E7' }}>
+                                {c.author_name}{' '}
+                                {c.published_text && (
+                                  <span style={{ fontWeight: 400, color: '#71717A' }}>· {c.published_text}</span>
+                                )}
+                              </Typography>
+                              <IconButton
+                                size="small"
+                                disabled={busy}
+                                aria-label={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
+                                onClick={() => {
+                                  setHeartBusyId(c.comment_id);
+                                  heartMutation.mutate(
+                                    { commentId: c.comment_id, heart: !c.is_hearted },
+                                    { onSettled: () => setHeartBusyId(null) },
+                                  );
+                                }}
+                                sx={{ p: 0.35 }}
+                              >
+                                <Heart
+                                  size={13}
+                                  fill={c.is_hearted ? '#F43F5E' : 'none'}
+                                  color={c.is_hearted ? '#F43F5E' : '#71717A'}
+                                />
+                              </IconButton>
+                            </Box>
+                            <Typography
+                              variant="caption"
+                              sx={{
+                                color: '#D4D4D8',
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                                lineHeight: 1.35,
+                              }}
+                            >
+                              {c.text}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                )}
+              </Box>
+            )}
+          </KpiShell>
         );
-      case 'chart_daily_views':
+      }
+
+      case 'chart_daily_views': {
+        const chartH = h === 'sm' ? 120 : h === 'lg' ? 320 : 215;
+        const peakDay = trends.reduce(
+          (best, cur) => (cur.views > best.views ? cur : best),
+          { date: '—', views: 0 },
+        );
+        const avgDaily =
+          trends.length > 0
+            ? Math.round(trends.reduce((acc, t) => acc + t.views, 0) / trends.length)
+            : 0;
         return (
           <Card sx={{ height: '100%' }}>
-            <CardContent sx={{ p: 2.25 }}>
-              <Box sx={{ mb: 2 }}>
-                <Typography variant="h6">Daily Views Trend</Typography>
-                <Typography variant="caption" sx={{ color: '#71717A' }}>
-                  Aggregated across selected channels and content filter
-                </Typography>
+            <CardContent sx={{ p: 2.25, height: '100%', display: 'flex', flexDirection: 'column' }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+                <Box>
+                  <Typography variant="h6">Daily Views Trend</Typography>
+                  <Typography variant="caption" sx={{ color: '#71717A' }}>
+                    Aggregated across selected channels and content filter
+                  </Typography>
+                </Box>
+                {w.size === 'full' && trends.length > 0 && (
+                  <Box sx={{ display: 'flex', gap: 1 }}>
+                    <Chip
+                      size="small"
+                      label={`Peak: ${formatCompactNumber(peakDay.views)} (${peakDay.date})`}
+                      sx={{ height: 22, fontSize: '0.7rem', backgroundColor: 'rgba(94,106,210,0.14)', color: '#A5B4FC' }}
+                    />
+                    <Chip
+                      size="small"
+                      label={`Daily avg: ${formatCompactNumber(avgDaily)}`}
+                      sx={{ height: 22, fontSize: '0.7rem', backgroundColor: 'rgba(255,255,255,0.06)', color: '#D4D4D8' }}
+                    />
+                  </Box>
+                )}
               </Box>
               {trends.length === 0 ? (
-                <Box sx={{ py: 8, textAlign: 'center', color: '#71717A', fontSize: '0.82rem' }}>
-                  No daily time-series rows yet. Upload YouTube Studio Totals/Chart CSV or sync a channel.
+                <Box sx={{ py: 5, textAlign: 'center', color: '#71717A', fontSize: '0.82rem', my: 'auto' }}>
+                  No daily time-series rows yet.
                 </Box>
               ) : (
-                <Box sx={{ width: '100%', height: 250 }}>
+                <Box sx={{ width: '100%', height: chartH, mt: 'auto' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={trends} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
                       <defs>
@@ -382,7 +919,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         tick={{ fill: '#71717A', fontSize: 11 }}
                         axisLine={false}
                         tickLine={false}
-                        width={48}
+                        width={46}
                       />
                       <Tooltip
                         contentStyle={{
@@ -407,22 +944,25 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardContent>
           </Card>
         );
-      case 'chart_watch_hours':
+      }
+
+      case 'chart_watch_hours': {
+        const chartH = h === 'sm' ? 120 : h === 'lg' ? 320 : 215;
         return (
           <Card sx={{ height: '100%' }}>
-            <CardContent sx={{ p: 2.25 }}>
+            <CardContent sx={{ p: 2.25, height: '100%', display: 'flex', flexDirection: 'column' }}>
               <Typography variant="h6" sx={{ mb: 0.25 }}>
                 Watch Hours &amp; Subscribers
               </Typography>
-              <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 2 }}>
+              <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 1.5 }}>
                 Daily watch-time distribution
               </Typography>
               {trends.length === 0 ? (
-                <Box sx={{ py: 8, textAlign: 'center', color: '#71717A', fontSize: '0.82rem' }}>
+                <Box sx={{ py: 5, textAlign: 'center', color: '#71717A', fontSize: '0.82rem', my: 'auto' }}>
                   No daily watch-time data available yet.
                 </Box>
               ) : (
-                <Box sx={{ width: '100%', height: 250 }}>
+                <Box sx={{ width: '100%', height: chartH, mt: 'auto' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                       <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
@@ -437,7 +977,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         tick={{ fill: '#71717A', fontSize: 11 }}
                         axisLine={false}
                         tickLine={false}
-                        width={44}
+                        width={42}
                       />
                       <Tooltip
                         contentStyle={{
@@ -460,29 +1000,44 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardContent>
           </Card>
         );
+      }
+
       case 'live_watchlist':
         return (
           <VelocityWatchlist
             videos={data?.live_watchlist ?? []}
             onSelectVideo={onSelectVideo}
+            size={w.size}
+            height={h}
           />
         );
+
       case 'queued_videos':
-        return <QueuedVideosWidget queueData={queueData} />;
-      case 'top_performers':
+        return <QueuedVideosWidget queueData={queueData} size={w.size} height={h} />;
+
+      case 'top_performers': {
+        const maxTop = h === 'sm' ? 2 : h === 'lg' ? 10 : 5;
+        const items = (data?.top_performers ?? []).slice(0, maxTop);
+        const twoCol = w.size === 'full' && items.length > 1;
         return (
           <Card sx={{ height: '100%' }}>
-            <CardContent sx={{ p: 2.25 }}>
-              <Typography variant="h6" sx={{ mb: 1.75 }}>
+            <CardContent sx={{ p: 2.25, height: '100%', display: 'flex', flexDirection: 'column' }}>
+              <Typography variant="h6" sx={{ mb: 1.5 }}>
                 Top Outliers in Range
               </Typography>
-              {(data?.top_performers ?? []).length === 0 ? (
+              {items.length === 0 ? (
                 <Typography variant="body2" sx={{ color: '#71717A' }}>
                   No videos in this date range.
                 </Typography>
               ) : (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  {(data?.top_performers ?? []).map((v) => (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
+                    gap: 1,
+                  }}
+                >
+                  {items.map((v) => (
                     <Box
                       key={v.video_id}
                       role="button"
@@ -496,7 +1051,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 1.5,
-                        p: 1.25,
+                        p: 1.15,
                         borderRadius: 1.5,
                         backgroundColor: '#0D0D10',
                         border: '1px solid rgba(255,255,255,0.06)',
@@ -537,6 +1092,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardContent>
           </Card>
         );
+      }
+
       default:
         return null;
     }
@@ -556,7 +1113,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       >
         <Typography variant="caption" sx={{ color: '#71717A' }}>
           {editMode
-            ? 'Drag widgets or use arrows to reorder • Pick S / M / L width • Changes sync across devices'
+            ? 'Drag or use arrows to reorder • W: S/M/L width • H: 1/2/3 height • Syncs across devices'
             : ''}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto', flexWrap: 'wrap' }}>
@@ -603,7 +1160,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </Box>
       </Box>
 
-      {/* Customizable Responsive Widget Grid */}
+      {/* 12-Col Dense CSS Grid supporting independent Width (S/M/L) & Height (1H/2H/3H) */}
       {visibleWidgets.length === 0 ? (
         <Card>
           <CardContent sx={{ py: 6, textAlign: 'center' }}>
@@ -616,18 +1173,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </CardContent>
         </Card>
       ) : (
-        <Grid container spacing={1.75}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: 'repeat(2, minmax(0, 1fr))',
+              sm: 'repeat(6, minmax(0, 1fr))',
+              md: 'repeat(12, minmax(0, 1fr))',
+            },
+            gridAutoRows: { xs: 'auto', md: 'minmax(124px, auto)' },
+            gridAutoFlow: 'dense',
+            gap: 1.75,
+          }}
+        >
           {visibleWidgets.map((widget, idx) => {
-            const gp = gridPropsForSize(widget.size, widget.id);
+            const spans = cssGridSpan(widget);
+            const h = resolveHeight(widget);
             const isOver = dragOverId === widget.id && dragId !== widget.id;
             return (
-              <Grid
-                item
+              <Box
                 key={widget.id}
-                xs={gp.xs}
-                sm={gp.sm}
-                md={gp.md}
-                lg={gp.lg}
                 draggable={editMode}
                 onDragStart={() => setDragId(widget.id)}
                 onDragOver={(e) => {
@@ -646,121 +1211,155 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   setDragId(null);
                   setDragOverId(null);
                 }}
+                sx={{
+                  ...spans,
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  borderRadius: 2,
+                  outline: isOver
+                    ? '2px dashed #5E6AD2'
+                    : editMode
+                      ? '1px dashed rgba(255, 255, 255, 0.16)'
+                      : 'none',
+                  outlineOffset: 2,
+                  opacity: dragId === widget.id ? 0.55 : 1,
+                  transition: 'outline-color 120ms ease, opacity 120ms ease',
+                }}
               >
-                <Box
-                  sx={{
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    borderRadius: 2,
-                    outline: isOver
-                      ? '2px dashed #5E6AD2'
-                      : editMode
-                        ? '1px dashed rgba(255, 255, 255, 0.16)'
-                        : 'none',
-                    outlineOffset: 2,
-                    opacity: dragId === widget.id ? 0.55 : 1,
-                    transition: 'outline-color 120ms ease, opacity 120ms ease',
-                  }}
-                >
-                  {editMode && (
+                {editMode && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 0.5,
+                      px: 1,
+                      py: 0.5,
+                      mb: 0.5,
+                      borderRadius: 1.5,
+                      backgroundColor: '#14141A',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                    }}
+                  >
                     <Box
                       sx={{
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
                         gap: 0.5,
-                        px: 1,
-                        py: 0.5,
-                        mb: 0.5,
-                        borderRadius: 1.5,
-                        backgroundColor: '#14141A',
-                        border: '1px solid rgba(255,255,255,0.1)',
+                        cursor: 'grab',
+                        minWidth: 0,
                       }}
                     >
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 0.5,
-                          cursor: 'grab',
-                          minWidth: 0,
-                        }}
-                      >
-                        <GripVertical size={13} color="#71717A" aria-hidden="true" />
-                        <Typography variant="caption" noWrap sx={{ color: '#D4D4D8', fontSize: '0.7rem', fontWeight: 500 }}>
-                          {WIDGET_LABELS[widget.id] ?? widget.id}
-                        </Typography>
-                      </Box>
-
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0 }}>
-                        {/* Touch-friendly reorder arrows */}
-                        <IconButton
-                          size="small"
-                          disabled={idx === 0}
-                          onClick={() => handleMove(widget.id, -1)}
-                          aria-label={`Move ${WIDGET_LABELS[widget.id]} earlier`}
-                          sx={{ p: 0.35, color: '#A1A1AA' }}
-                        >
-                          <ArrowUp size={12} />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          disabled={idx === visibleWidgets.length - 1}
-                          onClick={() => handleMove(widget.id, 1)}
-                          aria-label={`Move ${WIDGET_LABELS[widget.id]} later`}
-                          sx={{ p: 0.35, color: '#A1A1AA' }}
-                        >
-                          <ArrowDown size={12} />
-                        </IconButton>
-
-                        {/* Width presets: Compact (S) / Half (M) / Full (L) */}
-                        {(['compact', 'half', 'full'] as WidgetSize[]).map((sz) => {
-                          const active = widget.size === sz;
-                          const label = sz === 'compact' ? 'S' : sz === 'half' ? 'M' : 'L';
-                          return (
-                            <Button
-                              key={sz}
-                              size="small"
-                              onClick={() => handleResize(widget.id, sz)}
-                              aria-label={`Set ${WIDGET_LABELS[widget.id]} width to ${sz}`}
-                              sx={{
-                                minWidth: 22,
-                                minHeight: 22,
-                                px: 0.5,
-                                py: 0,
-                                fontSize: '0.68rem',
-                                fontWeight: 600,
-                                borderRadius: 1,
-                                backgroundColor: active ? '#5E6AD2' : 'transparent',
-                                color: active ? '#FAFAFA' : '#A1A1AA',
-                                '&:hover': {
-                                  backgroundColor: active ? '#5E6AD2' : 'rgba(255,255,255,0.08)',
-                                },
-                              }}
-                            >
-                              {label}
-                            </Button>
-                          );
-                        })}
-
-                        <IconButton
-                          size="small"
-                          onClick={() => handleHide(widget.id)}
-                          aria-label={`Remove ${WIDGET_LABELS[widget.id]}`}
-                          sx={{ p: 0.35, color: '#71717A', '&:hover': { color: '#FB7185' } }}
-                        >
-                          <X size={13} />
-                        </IconButton>
-                      </Box>
+                      <GripVertical size={13} color="#71717A" aria-hidden="true" />
+                      <Typography variant="caption" noWrap sx={{ color: '#D4D4D8', fontSize: '0.7rem', fontWeight: 500 }}>
+                        {WIDGET_LABELS[widget.id] ?? widget.id}
+                      </Typography>
                     </Box>
-                  )}
-                  <Box sx={{ flex: 1 }}>{renderWidgetBody(widget.id)}</Box>
-                </Box>
-              </Grid>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.35, flexWrap: 'wrap' }}>
+                      <IconButton
+                        size="small"
+                        disabled={idx === 0}
+                        onClick={() => handleMove(widget.id, -1)}
+                        aria-label={`Move ${WIDGET_LABELS[widget.id]} earlier`}
+                        sx={{ p: 0.3, color: '#A1A1AA' }}
+                      >
+                        <ArrowUp size={12} />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        disabled={idx === visibleWidgets.length - 1}
+                        onClick={() => handleMove(widget.id, 1)}
+                        aria-label={`Move ${WIDGET_LABELS[widget.id]} later`}
+                        sx={{ p: 0.3, color: '#A1A1AA' }}
+                      >
+                        <ArrowDown size={12} />
+                      </IconButton>
+
+                      {/* Width presets */}
+                      <Typography variant="caption" sx={{ color: '#71717A', fontSize: '0.62rem', ml: 0.25 }}>
+                        W
+                      </Typography>
+                      {(['compact', 'half', 'full'] as WidgetSize[]).map((sz) => {
+                        const active = widget.size === sz;
+                        const label = sz === 'compact' ? 'S' : sz === 'half' ? 'M' : 'L';
+                        return (
+                          <Button
+                            key={sz}
+                            size="small"
+                            onClick={() => handleResizeWidth(widget.id, sz)}
+                            aria-label={`Set ${WIDGET_LABELS[widget.id]} width to ${sz}`}
+                            sx={{
+                              minWidth: 20,
+                              minHeight: 20,
+                              px: 0.4,
+                              py: 0,
+                              fontSize: '0.65rem',
+                              fontWeight: 600,
+                              borderRadius: 0.75,
+                              backgroundColor: active ? '#5E6AD2' : 'transparent',
+                              color: active ? '#FAFAFA' : '#A1A1AA',
+                              '&:hover': {
+                                backgroundColor: active ? '#5E6AD2' : 'rgba(255,255,255,0.08)',
+                              },
+                            }}
+                          >
+                            {label}
+                          </Button>
+                        );
+                      })}
+
+                      {/* Height presets */}
+                      <Typography variant="caption" sx={{ color: '#71717A', fontSize: '0.62rem', ml: 0.25 }}>
+                        H
+                      </Typography>
+                      {(['sm', 'md', 'lg'] as WidgetHeight[]).map((ht) => {
+                        const active = h === ht;
+                        const label = ht === 'sm' ? '1' : ht === 'md' ? '2' : '3';
+                        return (
+                          <Button
+                            key={ht}
+                            size="small"
+                            onClick={() => handleResizeHeight(widget.id, ht)}
+                            aria-label={`Set ${WIDGET_LABELS[widget.id]} height to ${label} row`}
+                            sx={{
+                              minWidth: 20,
+                              minHeight: 20,
+                              px: 0.4,
+                              py: 0,
+                              fontSize: '0.65rem',
+                              fontWeight: 600,
+                              borderRadius: 0.75,
+                              backgroundColor: active ? '#38BDF8' : 'transparent',
+                              color: active ? '#09090B' : '#A1A1AA',
+                              '&:hover': {
+                                backgroundColor: active ? '#38BDF8' : 'rgba(255,255,255,0.08)',
+                              },
+                            }}
+                          >
+                            {label}
+                          </Button>
+                        );
+                      })}
+
+                      <IconButton
+                        size="small"
+                        onClick={() => handleHide(widget.id)}
+                        aria-label={`Remove ${WIDGET_LABELS[widget.id]}`}
+                        sx={{ p: 0.3, color: '#71717A', '&:hover': { color: '#FB7185' } }}
+                      >
+                        <X size={13} />
+                      </IconButton>
+                    </Box>
+                  </Box>
+                )}
+                <Box sx={{ flex: 1, minHeight: 0 }}>{renderWidgetBody(widget)}</Box>
+              </Box>
             );
           })}
-        </Grid>
+        </Box>
       )}
     </Box>
   );

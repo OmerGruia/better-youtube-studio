@@ -14,19 +14,19 @@ from backend.scheduler import SyncScheduler
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 DEFAULT_OVERVIEW_WIDGETS: list[dict] = [
-    {"id": "subscribers", "size": "half", "visible": True},
-    {"id": "kpi_views", "size": "compact", "visible": True},
-    {"id": "kpi_watch_hours", "size": "compact", "visible": True},
-    {"id": "kpi_subs_gained", "size": "compact", "visible": True},
-    {"id": "kpi_vvsa_ctr", "size": "compact", "visible": True},
-    {"id": "kpi_avg_pct_viewed", "size": "compact", "visible": True},
-    {"id": "kpi_breakouts", "size": "compact", "visible": True},
-    {"id": "kpi_comments", "size": "compact", "visible": True},
-    {"id": "chart_daily_views", "size": "half", "visible": True},
-    {"id": "chart_watch_hours", "size": "half", "visible": True},
-    {"id": "live_watchlist", "size": "half", "visible": True},
-    {"id": "queued_videos", "size": "half", "visible": True},
-    {"id": "top_performers", "size": "half", "visible": True},
+    {"id": "subscribers", "size": "half", "height": "sm", "visible": True},
+    {"id": "kpi_views", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_watch_hours", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_subs_gained", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_vvsa_ctr", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_avg_pct_viewed", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_breakouts", "size": "compact", "height": "sm", "visible": True},
+    {"id": "kpi_comments", "size": "half", "height": "md", "visible": True},
+    {"id": "chart_daily_views", "size": "half", "height": "md", "visible": True},
+    {"id": "chart_watch_hours", "size": "half", "height": "md", "visible": True},
+    {"id": "live_watchlist", "size": "half", "height": "md", "visible": True},
+    {"id": "queued_videos", "size": "half", "height": "md", "visible": True},
+    {"id": "top_performers", "size": "half", "height": "md", "visible": True},
 ]
 
 

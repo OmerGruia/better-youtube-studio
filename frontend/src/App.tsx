@@ -3,6 +3,7 @@ import { Alert, Box, Snackbar } from '@mui/material';
 import type { ContentFilter, DateRangeFilter, NavView } from './api/types';
 import {
   useChannels,
+  useComments,
   useExperiments,
   useOverview,
   useQueueFeed,
@@ -66,6 +67,11 @@ export const App: React.FC = () => {
     date_range: dateRange,
   });
   const queueQuery = useQueueFeed(effectiveChannelId);
+  const overviewCommentsQuery = useComments({
+    channel_id: effectiveChannelId,
+    content_type: contentType,
+    date_range: dateRange,
+  });
   const settingsQuery = useSettings();
   const syncMutation = useTriggerSync();
 
@@ -110,10 +116,13 @@ export const App: React.FC = () => {
           <OverviewView
             data={overviewQuery.data}
             queueData={queueQuery.data}
+            videos={videosQuery.data ?? []}
+            comments={overviewCommentsQuery.data ?? []}
             loading={overviewQuery.isLoading}
             contentType={contentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
+            onNavigateComments={() => setActiveView('comments')}
           />
         );
       case 'videos':

@@ -297,11 +297,13 @@ class CommentHeartRequest(BaseModel):
 
 
 WidgetSize = Literal["compact", "half", "full"]
+WidgetHeight = Literal["sm", "md", "lg"]
 
 
 class OverviewWidgetConfig(BaseModel):
     id: str
     size: WidgetSize = "compact"
+    height: WidgetHeight | None = None
     visible: bool = True
 
 

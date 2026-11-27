@@ -228,12 +228,13 @@ def test_overview_layout_persistence(client: TestClient) -> None:
     assert any(w["id"] == "subscribers" for w in widgets)
 
     custom = [
-        {"id": "subscribers", "size": "full", "visible": True},
-        {"id": "kpi_views", "size": "compact", "visible": False},
+        {"id": "subscribers", "size": "full", "height": "md", "visible": True},
+        {"id": "kpi_views", "size": "compact", "height": "sm", "visible": False},
     ]
     saved = client.put("/api/settings/overview-layout", json={"widgets": custom})
     assert saved.status_code == 200
     assert saved.json()["widgets"][0]["size"] == "full"
+    assert saved.json()["widgets"][0]["height"] == "md"
 
     reloaded = client.get("/api/settings/overview-layout")
     assert reloaded.status_code == 200

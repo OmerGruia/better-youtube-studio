@@ -25,28 +25,36 @@ export function useSyncStatus() {
   });
 }
 
-export function useOverview(filters: {
-  channel_id: string;
-  content_type: ContentFilter;
-  date_range: DateRangeFilter;
-}) {
+export function useOverview(
+  filters: {
+    channel_id: string;
+    content_type: ContentFilter;
+    date_range: DateRangeFilter;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ['overview', filters],
     queryFn: () => api.getOverview(filters),
     refetchInterval: 30_000,
+    enabled,
   });
 }
 
-export function useVideos(filters: {
-  channel_id: string;
-  content_type: ContentFilter;
-  date_range: DateRangeFilter;
-  search?: string;
-}) {
+export function useVideos(
+  filters: {
+    channel_id: string;
+    content_type: ContentFilter;
+    date_range: DateRangeFilter;
+    search?: string;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ['videos', filters],
     queryFn: () => api.listVideos(filters),
     refetchInterval: 30_000,
+    enabled,
   });
 }
 
@@ -58,23 +66,28 @@ export function useVideoDetail(videoId: string | null) {
   });
 }
 
-export function useExperiments(filters: {
-  tag_key?: string;
-  channel_id: string;
-  content_type: ContentFilter;
-  date_range: DateRangeFilter;
-}) {
+export function useExperiments(
+  filters: {
+    tag_key?: string;
+    channel_id: string;
+    content_type: ContentFilter;
+    date_range: DateRangeFilter;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ['experiments', filters],
     queryFn: () => api.getExperiments(filters),
+    enabled,
   });
 }
 
-export function useQueueFeed(channelId?: string) {
+export function useQueueFeed(channelId?: string, enabled = true) {
   return useQuery({
     queryKey: ['queue-feed', channelId ?? 'all'],
     queryFn: () => api.getQueueFeed(channelId),
     refetchInterval: 60_000,
+    enabled,
   });
 }
 
@@ -96,6 +109,7 @@ export function useOverviewLayout() {
 export function useSaveOverviewLayout() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ['save-overview-layout'],
     mutationFn: (payload: OverviewLayoutPayload) => api.saveOverviewLayout(payload),
     onMutate: async (nextPayload) => {
       await qc.cancelQueries({ queryKey: ['overview-layout'] });
@@ -103,27 +117,33 @@ export function useSaveOverviewLayout() {
       qc.setQueryData(['overview-layout'], nextPayload);
       return { prev };
     },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        qc.setQueryData(['overview-layout'], ctx.prev);
+    onSuccess: (saved) => {
+      if (qc.isMutating({ mutationKey: ['save-overview-layout'] }) <= 1) {
+        qc.setQueryData(['overview-layout'], saved);
       }
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ['overview-layout'] });
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev && qc.isMutating({ mutationKey: ['save-overview-layout'] }) <= 1) {
+        qc.setQueryData(['overview-layout'], ctx.prev);
+      }
     },
   });
 }
 
-export function useComments(filters: {
-  channel_id?: string;
-  video_id?: string;
-  hearted?: boolean;
-  content_type?: ContentFilter;
-  date_range?: DateRangeFilter;
-}) {
+export function useComments(
+  filters: {
+    channel_id?: string;
+    video_id?: string;
+    hearted?: boolean;
+    content_type?: ContentFilter;
+    date_range?: DateRangeFilter;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ['comments', filters],
     queryFn: () => api.listComments(filters),
+    enabled,
   });
 }
 
@@ -145,9 +165,18 @@ export function useHeartComment() {
       api.heartComment(commentId, heart),
     onMutate: async ({ commentId, heart }) => {
       await qc.cancelQueries({ queryKey: ['comments'] });
+      const previous = qc.getQueriesData<CommentItem[]>({ queryKey: ['comments'] });
       qc.setQueriesData<CommentItem[]>({ queryKey: ['comments'] }, (rows) =>
         rows?.map((c) => (c.comment_id === commentId ? { ...c, is_hearted: heart } : c)),
       );
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        for (const [key, data] of ctx.previous) {
+          qc.setQueryData(key, data);
+        }
+      }
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['comments'] });
@@ -166,6 +195,7 @@ export function useTriggerSync() {
       qc.invalidateQueries({ queryKey: ['overview'] });
       qc.invalidateQueries({ queryKey: ['videos'] });
       qc.invalidateQueries({ queryKey: ['video-detail'] });
+      qc.invalidateQueries({ queryKey: ['queue-feed'] });
     },
   });
 }

@@ -583,10 +583,14 @@ def extract_studio_metrics_from_payloads(
 
 
 def extract_scheduled_videos_from_payloads(
-    payloads: list[dict[str, Any]], channel_id: str
+    payloads: list[dict[str, Any]],
+    channel_id: str,
+    *,
+    now_ts: float | None = None,
 ) -> list[NormalizedScheduledVideo]:
     """Extract scheduled (queued) uploads from YouTube Studio list_creator_videos payloads."""
     scheduled_map: dict[str, NormalizedScheduledVideo] = {}
+    cutoff_ts = (now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()) - 300.0
 
     def _walk(node: Any) -> None:
         if isinstance(node, list):
@@ -598,7 +602,13 @@ def extract_scheduled_videos_from_payloads(
 
         vid = node.get("videoId") or node.get("externalVideoId")
         spd = node.get("scheduledPublishingDetails")
-        if isinstance(vid, str) and 8 <= len(vid) <= 16 and isinstance(spd, dict):
+        privacy = str(node.get("privacy") or "").upper()
+        if (
+            isinstance(vid, str)
+            and 8 <= len(vid) <= 16
+            and isinstance(spd, dict)
+            and privacy != "VIDEO_PRIVACY_PUBLIC"
+        ):
             entries = spd.get("scheduledPublishings") or []
             best_iso: str | None = None
             for entry in entries:
@@ -607,7 +617,11 @@ def extract_scheduled_videos_from_payloads(
                 status = str(entry.get("status") or "").upper()
                 if status and any(bad in status for bad in ("CANCEL", "FAIL", "COMPLETE", "DONE")):
                     continue
-                ts_iso = _epoch_to_iso(entry.get("scheduledTimeSeconds"))
+                raw_sec = entry.get("scheduledTimeSeconds")
+                ts_sec = _safe_int(raw_sec)
+                if ts_sec is None or ts_sec < cutoff_ts:
+                    continue
+                ts_iso = _epoch_to_iso(raw_sec)
                 if ts_iso:
                     best_iso = ts_iso
                     break
@@ -977,6 +991,7 @@ class StudioSessionProvider(DataProvider):
             ) from exc
 
         captured_payloads: list[dict[str, Any]] = []
+        list_videos_captured = False
         warnings: list[str] = []
         detected_uc_id: str | None = channel.get("youtube_channel_id")
 
@@ -997,6 +1012,7 @@ class StudioSessionProvider(DataProvider):
             page = await context.new_page()
 
             async def _handle_response(response: Any) -> None:
+                nonlocal list_videos_captured
                 url = response.url
                 if "youtubei/v1/" not in url:
                     return
@@ -1016,6 +1032,8 @@ class StudioSessionProvider(DataProvider):
                         data = await response.json()
                         if isinstance(data, dict):
                             captured_payloads.append(data)
+                            if "creator/list_creator_videos" in url or "creator/get_creator_videos" in url:
+                                list_videos_captured = True
                 except Exception:
                     pass
 
@@ -1213,6 +1231,7 @@ class StudioSessionProvider(DataProvider):
             channel=resolved_channel,
             videos=videos,
             scheduled_videos=scheduled_videos,
+            scheduled_videos_fetched=list_videos_captured,
             daily_metrics=daily_metrics,
             warnings=warnings,
         )

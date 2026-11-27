@@ -83,6 +83,7 @@ class ProviderSyncResult:
     channel: NormalizedChannel | None = None
     videos: list[NormalizedVideo] = field(default_factory=list)
     scheduled_videos: list[NormalizedScheduledVideo] = field(default_factory=list)
+    scheduled_videos_fetched: bool = False
     daily_metrics: list[NormalizedDailyMetric] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 

@@ -49,29 +49,46 @@ export const App: React.FC = () => {
       ? selectedChannelId
       : defaultChannelId;
 
+  const channelsReady = !channelsQuery.isLoading && hasChannels;
+
   const syncStatusQuery = useSyncStatus();
-  const overviewQuery = useOverview({
-    channel_id: effectiveChannelId,
-    content_type: contentType,
-    date_range: dateRange,
-  });
-  const videosQuery = useVideos({
-    channel_id: effectiveChannelId,
-    content_type: contentType,
-    date_range: dateRange,
-  });
-  const experimentsQuery = useExperiments({
-    tag_key: selectedTagKey,
-    channel_id: effectiveChannelId,
-    content_type: contentType,
-    date_range: dateRange,
-  });
-  const queueQuery = useQueueFeed(effectiveChannelId);
-  const overviewCommentsQuery = useComments({
-    channel_id: effectiveChannelId,
-    content_type: contentType,
-    date_range: dateRange,
-  });
+  const overviewQuery = useOverview(
+    {
+      channel_id: effectiveChannelId,
+      content_type: contentType,
+      date_range: dateRange,
+    },
+    channelsReady && activeView === 'overview',
+  );
+  const videosQuery = useVideos(
+    {
+      channel_id: effectiveChannelId,
+      content_type: contentType,
+      date_range: dateRange,
+    },
+    channelsReady && (activeView === 'overview' || activeView === 'videos' || cmdOpen),
+  );
+  const experimentsQuery = useExperiments(
+    {
+      tag_key: selectedTagKey,
+      channel_id: effectiveChannelId,
+      content_type: contentType,
+      date_range: dateRange,
+    },
+    channelsReady && activeView === 'experiments',
+  );
+  const queueQuery = useQueueFeed(
+    effectiveChannelId,
+    channelsReady && (activeView === 'overview' || activeView === 'queue'),
+  );
+  const overviewCommentsQuery = useComments(
+    {
+      channel_id: effectiveChannelId,
+      content_type: contentType,
+      date_range: dateRange,
+    },
+    channelsReady && activeView === 'overview',
+  );
   const settingsQuery = useSettings();
   const syncMutation = useTriggerSync();
 

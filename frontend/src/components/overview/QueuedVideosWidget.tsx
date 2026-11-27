@@ -86,7 +86,9 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
               display: 'grid',
               gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
               gap: 1,
+              maxHeight: height === 'sm' ? 140 : height === 'lg' ? 420 : 250,
               overflowY: 'auto',
+              pr: 0.25,
             }}
           >
             {upcoming.map((item) => (

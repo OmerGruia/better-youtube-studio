@@ -689,7 +689,7 @@ def get_overview(
         videos,
         key=lambda v: (v.outlier_score or 0.0, v.views),
         reverse=True,
-    )[:5]
+    )[:10]
 
     return OverviewResponse(
         kpis=kpis,

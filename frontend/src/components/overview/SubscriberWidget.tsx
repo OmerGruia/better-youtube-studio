@@ -29,8 +29,11 @@ function getNextMilestone(count: number): { prev: number; next: number; pct: num
     }
     prev = m;
   }
-  const next = Math.ceil((count + 1) / 10_000_000) * 10_000_000;
-  return { prev, next, pct: 50, remaining: next - count };
+  const step = 10_000_000;
+  const next = Math.ceil((count + 1) / step) * step;
+  const lower = next - step;
+  const pct = Math.min(100, Math.max(0, ((count - lower) / step) * 100));
+  return { prev: lower, next, pct, remaining: next - count };
 }
 
 export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
@@ -45,8 +48,15 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
   const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
   const rangeLabel = dateRange === 'all' ? 'all time' : `last ${dateRange}`;
   const isExpanded = height !== 'sm';
-  const daysInRange = dateRange === '7d' ? 7 : dateRange === '28d' ? 28 : dateRange === '90d' ? 90 : Math.max(1, trends.length);
-  const avgPerDay = subsGained / Math.max(1, daysInRange);
+  const daysInRange: number | null =
+    dateRange === '7d'
+      ? 7
+      : dateRange === '28d'
+        ? 28
+        : dateRange === '90d'
+          ? 90
+          : null;
+  const avgPerDay = daysInRange !== null ? subsGained / daysInRange : null;
 
   return (
     <Card sx={{ height: '100%' }}>
@@ -109,7 +119,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
             >
               {hasCount ? formatExactNumber(totalSubscribers) : '—'}
             </Typography>
-            {isExpanded && (
+            {isExpanded && avgPerDay !== null && (
               <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
                 {avgPerDay >= 0 ? '+' : ''}
                 {avgPerDay.toFixed(1)}/day avg
@@ -168,7 +178,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                       borderRadius: 6,
                       fontSize: 11,
                     }}
-                    formatter={(val: number) => [`+${val}`, 'Subs']}
+                    formatter={(val: number) => [val >= 0 ? `+${val}` : String(val), 'Subs']}
                   />
                   <Bar dataKey="subs_gained" fill="#5E6AD2" radius={[2, 2, 0, 0]} />
                 </BarChart>

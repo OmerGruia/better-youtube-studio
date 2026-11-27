@@ -106,10 +106,18 @@ async def load_external_queue_feed(
                     resp.raise_for_status()
                     payload = resp.json()
             else:
-                candidate = Path(source)
-                if not candidate.is_absolute():
-                    candidate = (data_dir / source).resolve()
-                if not candidate.exists():
+                data_root = data_dir.resolve()
+                raw_path = Path(source)
+                if raw_path.is_absolute():
+                    candidate = raw_path.resolve()
+                else:
+                    candidate = (data_root / raw_path).resolve()
+                if data_root != candidate and data_root not in candidate.parents:
+                    external_error = (
+                        f"Queue feed file must be inside the data directory ({data_root})"
+                    )
+                    payload = None
+                elif not candidate.exists():
                     external_error = f"Queue feed file not found: {candidate}"
                     payload = None
                 else:
@@ -158,21 +166,36 @@ async def load_external_queue_feed(
             fetched_at=fetched_at,
         )
 
-    # Sort soonest scheduled first, unscheduled items after
-    items.sort(key=lambda i: (i.scheduled_for is None, i.scheduled_for or ""))
+    # Sort soonest scheduled first (timezone-aware), unscheduled items after
+    max_dt = datetime.max.replace(tzinfo=timezone.utc)
 
-    # Cross-reference with live YouTube performance if video_id is present
+    def _sort_key(item: QueueItem) -> tuple[bool, datetime]:
+        dt = parse_iso_dt(item.scheduled_for)
+        return (dt is None, dt or max_dt)
+
+    items.sort(key=_sort_key)
+
+    # Cross-reference with live YouTube performance only if any queued video_id exists in videos table
     video_ids_present = {item.video_id for item in items if item.video_id}
     if video_ids_present:
-        live_videos = {
-            v.video_id: v
-            for v in get_enriched_videos(db, content_type="all", date_range="all")
-        }
-        for item in items:
-            if item.video_id and item.video_id in live_videos:
-                lv = live_videos[item.video_id]
-                item.live_views = lv.views
-                item.live_outlier_score = lv.outlier_score
+        placeholders = ",".join("?" for _ in video_ids_present)
+        with db._connect() as conn:
+            matched_rows = conn.execute(
+                f"SELECT video_id FROM videos WHERE video_id IN ({placeholders})",
+                tuple(video_ids_present),
+            ).fetchall()
+        matched_ids = {r["video_id"] for r in matched_rows}
+        if matched_ids:
+            live_videos = {
+                v.video_id: v
+                for v in get_enriched_videos(db, content_type="all", date_range="all")
+                if v.video_id in matched_ids
+            }
+            for item in items:
+                if item.video_id and item.video_id in live_videos:
+                    lv = live_videos[item.video_id]
+                    item.live_views = lv.views
+                    item.live_outlier_score = lv.outlier_score
 
     # Compute queue health metrics
     now = datetime.now(timezone.utc)

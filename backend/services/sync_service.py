@@ -143,7 +143,7 @@ class SyncService:
                 avg_pct_viewed=d.avg_pct_viewed,
             )
 
-        if result.provider == "studio_session" and (result.videos or result.scheduled_videos):
+        if result.provider == "studio_session" and result.scheduled_videos_fetched:
             self.db.replace_scheduled_videos(
                 channel_id,
                 [

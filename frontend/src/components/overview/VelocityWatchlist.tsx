@@ -29,8 +29,16 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
   const visibleVideos = videos.slice(0, maxItems);
   const twoCol = size === 'full' && visibleVideos.length > 1;
   return (
-    <Card>
-      <CardContent sx={{ p: 2.25 }}>
+    <Card sx={{ height: '100%' }}>
+      <CardContent
+        sx={{
+          p: 2.25,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          '&:last-child': { pb: 2.25 },
+        }}
+      >
         <Box
           sx={{
             display: 'flex',

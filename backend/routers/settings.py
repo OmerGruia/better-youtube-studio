@@ -115,6 +115,13 @@ def save_overview_layout(
     payload: OverviewLayoutPayload,
     db: Database = Depends(get_db),
 ) -> OverviewLayoutPayload:
-    serialized = [w.model_dump() for w in payload.widgets]
+    valid_ids = {item["id"] for item in DEFAULT_OVERVIEW_WIDGETS}
+    seen: set[str] = set()
+    deduped: list[OverviewWidgetConfig] = []
+    for w in payload.widgets:
+        if w.id in valid_ids and w.id not in seen:
+            seen.add(w.id)
+            deduped.append(w)
+    serialized = [w.model_dump() for w in deduped]
     db.update_settings({"overview_layout_json": json.dumps(serialized)})
-    return payload
+    return OverviewLayoutPayload(widgets=deduped)

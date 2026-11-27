@@ -152,6 +152,7 @@ def test_settings_and_external_queue_feed(
                 "items": [
                     {
                         "id": "job-1",
+                        "video_id": "SchedVid001",
                         "title": "Upcoming Viral Short",
                         "channel_name": "Alpha Shorts",
                         "status": "scheduled",
@@ -229,13 +230,18 @@ def test_overview_layout_persistence(client: TestClient) -> None:
 
     custom = [
         {"id": "subscribers", "size": "full", "height": "md", "visible": True},
+        {"id": "subscribers", "size": "compact", "height": "sm", "visible": False},
+        {"id": "unknown_widget", "size": "compact", "height": "sm", "visible": True},
         {"id": "kpi_views", "size": "compact", "height": "sm", "visible": False},
     ]
     saved = client.put("/api/settings/overview-layout", json={"widgets": custom})
     assert saved.status_code == 200
-    assert saved.json()["widgets"][0]["size"] == "full"
-    assert saved.json()["widgets"][0]["height"] == "md"
+    expected = [
+        {"id": "subscribers", "size": "full", "height": "md", "visible": True},
+        {"id": "kpi_views", "size": "compact", "height": "sm", "visible": False},
+    ]
+    assert saved.json()["widgets"] == expected
 
     reloaded = client.get("/api/settings/overview-layout")
     assert reloaded.status_code == 200
-    assert reloaded.json()["widgets"] == custom
+    assert reloaded.json()["widgets"] == expected

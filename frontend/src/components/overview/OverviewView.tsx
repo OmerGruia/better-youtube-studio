@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Avatar,
   Box,
   Button,
@@ -235,17 +236,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [addMenuAnchor, setAddMenuAnchor] = useState<null | HTMLElement>(null);
-  const [heartBusyId, setHeartBusyId] = useState<string | null>(null);
+  const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
+  const [heartError, setHeartError] = useState<string | null>(null);
 
   const widgets = useMemo<OverviewWidgetConfig[]>(() => {
     const saved = layoutQuery.data?.widgets;
     if (!saved || saved.length === 0) return DEFAULT_WIDGETS;
     const knownIds = new Set(DEFAULT_WIDGETS.map((w) => w.id));
-    const filtered = saved
-      .filter((w) => knownIds.has(w.id))
-      .map((w) => ({ ...w, height: resolveHeight(w) }));
-    const presentIds = new Set(filtered.map((w) => w.id));
-    const missing = DEFAULT_WIDGETS.filter((w) => !presentIds.has(w.id));
+    const seen = new Set<string>();
+    const filtered: OverviewWidgetConfig[] = [];
+    for (const w of saved) {
+      if (knownIds.has(w.id) && !seen.has(w.id)) {
+        seen.add(w.id);
+        filtered.push({ ...w, height: resolveHeight(w) });
+      }
+    }
+    const missing = DEFAULT_WIDGETS.filter((w) => !seen.has(w.id));
     return [...filtered, ...missing];
   }, [layoutQuery.data]);
 
@@ -391,36 +397,41 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         );
 
       case 'kpi_views': {
-        const eligible = videos.filter((v) => v.views >= 100);
-        const pool = eligible.length > 0 ? eligible : videos.filter((v) => v.views > 0);
-        const scoreVideo = (v: VideoRow): number => {
-          let weightedSum = 0;
-          let weightTotal = 0;
-          if (v.outlier_score != null && v.outlier_score > 0) {
-            const outlierNorm = Math.min(Math.log2(1 + v.outlier_score) / Math.log2(4), 1.5);
-            weightedSum += outlierNorm * 0.45;
-            weightTotal += 0.45;
-          }
-          if (v.avg_pct_viewed != null && v.avg_pct_viewed > 0) {
-            const retTarget = v.content_type === 'short' ? 100 : 50;
-            const retNorm = Math.min(v.avg_pct_viewed / retTarget, 1.4);
-            weightedSum += retNorm * 0.3;
-            weightTotal += 0.3;
-          }
-          const hookVal =
-            v.content_type === 'short' ? v.viewed_pct : v.ctr_pct;
-          if (hookVal != null && hookVal > 0) {
-            const hookTarget = v.content_type === 'short' ? 70 : 8;
-            const hookNorm = Math.min(hookVal / hookTarget, 1.4);
-            weightedSum += hookNorm * 0.25;
-            weightTotal += 0.25;
-          }
-          if (weightTotal === 0) return Math.log10(1 + v.views) * 0.05;
-          return weightedSum / weightTotal;
-        };
-        const bestDoing = [...pool]
-          .sort((a, b) => scoreVideo(b) - scoreVideo(a))
-          .slice(0, tall ? 4 : 3);
+        const bestDoing: VideoRow[] = expanded
+          ? (() => {
+              const eligible = videos.filter((v) => v.views >= 100);
+              const pool = eligible.length > 0 ? eligible : videos.filter((v) => v.views > 0);
+              const scoreVideo = (v: VideoRow): number => {
+                let weightedSum = 0;
+                let weightTotal = 0;
+                if (v.outlier_score != null && v.outlier_score > 0) {
+                  const outlierNorm = Math.min(Math.log2(1 + v.outlier_score) / Math.log2(4), 1.5);
+                  weightedSum += outlierNorm * 0.45;
+                  weightTotal += 0.45;
+                }
+                if (v.avg_pct_viewed != null && v.avg_pct_viewed > 0) {
+                  const retTarget = v.content_type === 'short' ? 100 : 50;
+                  const retNorm = Math.min(v.avg_pct_viewed / retTarget, 1.4);
+                  weightedSum += retNorm * 0.3;
+                  weightTotal += 0.3;
+                }
+                const hookVal = v.content_type === 'short' ? v.viewed_pct : v.ctr_pct;
+                if (hookVal != null && hookVal > 0) {
+                  const hookTarget = v.content_type === 'short' ? 70 : 8;
+                  const hookNorm = Math.min(hookVal / hookTarget, 1.4);
+                  weightedSum += hookNorm * 0.25;
+                  weightTotal += 0.25;
+                }
+                if (weightTotal === 0) return Math.log10(1 + v.views) * 0.05;
+                return weightedSum / weightTotal;
+              };
+              return pool
+                .map((v) => ({ v, score: scoreVideo(v) }))
+                .sort((a, b) => b.score - a.score)
+                .slice(0, tall ? 4 : 3)
+                .map((x) => x.v);
+            })()
+          : [];
         const formatBestSignal = (v: VideoRow): string => {
           const parts: string[] = [];
           if (v.outlier_score != null && v.outlier_score > 0) {
@@ -545,9 +556,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           (kpis?.video_count ?? 0) > 0
             ? (kpis?.total_watch_hours ?? 0) / (kpis?.video_count ?? 1)
             : 0;
-        const topByWt = [...videos]
-          .sort((a, b) => b.watch_time_hours - a.watch_time_hours)
-          .slice(0, tall ? 4 : 2);
+        const topByWt =
+          expanded && (tall || w.size === 'full')
+            ? [...videos]
+                .sort((a, b) => b.watch_time_hours - a.watch_time_hours)
+                .slice(0, tall ? 4 : 2)
+            : [];
         return (
           <KpiShell
             label="Watch Hours"
@@ -585,10 +599,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           (kpis?.total_views ?? 0) > 0
             ? ((kpis?.total_subs_gained ?? 0) / (kpis?.total_views ?? 1)) * 1000
             : 0;
-        const topSubs = [...videos]
-          .filter((v) => v.subs_gained > 0)
-          .sort((a, b) => b.subs_gained - a.subs_gained)
-          .slice(0, tall ? 4 : 2);
+        const topSubs = expanded
+          ? [...videos]
+              .filter((v) => v.subs_gained > 0)
+              .sort((a, b) => b.subs_gained - a.subs_gained)
+              .slice(0, tall ? 4 : 2)
+          : [];
         return (
           <KpiShell
             label="Subs Gained"
@@ -609,14 +625,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       case 'kpi_vvsa_ctr': {
         const isLong = contentType === 'long_form';
         const metricVal = isLong ? kpis?.avg_ctr_pct : kpis?.avg_viewed_pct;
-        const topHook = [...videos]
-          .filter((v) => (isLong ? v.ctr_pct !== null : v.viewed_pct !== null))
-          .sort((a, b) =>
-            isLong
-              ? (b.ctr_pct ?? 0) - (a.ctr_pct ?? 0)
-              : (b.viewed_pct ?? 0) - (a.viewed_pct ?? 0),
-          )
-          .slice(0, tall ? 4 : 2);
+        const topHook = expanded
+          ? [...videos]
+              .filter((v) => (isLong ? v.ctr_pct !== null : v.viewed_pct !== null))
+              .sort((a, b) =>
+                isLong
+                  ? (b.ctr_pct ?? 0) - (a.ctr_pct ?? 0)
+                  : (b.viewed_pct ?? 0) - (a.viewed_pct ?? 0),
+              )
+              .slice(0, tall ? 4 : 2)
+          : [];
         return (
           <KpiShell
             label={isLong ? 'Avg CTR' : 'Avg VVSA'}
@@ -667,10 +685,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       }
 
       case 'kpi_avg_pct_viewed': {
-        const topRet = [...videos]
-          .filter((v) => v.avg_pct_viewed !== null)
-          .sort((a, b) => (b.avg_pct_viewed ?? 0) - (a.avg_pct_viewed ?? 0))
-          .slice(0, tall ? 4 : 2);
+        const topRet = expanded
+          ? [...videos]
+              .filter((v) => v.avg_pct_viewed !== null)
+              .sort((a, b) => (b.avg_pct_viewed ?? 0) - (a.avg_pct_viewed ?? 0))
+              .slice(0, tall ? 4 : 2)
+          : [];
         return (
           <KpiShell
             label="Avg % Viewed"
@@ -756,6 +776,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           >
             {expanded && (
               <Box sx={{ mt: 0.5, flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                {heartError && (
+                  <Alert
+                    severity="error"
+                    onClose={() => setHeartError(null)}
+                    sx={{ mb: 0.75, py: 0.25, px: 1, fontSize: '0.72rem' }}
+                  >
+                    {heartError}
+                  </Alert>
+                )}
                 {shownComments.length === 0 ? (
                   <Box
                     sx={{
@@ -780,11 +809,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       display: 'grid',
                       gridTemplateColumns: twoCol ? { xs: '1fr', md: '1fr 1fr' } : '1fr',
                       gap: 0.85,
+                      maxHeight: h === 'lg' ? 340 : 210,
                       overflowY: 'auto',
+                      pr: 0.25,
                     }}
                   >
                     {shownComments.map((c) => {
-                      const busy = heartBusyId === c.comment_id;
+                      const busy = heartBusyIds.has(c.comment_id);
                       return (
                         <Box
                           key={c.comment_id}
@@ -818,10 +849,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                                 disabled={busy}
                                 aria-label={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
                                 onClick={() => {
-                                  setHeartBusyId(c.comment_id);
+                                  setHeartError(null);
+                                  setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
                                   heartMutation.mutate(
                                     { commentId: c.comment_id, heart: !c.is_hearted },
-                                    { onSettled: () => setHeartBusyId(null) },
+                                    {
+                                      onError: (err) => {
+                                        setHeartError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Failed to toggle Creator Heart.',
+                                        );
+                                      },
+                                      onSettled: () => {
+                                        setHeartBusyIds((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(c.comment_id);
+                                          return next;
+                                        });
+                                      },
+                                    },
                                   );
                                 }}
                                 sx={{ p: 0.35 }}
@@ -952,7 +999,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <Card sx={{ height: '100%' }}>
             <CardContent sx={{ p: 2.25, height: '100%', display: 'flex', flexDirection: 'column' }}>
               <Typography variant="h6" sx={{ mb: 0.25 }}>
-                Watch Hours &amp; Subscribers
+                Daily Watch Hours
               </Typography>
               <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 1.5 }}>
                 Daily watch-time distribution
@@ -1193,12 +1240,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             return (
               <Box
                 key={widget.id}
-                draggable={editMode}
-                onDragStart={() => setDragId(widget.id)}
                 onDragOver={(e) => {
                   if (!editMode) return;
                   e.preventDefault();
-                  setDragOverId(widget.id);
+                  if (dragOverId !== widget.id) {
+                    setDragOverId(widget.id);
+                  }
                 }}
                 onDragLeave={() => {
                   if (dragOverId === widget.id) setDragOverId(null);
@@ -1229,6 +1276,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               >
                 {editMode && (
                   <Box
+                    draggable
+                    onDragStart={() => setDragId(widget.id)}
                     sx={{
                       display: 'flex',
                       alignItems: 'center',

@@ -173,7 +173,7 @@ export const QueueView: React.FC<QueueViewProps> = ({
                     <TableRow
                       key={item.id}
                       hover
-                      sx={{ cursor: item.video_id ? 'pointer' : 'default' }}
+                      sx={{ cursor: item.video_id && item.live_views !== null ? 'pointer' : 'default' }}
                       onClick={() => {
                         if (item.video_id && item.live_views !== null) {
                           onSelectVideo(item.video_id);

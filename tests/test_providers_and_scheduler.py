@@ -393,10 +393,38 @@ def test_extract_scheduled_videos_from_studio_payload() -> None:
                         }
                     ]
                 },
-            }
+            },
+            {
+                "videoId": "AlreadyPub1",
+                "title": "Already Public Video",
+                "privacy": "VIDEO_PRIVACY_PUBLIC",
+                "scheduledPublishingDetails": {
+                    "scheduledPublishings": [
+                        {
+                            "scheduledTimeSeconds": "1795800000",
+                            "status": "SCHEDULED",
+                        }
+                    ]
+                },
+            },
+            {
+                "videoId": "PastSched12",
+                "title": "Past Scheduled Video",
+                "privacy": "VIDEO_PRIVACY_PRIVATE",
+                "scheduledPublishingDetails": {
+                    "scheduledPublishings": [
+                        {
+                            "scheduledTimeSeconds": "1700000000",
+                            "status": "SCHEDULED",
+                        }
+                    ]
+                },
+            },
         ]
     }
-    scheduled = extract_scheduled_videos_from_payloads([payload], "studio-main")
+    scheduled = extract_scheduled_videos_from_payloads(
+        [payload], "studio-main", now_ts=1795700000.0
+    )
     assert len(scheduled) == 1
     assert scheduled[0].video_id == "5YhByKJiRfM"
     assert scheduled[0].content_type == "short"

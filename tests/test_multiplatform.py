@@ -72,6 +72,67 @@ def test_extract_tiktok_metrics_from_payloads() -> None:
     assert daily[0].subs_gained == 95
 
 
+def test_extract_tiktok_creator_manage_item_list_v1_payload() -> None:
+    """Verify live TikTok Studio /tiktok/creator/manage/item_list/v1/ + /aweme/v2/data/insight/ shapes."""
+    payloads = [
+        {
+            "item_list": [
+                {
+                    "item_id": "7712943011755281672",
+                    "desc": "Truck Crashes Into Semi-Trailer in GTA 6 #gta6 #fyp",
+                    "cover_url": ["https://image-sg.tiktok.com/scheduled-thumb.jpeg"],
+                    "duration": 19311,
+                    "play_count": "0",
+                    "like_count": "0",
+                    "comment_count": "0",
+                    "share_count": "0",
+                    "favorite_count": "0",
+                    "create_time": "1795809497",
+                    "post_time": "1796068800",
+                    "schedule_time": "1796068800",
+                    "status": 140,
+                },
+                {
+                    "item_id": "7712943700984286516",
+                    "desc": "GTA 6 Street Fight Escalates Into Insane Flight! #gta6 #gaming #fyp",
+                    "cover_url": ["https://p16-common-sign.tiktokcdn.com/live-thumb.webp"],
+                    "duration": 33878,
+                    "play_count": "412",
+                    "like_count": "38",
+                    "comment_count": "5",
+                    "share_count": "7",
+                    "favorite_count": "12",
+                    "create_time": "1795809655",
+                    "post_time": "1795809655",
+                    "schedule_time": "1795809655",
+                    "status": 102,
+                },
+            ]
+        },
+        {"follower_num": {"status": 0, "value": 42}},
+    ]
+    channel, videos, scheduled, _ = extract_tiktok_metrics_from_payloads(
+        payloads, "tiktok-sirgru", now_ts=1795809700.0
+    )
+    assert channel is not None
+    assert channel.subscriber_count == 42
+
+    assert len(videos) == 1
+    assert videos[0].video_id == "tt_7712943700984286516"
+    assert videos[0].title == "GTA 6 Street Fight Escalates Into Insane Flight!"
+    assert videos[0].duration_seconds == 34
+    assert videos[0].thumbnail_url == "https://p16-common-sign.tiktokcdn.com/live-thumb.webp"
+    assert videos[0].views == 412
+    assert videos[0].likes == 38
+    assert videos[0].saves == 12
+
+    assert len(scheduled) == 1
+    assert scheduled[0].video_id == "tt_7712943011755281672"
+    assert scheduled[0].title == "Truck Crashes Into Semi-Trailer in GTA 6"
+    assert scheduled[0].thumbnail_url == "https://image-sg.tiktok.com/scheduled-thumb.jpeg"
+    assert scheduled[0].duration_seconds == 19
+
+
 def test_tiktok_cookie_import_and_cross_platform_analytics(client: TestClient) -> None:
     # 1. Import TikTok session cookies via API
     tt_res = client.post(

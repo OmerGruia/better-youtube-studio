@@ -85,6 +85,7 @@ def extract_tiktok_metrics_from_payloads(
     payloads: list[dict[str, Any]],
     channel_id: str,
     *,
+    fallback_name: str | None = None,
     now_ts: float | None = None,
 ) -> tuple[
     NormalizedChannel | None,
@@ -102,7 +103,16 @@ def extract_tiktok_metrics_from_payloads(
     video_map: dict[str, NormalizedVideo] = {}
     scheduled_map: dict[str, NormalizedScheduledVideo] = {}
     daily_map: dict[str, NormalizedDailyMetric] = {}
-    cutoff_ts = (now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()) - 300.0
+    now_sec = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
+
+    def _extract_thumb(node: dict[str, Any], v_obj: dict[str, Any]) -> str | None:
+        thumb = v_obj.get("cover") or v_obj.get("originCover") or node.get("cover_url")
+        if isinstance(thumb, dict):
+            url_list = thumb.get("url_list") or []
+            thumb = url_list[0] if url_list else None
+        elif isinstance(thumb, list):
+            thumb = thumb[0] if thumb else None
+        return thumb if isinstance(thumb, str) and thumb.startswith("http") else None
 
     def _merge_video(candidate: NormalizedVideo) -> None:
         existing = video_map.get(candidate.video_id)
@@ -160,10 +170,14 @@ def extract_tiktok_metrics_from_payloads(
             if node.get("followerCount") is not None
             else node.get("follower_count")
         )
+        if fc is None and isinstance(node.get("follower_num"), dict):
+            fn = node["follower_num"]
+            if fn.get("status") == 0:
+                fc = _safe_int(fn.get("value"))
         if fc is not None and fc >= 0 and (follower_count is None or fc > follower_count):
             follower_count = fc
 
-        # 2. Scheduled posts
+        # 2. Scheduled posts (TikTok Studio item_list uses status=140 and/or future schedule_time)
         sched_ts_raw = (
             node.get("schedule_time")
             or node.get("scheduleTime")
@@ -171,42 +185,58 @@ def extract_tiktok_metrics_from_payloads(
             or node.get("scheduledTime")
         )
         raw_id = node.get("item_id") or node.get("aweme_id") or node.get("id") or node.get("video_id")
-        if raw_id is not None and sched_ts_raw is not None:
-            sched_sec = _safe_int(sched_ts_raw)
-            if sched_sec is not None and sched_sec > 10_000_000_000:
-                sched_sec = sched_sec // 1000
-            if sched_sec is not None and sched_sec >= cutoff_ts:
-                sched_iso = _epoch_to_iso(sched_sec)
-                if sched_iso:
-                    vid_key = f"tt_{str(raw_id).strip()}"
-                    desc = str(node.get("desc") or node.get("title") or node.get("caption") or "")
-                    v_obj = node.get("video") if isinstance(node.get("video"), dict) else {}
-                    dur = _safe_int(v_obj.get("duration") or node.get("duration"))
-                    if dur is not None and dur > 1000:
-                        dur = int(round(dur / 1000.0))
-                    thumb = v_obj.get("cover") or v_obj.get("originCover") or node.get("cover_url")
-                    if isinstance(thumb, dict):
-                        url_list = thumb.get("url_list") or []
-                        thumb = url_list[0] if url_list else None
-                    scheduled_map[vid_key] = NormalizedScheduledVideo(
-                        video_id=vid_key,
-                        channel_id=channel_id,
-                        title=_clean_tiktok_title(desc, vid_key),
-                        scheduled_for=sched_iso,
-                        thumbnail_url=thumb if isinstance(thumb, str) else None,
-                        duration_seconds=dur,
-                        content_type="short",
-                    )
+        sched_sec = _safe_int(sched_ts_raw) if sched_ts_raw is not None else None
+        if sched_sec is not None and sched_sec > 10_000_000_000:
+            sched_sec = sched_sec // 1000
+        status_code = _safe_int(node.get("status"))
+        is_scheduled_item = (
+            raw_id is not None
+            and sched_sec is not None
+            and (status_code == 140 or sched_sec > now_sec + 60.0)
+        )
+        if is_scheduled_item and sched_sec is not None:
+            sched_iso = _epoch_to_iso(sched_sec)
+            if sched_iso:
+                raw_id_str = str(raw_id).strip()
+                vid_key = raw_id_str if raw_id_str.startswith("tt_") else f"tt_{raw_id_str}"
+                desc = str(node.get("desc") or node.get("title") or node.get("caption") or "")
+                v_obj = node.get("video") if isinstance(node.get("video"), dict) else {}
+                dur = _safe_int(v_obj.get("duration") or node.get("duration"))
+                if dur is not None and dur > 1000:
+                    dur = int(round(dur / 1000.0))
+                thumb = _extract_thumb(node, v_obj)
+                scheduled_map[vid_key] = NormalizedScheduledVideo(
+                    video_id=vid_key,
+                    channel_id=channel_id,
+                    title=_clean_tiktok_title(desc, vid_key),
+                    scheduled_for=sched_iso,
+                    thumbnail_url=thumb,
+                    duration_seconds=dur,
+                    content_type="short",
+                )
 
-        # 3. Published TikTok video item
+        # 3. Published TikTok video item (exclude future scheduled posts)
         stats = (
             node.get("stats")
             or node.get("statistics")
             or node.get("metrics")
-            or (node if any(k in node for k in ("playCount", "play_count", "video_views")) else None)
+            or (
+                node
+                if any(
+                    k in node
+                    for k in ("playCount", "play_count", "video_views", "like_count", "digg_count")
+                )
+                else None
+            )
         )
-        if raw_id is not None and isinstance(stats, dict) and any(
-            k in stats for k in ("playCount", "play_count", "video_views", "diggCount", "digg_count")
+        if (
+            not is_scheduled_item
+            and raw_id is not None
+            and isinstance(stats, dict)
+            and any(
+                k in stats
+                for k in ("playCount", "play_count", "video_views", "diggCount", "digg_count", "like_count")
+            )
         ):
             raw_id_str = str(raw_id).strip()
             if raw_id_str and len(raw_id_str) >= 6:
@@ -216,12 +246,12 @@ def extract_tiktok_metrics_from_payloads(
                 dur = _safe_int(v_obj.get("duration") or node.get("duration"))
                 if dur is not None and dur > 1000:
                     dur = int(round(dur / 1000.0))
-                thumb = v_obj.get("cover") or v_obj.get("originCover") or node.get("cover_url")
-                if isinstance(thumb, dict):
-                    url_list = thumb.get("url_list") or []
-                    thumb = url_list[0] if url_list else None
+                thumb = _extract_thumb(node, v_obj)
                 pub_iso = _epoch_to_iso(
-                    node.get("createTime") or node.get("create_time") or node.get("published_at")
+                    node.get("post_time")
+                    or node.get("createTime")
+                    or node.get("create_time")
+                    or node.get("published_at")
                 )
                 views = _safe_int(
                     stats.get("playCount")
@@ -231,7 +261,11 @@ def extract_tiktok_metrics_from_payloads(
                 likes = _safe_int(
                     stats.get("diggCount")
                     if stats.get("diggCount") is not None
-                    else stats.get("digg_count", stats.get("likes"))
+                    else (
+                        stats.get("digg_count")
+                        if stats.get("digg_count") is not None
+                        else stats.get("like_count", stats.get("likes"))
+                    )
                 )
                 comments = _safe_int(
                     stats.get("commentCount")
@@ -246,7 +280,11 @@ def extract_tiktok_metrics_from_payloads(
                 saves = _safe_int(
                     stats.get("collectCount")
                     if stats.get("collectCount") is not None
-                    else stats.get("collect_count", stats.get("favorites"))
+                    else (
+                        stats.get("collect_count")
+                        if stats.get("collect_count") is not None
+                        else stats.get("favorite_count", stats.get("favorites"))
+                    )
                 )
                 reach = _safe_int(stats.get("reach") or stats.get("reached_audience"))
                 avd = _safe_float(
@@ -332,7 +370,7 @@ def extract_tiktok_metrics_from_payloads(
     if channel_name or channel_handle or follower_count is not None:
         channel_obj = NormalizedChannel(
             channel_id=channel_id,
-            name=channel_name or channel_handle or channel_id,
+            name=channel_name or fallback_name or channel_handle or channel_id,
             platform="tiktok",
             handle=channel_handle,
             avatar_url=channel_avatar,
@@ -411,6 +449,9 @@ class TikTokStudioProvider(DataProvider):
                 if not any(
                     marker in url
                     for marker in (
+                        "/tiktok/creator/manage/item_list",
+                        "/aweme/v2/data/insight",
+                        "/tiktok/v1/analytics/",
                         "/api/post/item_list",
                         "/tiktok/web/project/",
                         "/aweme/v1/",
@@ -428,7 +469,12 @@ class TikTokStudioProvider(DataProvider):
                             captured_payloads.append(data)
                             if any(
                                 m in url
-                                for m in ("/api/post/item_list", "/api/creator/", "/tiktokstudio/api/")
+                                for m in (
+                                    "/tiktok/creator/manage/item_list",
+                                    "/api/post/item_list",
+                                    "/api/creator/",
+                                    "/tiktokstudio/api/",
+                                )
                             ):
                                 content_api_captured = True
                 except Exception:
@@ -473,7 +519,11 @@ class TikTokStudioProvider(DataProvider):
                 await browser.close()
 
         resolved_channel, videos, scheduled_videos, daily_metrics = (
-            extract_tiktok_metrics_from_payloads(captured_payloads, channel["id"])
+            extract_tiktok_metrics_from_payloads(
+                captured_payloads,
+                channel["id"],
+                fallback_name=channel.get("name"),
+            )
         )
         if not videos:
             warnings.append(

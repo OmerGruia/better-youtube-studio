@@ -191,6 +191,7 @@ export interface QueueItem {
   title: string;
   channel_name: string | null;
   channel_id: string | null;
+  thumbnail_url?: string | null;
   content_type: string;
   status: string;
   scheduled_for: string | null;

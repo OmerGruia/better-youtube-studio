@@ -65,7 +65,7 @@ export const App: React.FC = () => {
     content_type: contentType,
     date_range: dateRange,
   });
-  const queueQuery = useQueueFeed();
+  const queueQuery = useQueueFeed(effectiveChannelId);
   const settingsQuery = useSettings();
   const syncMutation = useTriggerSync();
 
@@ -109,6 +109,7 @@ export const App: React.FC = () => {
         return (
           <OverviewView
             data={overviewQuery.data}
+            queueData={queueQuery.data}
             loading={overviewQuery.isLoading}
             contentType={contentType}
             dateRange={dateRange}

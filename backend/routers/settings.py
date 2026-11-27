@@ -25,6 +25,7 @@ DEFAULT_OVERVIEW_WIDGETS: list[dict] = [
     {"id": "chart_daily_views", "size": "half", "visible": True},
     {"id": "chart_watch_hours", "size": "half", "visible": True},
     {"id": "live_watchlist", "size": "half", "visible": True},
+    {"id": "queued_videos", "size": "half", "visible": True},
     {"id": "top_performers", "size": "half", "visible": True},
 ]
 

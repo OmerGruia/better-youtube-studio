@@ -60,6 +60,34 @@ export function formatShortDate(iso: string | null | undefined): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+export function formatCountdown(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return '—';
+  const diffMin = Math.round((target.getTime() - Date.now()) / 60_000);
+  if (diffMin <= 0) return 'Publishing soon';
+  if (diffMin < 60) return `in ${diffMin}m`;
+  const totalHours = Math.floor(diffMin / 60);
+  const remMins = diffMin % 60;
+  if (totalHours < 24) {
+    return remMins > 0 ? `in ${totalHours}h ${remMins}m` : `in ${totalHours}h`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `in ${days}d ${remHours}h` : `in ${days}d`;
+}
+
+export function formatReleaseDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const day = date.getDate();
+  const mon = date.toLocaleString(undefined, { month: 'short' });
+  return `${hh}:${mm} · ${day} ${mon}`;
+}
+
 export function formatShortTime(iso: string | null | undefined): string {
   if (!iso || !/[T\s]\d{2}:\d{2}/.test(iso)) return '';
   const date = new Date(iso);

@@ -14,6 +14,7 @@ from backend.providers.base import (
     DataProvider,
     NormalizedChannel,
     NormalizedDailyMetric,
+    NormalizedScheduledVideo,
     NormalizedVideo,
     ProviderSyncResult,
     SessionExpiredError,
@@ -581,6 +582,76 @@ def extract_studio_metrics_from_payloads(
     return channel_info, list(video_map.values()), list(daily_map.values())
 
 
+def extract_scheduled_videos_from_payloads(
+    payloads: list[dict[str, Any]], channel_id: str
+) -> list[NormalizedScheduledVideo]:
+    """Extract scheduled (queued) uploads from YouTube Studio list_creator_videos payloads."""
+    scheduled_map: dict[str, NormalizedScheduledVideo] = {}
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+
+        vid = node.get("videoId") or node.get("externalVideoId")
+        spd = node.get("scheduledPublishingDetails")
+        if isinstance(vid, str) and 8 <= len(vid) <= 16 and isinstance(spd, dict):
+            entries = spd.get("scheduledPublishings") or []
+            best_iso: str | None = None
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                status = str(entry.get("status") or "").upper()
+                if status and any(bad in status for bad in ("CANCEL", "FAIL", "COMPLETE", "DONE")):
+                    continue
+                ts_iso = _epoch_to_iso(entry.get("scheduledTimeSeconds"))
+                if ts_iso:
+                    best_iso = ts_iso
+                    break
+
+            if best_iso:
+                title_raw = node.get("title") or node.get("videoTitle")
+                if isinstance(title_raw, dict):
+                    title_raw = title_raw.get("simpleText")
+                title = title_raw.strip() if isinstance(title_raw, str) and title_raw.strip() else vid
+                duration = _safe_int(node.get("lengthSeconds") or node.get("durationSeconds"))
+                thumbs = (node.get("thumbnailDetails") or {}).get("thumbnails") or []
+                thumb_url = (
+                    thumbs[-1].get("url")
+                    if isinstance(thumbs, list) and thumbs and isinstance(thumbs[-1], dict)
+                    else f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                )
+                shorts_obj = node.get("shorts") or node.get("publicShorts") or {}
+                is_short = (
+                    bool(node.get("isShort"))
+                    or bool(isinstance(shorts_obj, dict) and shorts_obj.get("isShortsRenderable"))
+                    or "#shorts" in title.lower()
+                    or (duration is not None and 0 < duration <= 60)
+                )
+                scheduled_map[vid] = NormalizedScheduledVideo(
+                    video_id=vid,
+                    channel_id=channel_id,
+                    title=title,
+                    scheduled_for=best_iso,
+                    thumbnail_url=thumb_url,
+                    duration_seconds=duration,
+                    content_type="short" if is_short else "long_form",
+                )
+
+        for value in node.values():
+            if isinstance(value, (dict, list)):
+                _walk(value)
+
+    for payload in payloads:
+        if "results" not in payload:
+            _walk(payload)
+
+    return sorted(scheduled_map.values(), key=lambda x: x.scheduled_for)
+
+
 def _parse_compact_number(val: str | None) -> float | None:
     """Parse Studio UI metric strings like '1.8k', '14.2M', '4.0', '+12', '56.4%'."""
     if not val:
@@ -1089,6 +1160,9 @@ class StudioSessionProvider(DataProvider):
             channel["id"],
             expected_youtube_channel_id=detected_uc_id,
         )
+        scheduled_videos = extract_scheduled_videos_from_payloads(
+            captured_payloads, channel["id"]
+        )
 
         # Merge per-video hub_overview deep metrics & historical curves into videos
         if hub_videos:
@@ -1138,6 +1212,7 @@ class StudioSessionProvider(DataProvider):
             provider=self.name,
             channel=resolved_channel,
             videos=videos,
+            scheduled_videos=scheduled_videos,
             daily_metrics=daily_metrics,
             warnings=warnings,
         )

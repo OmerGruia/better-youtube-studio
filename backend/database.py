@@ -171,6 +171,20 @@ CREATE TABLE IF NOT EXISTS comments (
 
 CREATE INDEX IF NOT EXISTS idx_comments_channel ON comments(channel_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS scheduled_videos (
+    video_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    thumbnail_url TEXT,
+    duration_seconds INTEGER,
+    content_type TEXT NOT NULL DEFAULT 'short',
+    scheduled_for TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_channel_time
+    ON scheduled_videos(channel_id, scheduled_for ASC);
 """
 
 
@@ -976,3 +990,62 @@ class Database:
                 (1 if is_hearted else 0, now, comment_id),
             )
             return cur.rowcount > 0
+
+    # ── Scheduled / Queued videos helpers ─────────────────────────────
+
+    def replace_scheduled_videos(
+        self, channel_id: str, items: list[dict[str, Any]]
+    ) -> int:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            conn.execute(
+                "DELETE FROM scheduled_videos WHERE channel_id = ?", (channel_id,)
+            )
+            for item in items:
+                conn.execute(
+                    """
+                    INSERT INTO scheduled_videos (
+                        video_id, channel_id, title, thumbnail_url,
+                        duration_seconds, content_type, scheduled_for, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(video_id) DO UPDATE SET
+                        title = excluded.title,
+                        thumbnail_url = COALESCE(excluded.thumbnail_url, scheduled_videos.thumbnail_url),
+                        duration_seconds = COALESCE(excluded.duration_seconds, scheduled_videos.duration_seconds),
+                        content_type = excluded.content_type,
+                        scheduled_for = excluded.scheduled_for,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        item["video_id"],
+                        channel_id,
+                        item["title"],
+                        item.get("thumbnail_url"),
+                        item.get("duration_seconds"),
+                        item.get("content_type") or "short",
+                        item["scheduled_for"],
+                        now,
+                    ),
+                )
+        return len(items)
+
+    def list_scheduled_videos(
+        self, channel_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        params: list[Any] = []
+        where_sql = ""
+        if channel_id and channel_id != "all":
+            where_sql = "WHERE sv.channel_id = ?"
+            params.append(channel_id)
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT sv.*, c.name AS channel_name
+                FROM scheduled_videos sv
+                JOIN channels c ON c.id = sv.channel_id
+                {where_sql}
+                ORDER BY sv.scheduled_for ASC
+                """,
+                params,
+            ).fetchall()
+        return [dict(r) for r in rows]

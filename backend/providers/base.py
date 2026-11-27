@@ -67,10 +67,22 @@ class NormalizedDailyMetric:
 
 
 @dataclass
+class NormalizedScheduledVideo:
+    video_id: str
+    channel_id: str
+    title: str
+    scheduled_for: str
+    thumbnail_url: str | None = None
+    duration_seconds: int | None = None
+    content_type: Literal["short", "long_form"] = "short"
+
+
+@dataclass
 class ProviderSyncResult:
     provider: str
     channel: NormalizedChannel | None = None
     videos: list[NormalizedVideo] = field(default_factory=list)
+    scheduled_videos: list[NormalizedScheduledVideo] = field(default_factory=list)
     daily_metrics: list[NormalizedDailyMetric] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 

@@ -1,4 +1,4 @@
-"""Optional read-only External Queue Feed loader (local JSON or HTTP URL)."""
+"""Unified Queue Feed loader: YouTube Studio scheduled uploads + optional external JSON/HTTP feed."""
 
 from __future__ import annotations
 
@@ -46,28 +46,93 @@ def _normalize_queue_item(raw: dict[str, Any], index: int) -> QueueItemOut:
         if isinstance(tags_raw, dict)
         else {}
     )
+    vid = raw.get("video_id") or raw.get("youtube_video_id")
     return QueueItemOut(
         id=item_id,
         title=title,
         channel_name=raw.get("channel_name") or raw.get("channel"),
         channel_id=raw.get("channel_id"),
+        thumbnail_url=raw.get("thumbnail_url")
+        or (f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else None),
         content_type=str(raw.get("content_type") or raw.get("format") or "short"),
         status=str(raw.get("status") or raw.get("state") or "scheduled").lower(),
         scheduled_for=raw.get("scheduled_for")
         or raw.get("publish_at")
         or raw.get("scheduled_at"),
-        video_id=raw.get("video_id") or raw.get("youtube_video_id"),
+        video_id=vid,
         tags=tags,
         notes=raw.get("notes") or raw.get("error"),
     )
 
 
 async def load_external_queue_feed(
-    db: Database, data_dir: Path
+    db: Database,
+    data_dir: Path,
+    *,
+    channel_id: str | None = None,
 ) -> QueueFeedResponse:
-    """Load read-only queue feed from configured local JSON path or HTTP(S) URL."""
+    """Combine YouTube Studio scheduled uploads with optional external JSON/HTTP queue feed."""
+    fetched_at = utc_now_iso()
+    studio_rows = db.list_scheduled_videos(channel_id=channel_id)
+    items: list[QueueItemOut] = []
+    seen_video_ids: set[str] = set()
+
+    for r in studio_rows:
+        vid = r["video_id"]
+        seen_video_ids.add(vid)
+        items.append(
+            QueueItemOut(
+                id=vid,
+                video_id=vid,
+                title=r["title"],
+                channel_id=r["channel_id"],
+                channel_name=r.get("channel_name"),
+                thumbnail_url=r.get("thumbnail_url")
+                or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                content_type=r.get("content_type") or "short",
+                status="scheduled",
+                scheduled_for=r["scheduled_for"],
+            )
+        )
+
     source = db.get_setting("queue_feed_source", "").strip()
-    if not source:
+    external_error: str | None = None
+
+    if source:
+        try:
+            if source.startswith(("http://", "https://")):
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(source)
+                    resp.raise_for_status()
+                    payload = resp.json()
+            else:
+                candidate = Path(source)
+                if not candidate.is_absolute():
+                    candidate = (data_dir / source).resolve()
+                if not candidate.exists():
+                    external_error = f"Queue feed file not found: {candidate}"
+                    payload = None
+                else:
+                    payload = json.loads(candidate.read_text(encoding="utf-8"))
+
+            if payload is not None:
+                raw_items = _extract_items_from_payload(payload)
+                for idx, raw in enumerate(raw_items):
+                    ext_item = _normalize_queue_item(raw, idx)
+                    if (
+                        channel_id
+                        and channel_id != "all"
+                        and ext_item.channel_id
+                        and ext_item.channel_id != channel_id
+                    ):
+                        continue
+                    if ext_item.video_id and ext_item.video_id in seen_video_ids:
+                        continue
+                    items.append(ext_item)
+        except Exception as exc:
+            external_error = f"Failed to load external queue feed: {exc}"
+
+    if not source and not items:
         return QueueFeedResponse(
             configured=False,
             source="",
@@ -84,37 +149,17 @@ async def load_external_queue_feed(
             items=[],
         )
 
-    fetched_at = utc_now_iso()
-    try:
-        if source.startswith(("http://", "https://")):
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(source)
-                resp.raise_for_status()
-                payload = resp.json()
-        else:
-            candidate = Path(source)
-            if not candidate.is_absolute():
-                candidate = (data_dir / source).resolve()
-            if not candidate.exists():
-                return QueueFeedResponse(
-                    configured=True,
-                    source=source,
-                    status="error",
-                    error=f"Queue feed file not found: {candidate}",
-                    fetched_at=fetched_at,
-                )
-            payload = json.loads(candidate.read_text(encoding="utf-8"))
-    except Exception as exc:
+    if external_error and not items:
         return QueueFeedResponse(
             configured=True,
             source=source,
             status="error",
-            error=f"Failed to load queue feed: {exc}",
+            error=external_error,
             fetched_at=fetched_at,
         )
 
-    raw_items = _extract_items_from_payload(payload)
-    items = [_normalize_queue_item(r, idx) for idx, r in enumerate(raw_items)]
+    # Sort soonest scheduled first, unscheduled items after
+    items.sort(key=lambda i: (i.scheduled_for is None, i.scheduled_for or ""))
 
     # Cross-reference with live YouTube performance if video_id is present
     video_ids_present = {item.video_id for item in items if item.video_id}
@@ -152,10 +197,17 @@ async def load_external_queue_feed(
         else 0.0
     )
 
+    source_label = (
+        f"YouTube Studio + {source}"
+        if source and studio_rows
+        else (source or "YouTube Studio Scheduled Uploads")
+    )
+
     return QueueFeedResponse(
         configured=True,
-        source=source,
+        source=source_label,
         status="ok",
+        error=external_error,
         fetched_at=fetched_at,
         summary={
             "total": len(items),

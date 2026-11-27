@@ -11,6 +11,7 @@ from backend.database import Database
 from backend.providers.base import ProviderSyncResult, SessionExpiredError
 from backend.providers.studio_session import (
     StudioSessionProvider,
+    extract_scheduled_videos_from_payloads,
     extract_studio_comments,
     extract_studio_metrics_from_payloads,
     extract_video_hub_overview,
@@ -372,3 +373,31 @@ def test_extract_studio_comments_parses_heart_and_video_id() -> None:
     assert c["text"] == "Great Short!"
     assert c["like_count"] == 14
     assert c["is_hearted"] is True
+
+
+def test_extract_scheduled_videos_from_studio_payload() -> None:
+    payload = {
+        "videos": [
+            {
+                "videoId": "5YhByKJiRfM",
+                "title": "Scheduled GTA 6 Short",
+                "privacy": "VIDEO_PRIVACY_PRIVATE",
+                "timePublishedSeconds": "0",
+                "lengthSeconds": "34",
+                "shorts": {"isShortsRenderable": True},
+                "scheduledPublishingDetails": {
+                    "scheduledPublishings": [
+                        {
+                            "scheduledTimeSeconds": "1795800000",
+                            "status": "SCHEDULED",
+                        }
+                    ]
+                },
+            }
+        ]
+    }
+    scheduled = extract_scheduled_videos_from_payloads([payload], "studio-main")
+    assert len(scheduled) == 1
+    assert scheduled[0].video_id == "5YhByKJiRfM"
+    assert scheduled[0].content_type == "short"
+    assert scheduled[0].scheduled_for.startswith("2026-11-")

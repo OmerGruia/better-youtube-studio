@@ -45,6 +45,7 @@ import type {
   DateRangeFilter,
   OverviewResponse,
   OverviewWidgetConfig,
+  QueueFeedResponse,
   WidgetSize,
 } from '../../api/types';
 import { useOverviewLayout, useSaveOverviewLayout } from '../../hooks/useDashboardData';
@@ -54,11 +55,13 @@ import {
   formatPercent,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { QueuedVideosWidget } from './QueuedVideosWidget';
 import { SubscriberWidget } from './SubscriberWidget';
 import { VelocityWatchlist } from './VelocityWatchlist';
 
 interface OverviewViewProps {
   data?: OverviewResponse;
+  queueData?: QueueFeedResponse;
   loading: boolean;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
@@ -77,6 +80,7 @@ const DEFAULT_WIDGETS: OverviewWidgetConfig[] = [
   { id: 'chart_daily_views', size: 'half', visible: true },
   { id: 'chart_watch_hours', size: 'half', visible: true },
   { id: 'live_watchlist', size: 'half', visible: true },
+  { id: 'queued_videos', size: 'half', visible: true },
   { id: 'top_performers', size: 'half', visible: true },
 ];
 
@@ -92,6 +96,7 @@ const WIDGET_LABELS: Record<string, string> = {
   chart_daily_views: 'Daily Views Trend',
   chart_watch_hours: 'Watch Hours & Subscribers Chart',
   live_watchlist: 'Live Velocity Watchlist (<24h)',
+  queued_videos: 'Queued Videos (Upcoming)',
   top_performers: 'Top Outliers in Range',
 };
 
@@ -100,6 +105,7 @@ function gridPropsForSize(size: WidgetSize, widgetId: string): { xs: number; sm?
     widgetId === 'subscribers' ||
     widgetId.startsWith('chart_') ||
     widgetId === 'live_watchlist' ||
+    widgetId === 'queued_videos' ||
     widgetId === 'top_performers';
 
   if (size === 'full') return { xs: 12 };
@@ -159,6 +165,7 @@ const KpiCard: React.FC<KpiCardProps> = ({ label, tooltip, value, sublabel, icon
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
+  queueData,
   loading,
   contentType,
   dateRange,
@@ -460,6 +467,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             onSelectVideo={onSelectVideo}
           />
         );
+      case 'queued_videos':
+        return <QueuedVideosWidget queueData={queueData} />;
       case 'top_performers':
         return (
           <Card sx={{ height: '100%' }}>

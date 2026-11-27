@@ -19,8 +19,9 @@ import { CalendarClock, Settings } from 'lucide-react';
 import type { QueueFeedResponse } from '../../api/types';
 import {
   formatCompactNumber,
+  formatCountdown,
   formatOutlier,
-  formatRelativeTime,
+  formatReleaseDateTime,
 } from '../../utils/format';
 
 interface QueueViewProps {
@@ -201,7 +202,18 @@ export const QueueView: React.FC<QueueViewProps> = ({
                         />
                       </TableCell>
                       <TableCell className="tabular-nums" sx={{ color: '#A1A1AA' }}>
-                        {item.scheduled_for ? formatRelativeTime(item.scheduled_for) : '—'}
+                        {item.scheduled_for ? (
+                          <Box>
+                            <Typography variant="body2" className="tabular-nums" sx={{ color: '#38BDF8', fontWeight: 600, fontSize: '0.78rem' }}>
+                              {formatCountdown(item.scheduled_for)}
+                            </Typography>
+                            <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA', fontSize: '0.7rem' }}>
+                              {formatReleaseDateTime(item.scheduled_for)}
+                            </Typography>
+                          </Box>
+                        ) : (
+                          '—'
+                        )}
                       </TableCell>
                       <TableCell>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>

@@ -251,6 +251,7 @@ class QueueItemOut(BaseModel):
     title: str
     channel_name: str | None = None
     channel_id: str | None = None
+    thumbnail_url: str | None = None
     content_type: str = "short"
     status: str = "scheduled"
     scheduled_for: str | None = None

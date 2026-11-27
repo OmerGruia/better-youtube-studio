@@ -191,7 +191,12 @@ export const api = {
       },
     ),
 
-  getQueueFeed: () => requestJson<QueueFeedResponse>('/api/queue'),
+  getQueueFeed: (channelId?: string) =>
+    requestJson<QueueFeedResponse>(
+      `/api/queue${qs({
+        channel_id: channelId && channelId !== 'all' ? channelId : undefined,
+      })}`,
+    ),
 
   listComments: (filters: {
     channel_id?: string;

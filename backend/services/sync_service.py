@@ -143,6 +143,22 @@ class SyncService:
                 avg_pct_viewed=d.avg_pct_viewed,
             )
 
+        if result.provider == "studio_session" and (result.videos or result.scheduled_videos):
+            self.db.replace_scheduled_videos(
+                channel_id,
+                [
+                    {
+                        "video_id": sv.video_id,
+                        "title": sv.title,
+                        "thumbnail_url": sv.thumbnail_url,
+                        "duration_seconds": sv.duration_seconds,
+                        "content_type": sv.content_type,
+                        "scheduled_for": sv.scheduled_for,
+                    }
+                    for sv in result.scheduled_videos
+                ],
+            )
+
         return videos_updated, snapshots_recorded
 
     async def sync_channel(

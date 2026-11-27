@@ -70,10 +70,10 @@ export function useExperiments(filters: {
   });
 }
 
-export function useQueueFeed() {
+export function useQueueFeed(channelId?: string) {
   return useQuery({
-    queryKey: ['queue-feed'],
-    queryFn: api.getQueueFeed,
+    queryKey: ['queue-feed', channelId ?? 'all'],
+    queryFn: () => api.getQueueFeed(channelId),
     refetchInterval: 60_000,
   });
 }

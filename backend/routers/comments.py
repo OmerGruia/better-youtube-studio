@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.database import Database
-from backend.models import CommentHeartRequest, CommentOut, CommentSyncRequest
+from backend.models import CommentHeartRequest, CommentOut, CommentSyncRequest, ContentFilter, DateRangeFilter
 from backend.providers.base import SessionExpiredError
 from backend.routers.deps import get_db, get_sync_service
 from backend.services.sync_service import SyncService
@@ -13,11 +14,45 @@ from backend.services.sync_service import SyncService
 router = APIRouter(prefix="/api/comments", tags=["comments"])
 
 
+def _comment_age_days(published_text: str | None) -> float | None:
+    if not published_text:
+        return None
+    s = published_text.strip().lower()
+    m = re.search(r"(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago", s)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = m.group(2)
+    if unit in ("second", "minute", "hour"):
+        return 0.0
+    if unit == "day":
+        return float(val)
+    if unit == "week":
+        return float(val * 7)
+    if unit == "month":
+        return float(val * 30)
+    if unit == "year":
+        return float(val * 365)
+    return None
+
+
+def _within_date_range(published_text: str | None, date_range: DateRangeFilter) -> bool:
+    if date_range == "all":
+        return True
+    days = _comment_age_days(published_text)
+    if days is None:
+        return True
+    max_days = {"7d": 7.0, "28d": 28.0, "90d": 90.0}[date_range]
+    return days <= max_days
+
+
 @router.get("", response_model=list[CommentOut])
 def list_comments(
     channel_id: str | None = Query(default=None),
     video_id: str | None = Query(default=None),
     hearted: bool | None = Query(default=None),
+    content_type: ContentFilter = Query(default="all"),
+    date_range: DateRangeFilter = Query(default="all"),
     limit: int = Query(default=100, ge=1, le=500),
     db: Database = Depends(get_db),
 ) -> list[CommentOut]:
@@ -25,8 +60,11 @@ def list_comments(
         channel_id=channel_id,
         video_id=video_id,
         hearted=hearted,
-        limit=limit,
+        content_type=content_type,
+        limit=limit if date_range == "all" else 500,
     )
+    if date_range != "all":
+        rows = [r for r in rows if _within_date_range(r.get("published_text"), date_range)][:limit]
     return [CommentOut(**r) for r in rows]
 
 

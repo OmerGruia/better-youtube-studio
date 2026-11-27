@@ -185,12 +185,20 @@ export const api = {
 
   getQueueFeed: () => requestJson<QueueFeedResponse>('/api/queue'),
 
-  listComments: (filters: { channel_id?: string; video_id?: string; hearted?: boolean }) =>
+  listComments: (filters: {
+    channel_id?: string;
+    video_id?: string;
+    hearted?: boolean;
+    content_type?: ContentFilter;
+    date_range?: string;
+  }) =>
     requestJson<CommentItem[]>(
       `/api/comments${qs({
         channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
         video_id: filters.video_id,
         hearted: filters.hearted === undefined ? undefined : String(filters.hearted),
+        content_type: filters.content_type,
+        date_range: filters.date_range,
       })}`,
     ),
 

@@ -78,7 +78,13 @@ export function useSettings() {
   });
 }
 
-export function useComments(filters: { channel_id?: string; video_id?: string; hearted?: boolean }) {
+export function useComments(filters: {
+  channel_id?: string;
+  video_id?: string;
+  hearted?: boolean;
+  content_type?: ContentFilter;
+  date_range?: DateRangeFilter;
+}) {
   return useQuery({
     queryKey: ['comments', filters],
     queryFn: () => api.listComments(filters),

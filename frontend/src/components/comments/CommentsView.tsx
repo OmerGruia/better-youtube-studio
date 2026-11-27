@@ -17,15 +17,20 @@ import {
 } from '@mui/material';
 import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
+import type { ContentFilter, DateRangeFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 
 interface CommentsViewProps {
   channelId: string;
+  contentType: ContentFilter;
+  dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
 }
 
 export const CommentsView: React.FC<CommentsViewProps> = ({
   channelId,
+  contentType,
+  dateRange,
   onSelectVideo,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
@@ -36,6 +41,8 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   const commentsQuery = useComments({
     channel_id: channelId,
     hearted: filterMode === 'all' ? undefined : filterMode === 'hearted',
+    content_type: contentType,
+    date_range: dateRange,
   });
   const syncMutation = useSyncComments();
   const heartMutation = useHeartComment();

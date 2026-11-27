@@ -127,6 +127,8 @@ export const App: React.FC = () => {
         return (
           <CommentsView
             channelId={effectiveChannelId}
+            contentType={contentType}
+            dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
           />
         );

@@ -896,6 +896,7 @@ class Database:
         channel_id: str | None = None,
         video_id: str | None = None,
         hearted: bool | None = None,
+        content_type: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
@@ -909,6 +910,9 @@ class Database:
         if hearted is not None:
             clauses.append("cm.is_hearted = ?")
             params.append(1 if hearted else 0)
+        if content_type and content_type != "all":
+            clauses.append("v.content_type = ?")
+            params.append(content_type)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
         with self.connection() as conn:

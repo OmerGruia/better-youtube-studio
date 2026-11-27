@@ -24,7 +24,7 @@ import { SettingsView } from './components/settings/SettingsView';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<NavView>('overview');
-  const [selectedChannelId, setSelectedChannelId] = useState<string>('all');
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>('all');
   const [dateRange, setDateRange] = useState<DateRangeFilter>('28d');
   const [selectedTagKey, setSelectedTagKey] = useState<string | undefined>(undefined);
@@ -34,20 +34,33 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<{ severity: 'success' | 'warning' | 'error'; message: string } | null>(null);
 
   const channelsQuery = useChannels();
+  const channels = channelsQuery.data ?? [];
+  const hasChannels = channels.length > 0;
+
+  const defaultChannelId =
+    channels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
+    channels[0]?.id ??
+    'all';
+  const effectiveChannelId =
+    selectedChannelId === 'all' ||
+    (selectedChannelId !== null && channels.some((c) => c.id === selectedChannelId))
+      ? selectedChannelId
+      : defaultChannelId;
+
   const syncStatusQuery = useSyncStatus();
   const overviewQuery = useOverview({
-    channel_id: selectedChannelId,
+    channel_id: effectiveChannelId,
     content_type: contentType,
     date_range: dateRange,
   });
   const videosQuery = useVideos({
-    channel_id: selectedChannelId,
+    channel_id: effectiveChannelId,
     content_type: contentType,
     date_range: dateRange,
   });
   const experimentsQuery = useExperiments({
     tag_key: selectedTagKey,
-    channel_id: selectedChannelId,
+    channel_id: effectiveChannelId,
     content_type: contentType,
     date_range: dateRange,
   });
@@ -55,11 +68,8 @@ export const App: React.FC = () => {
   const settingsQuery = useSettings();
   const syncMutation = useTriggerSync();
 
-  const channels = channelsQuery.data ?? [];
-  const hasChannels = channels.length > 0;
-
   const handleSyncNow = (channelIdOverride?: string) => {
-    const targetId = channelIdOverride ?? selectedChannelId;
+    const targetId = channelIdOverride ?? effectiveChannelId;
     syncMutation.mutate(
       { channelId: targetId, tier: 'manual' },
       {
@@ -156,7 +166,7 @@ export const App: React.FC = () => {
         topBar={
           <TopBar
             channels={channels}
-            selectedChannelId={selectedChannelId}
+            selectedChannelId={effectiveChannelId}
             onSelectChannel={setSelectedChannelId}
             contentType={contentType}
             onChangeContentType={setContentType}

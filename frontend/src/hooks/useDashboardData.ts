@@ -1,0 +1,187 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+import type { ContentFilter, DateRangeFilter, VideoDetail, VideoRow } from '../api/types';
+
+export function useChannels() {
+  return useQuery({
+    queryKey: ['channels'],
+    queryFn: api.listChannels,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useSyncStatus() {
+  return useQuery({
+    queryKey: ['sync-status'],
+    queryFn: api.getSyncStatus,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useOverview(filters: {
+  channel_id: string;
+  content_type: ContentFilter;
+  date_range: DateRangeFilter;
+}) {
+  return useQuery({
+    queryKey: ['overview', filters],
+    queryFn: () => api.getOverview(filters),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useVideos(filters: {
+  channel_id: string;
+  content_type: ContentFilter;
+  date_range: DateRangeFilter;
+  search?: string;
+}) {
+  return useQuery({
+    queryKey: ['videos', filters],
+    queryFn: () => api.listVideos(filters),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useVideoDetail(videoId: string | null) {
+  return useQuery({
+    queryKey: ['video-detail', videoId],
+    queryFn: () => api.getVideoDetail(videoId!),
+    enabled: Boolean(videoId),
+  });
+}
+
+export function useExperiments(filters: {
+  tag_key?: string;
+  channel_id: string;
+  content_type: ContentFilter;
+  date_range: DateRangeFilter;
+}) {
+  return useQuery({
+    queryKey: ['experiments', filters],
+    queryFn: () => api.getExperiments(filters),
+  });
+}
+
+export function useQueueFeed() {
+  return useQuery({
+    queryKey: ['queue-feed'],
+    queryFn: api.getQueueFeed,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSettings() {
+  return useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+  });
+}
+
+export function useTriggerSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, tier }: { channelId?: string; tier?: 'manual' | 'live_pulse' | 'deep_studio' }) =>
+      api.triggerSync(channelId, tier ?? 'manual'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sync-status'] });
+      qc.invalidateQueries({ queryKey: ['channels'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+      qc.invalidateQueries({ queryKey: ['videos'] });
+      qc.invalidateQueries({ queryKey: ['video-detail'] });
+    },
+  });
+}
+
+export function useUpdateVideoNotes(videoId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (notes: string) => api.updateVideoNotes(videoId, notes),
+    onMutate: async (newNotes) => {
+      await qc.cancelQueries({ queryKey: ['video-detail', videoId] });
+      const prevDetail = qc.getQueryData<VideoDetail>(['video-detail', videoId]);
+      if (prevDetail) {
+        qc.setQueryData<VideoDetail>(['video-detail', videoId], {
+          ...prevDetail,
+          notes: newNotes,
+        });
+      }
+      qc.setQueriesData<VideoRow[]>({ queryKey: ['videos'] }, (rows) =>
+        rows?.map((r) => (r.video_id === videoId ? { ...r, notes: newNotes } : r)),
+      );
+      return { prevDetail };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevDetail) {
+        qc.setQueryData(['video-detail', videoId], ctx.prevDetail);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['video-detail', videoId] });
+      qc.invalidateQueries({ queryKey: ['videos'] });
+    },
+  });
+}
+
+export function useUpdateVideoTags(videoId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tags, replace = false }: { tags: Record<string, string>; replace?: boolean }) =>
+      api.updateVideoTags(videoId, tags, replace),
+    onMutate: async ({ tags, replace }) => {
+      await qc.cancelQueries({ queryKey: ['video-detail', videoId] });
+      const prevDetail = qc.getQueryData<VideoDetail>(['video-detail', videoId]);
+      if (prevDetail) {
+        const nextTags = replace ? { ...tags } : { ...prevDetail.tags, ...tags };
+        Object.keys(nextTags).forEach((k) => {
+          if (nextTags[k] === '') delete nextTags[k];
+        });
+        qc.setQueryData<VideoDetail>(['video-detail', videoId], {
+          ...prevDetail,
+          tags: nextTags,
+        });
+      }
+      return { prevDetail };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevDetail) {
+        qc.setQueryData(['video-detail', videoId], ctx.prevDetail);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['video-detail', videoId] });
+      qc.invalidateQueries({ queryKey: ['videos'] });
+      qc.invalidateQueries({ queryKey: ['experiments'] });
+    },
+  });
+}
+
+export function useDeleteVideoTag(videoId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tagKey: string) => api.deleteVideoTag(videoId, tagKey),
+    onMutate: async (tagKey) => {
+      await qc.cancelQueries({ queryKey: ['video-detail', videoId] });
+      const prevDetail = qc.getQueryData<VideoDetail>(['video-detail', videoId]);
+      if (prevDetail) {
+        const nextTags = { ...prevDetail.tags };
+        delete nextTags[tagKey];
+        qc.setQueryData<VideoDetail>(['video-detail', videoId], {
+          ...prevDetail,
+          tags: nextTags,
+        });
+      }
+      return { prevDetail };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevDetail) {
+        qc.setQueryData(['video-detail', videoId], ctx.prevDetail);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['video-detail', videoId] });
+      qc.invalidateQueries({ queryKey: ['videos'] });
+      qc.invalidateQueries({ queryKey: ['experiments'] });
+    },
+  });
+}

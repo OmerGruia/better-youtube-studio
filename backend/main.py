@@ -1,0 +1,111 @@
+"""FastAPI application entrypoint for Better YouTube Studio."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import AsyncIterator
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.config import AppConfig, load_config
+from backend.database import Database
+from backend.routers import (
+    analytics,
+    channels,
+    health,
+    imports,
+    queue,
+    settings,
+    sync,
+    videos,
+)
+from backend.scheduler import SyncScheduler
+from backend.services.sync_service import SyncService
+
+
+def create_app(config: AppConfig | None = None) -> FastAPI:
+    cfg = config or load_config()
+    logging.basicConfig(
+        level=getattr(logging, cfg.log_level, logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    db = Database(
+        cfg.db_path,
+        default_youtube_api_key=cfg.default_youtube_api_key,
+        default_queue_feed_source=cfg.default_queue_feed_source,
+    )
+    sync_service = SyncService(db)
+    scheduler = SyncScheduler(db, sync_service)
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        if cfg.scheduler_enabled:
+            scheduler.start()
+        try:
+            yield
+        finally:
+            scheduler.shutdown()
+
+    app = FastAPI(
+        title="Better YouTube Studio",
+        version="1.0.0",
+        description="Self-hosted, read-only YouTube creator analytics dashboard for Shorts and Long-form.",
+        lifespan=lifespan,
+    )
+
+    app.state.config = cfg
+    app.state.db = db
+    app.state.sync_service = sync_service
+    app.state.scheduler = scheduler
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # API routers
+    app.include_router(health.router)
+    app.include_router(channels.router)
+    app.include_router(videos.router)
+    app.include_router(analytics.router)
+    app.include_router(imports.router)
+    app.include_router(sync.router)
+    app.include_router(queue.router)
+    app.include_router(settings.router)
+
+    # Serve compiled React SPA in production
+    static_dir: Path = cfg.static_dir
+    index_html = static_dir / "index.html"
+    assets_dir = static_dir / "assets"
+
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    if index_html.exists():
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str) -> FileResponse:
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="API route not found")
+            candidate = (static_dir / full_path).resolve()
+            if (
+                full_path
+                and candidate.is_file()
+                and static_dir in candidate.parents
+            ):
+                return FileResponse(str(candidate))
+            return FileResponse(str(index_html))
+
+    return app
+
+
+app = create_app()

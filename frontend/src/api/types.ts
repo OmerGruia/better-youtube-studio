@@ -1,0 +1,227 @@
+export type ContentFilter = 'all' | 'short' | 'long_form';
+export type DateRangeFilter = '7d' | '28d' | '90d' | 'all';
+export type NavView = 'overview' | 'videos' | 'experiments' | 'queue' | 'settings';
+
+export interface Channel {
+  id: string;
+  name: string;
+  handle: string | null;
+  avatar_url: string | null;
+  source_types: string[];
+  studio_session_path: string | null;
+  session_status: 'none' | 'active' | 'expired' | 'error' | string;
+  session_message: string | null;
+  youtube_channel_id: string | null;
+  api_enabled: boolean;
+  subscriber_count: number | null;
+  total_views: number | null;
+  video_count: number;
+  shorts_count: number;
+  long_form_count: number;
+  last_synced_at: string | null;
+  last_deep_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SparklinePoint {
+  ts: string;
+  views: number;
+}
+
+export interface VelocityCurvePoint {
+  hours_since_publish: number;
+  captured_at: string;
+  views: number;
+  delta_views: number;
+  views_per_hour: number;
+  window_label: string | null;
+}
+
+export interface VelocityMilestones {
+  views_1h: number | null;
+  views_6h: number | null;
+  views_24h: number | null;
+  views_48h: number | null;
+  delta_1h: number | null;
+  delta_24h: number | null;
+  views_per_hour_recent: number | null;
+}
+
+export interface VideoRow {
+  video_id: string;
+  channel_id: string;
+  channel_name: string;
+  title: string;
+  thumbnail_url: string | null;
+  published_at: string | null;
+  age_hours: number | null;
+  duration_seconds: number | null;
+  content_type: 'short' | 'long_form';
+  views: number;
+  realtime_views_48h: number | null;
+  realtime_views_60m: number | null;
+  likes: number;
+  comments: number;
+  shares: number;
+  watch_time_hours: number;
+  subs_gained: number;
+  impressions: number | null;
+  ctr_pct: number | null;
+  avd_seconds: number | null;
+  avg_pct_viewed: number | null;
+  viewed_pct: number | null;
+  swiped_away_pct: number | null;
+  loop_pct: number | null;
+  likes_per_view_pct: number | null;
+  outlier_score: number | null;
+  status_badge: 'breakout' | 'flatlined' | 'normal';
+  views_per_hour: number | null;
+  sparkline_24h: SparklinePoint[];
+  tags: Record<string, string>;
+  notes: string;
+  source: string;
+  last_synced_at: string | null;
+}
+
+export interface VideoDetail extends VideoRow {
+  description: string | null;
+  velocity_curve: VelocityCurvePoint[];
+  milestones: VelocityMilestones;
+  channel_30d_median_views: number | null;
+}
+
+export interface KpiSummary {
+  total_views: number;
+  total_watch_hours: number;
+  total_subs_gained: number;
+  avg_viewed_pct: number | null;
+  avg_pct_viewed: number | null;
+  avg_ctr_pct: number | null;
+  avg_avd_seconds: number | null;
+  video_count: number;
+  shorts_count: number;
+  long_form_count: number;
+  breakout_count: number;
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  views: number;
+  watch_time_hours: number;
+  subs_gained: number;
+  impressions: number | null;
+  ctr_pct: number | null;
+  viewed_pct: number | null;
+}
+
+export interface OverviewResponse {
+  kpis: KpiSummary;
+  daily_trends: DailyTrendPoint[];
+  live_watchlist: VideoRow[];
+  top_performers: VideoRow[];
+}
+
+export interface ExperimentVariant {
+  tag_value: string;
+  video_count: number;
+  avg_views: number;
+  median_views: number;
+  total_views: number;
+  avg_viewed_pct: number | null;
+  avg_pct_viewed: number | null;
+  avg_ctr_pct: number | null;
+  avg_avd_seconds: number | null;
+  avg_outlier_score: number | null;
+  avg_likes_per_view_pct: number | null;
+}
+
+export interface ExperimentsResponse {
+  available_keys: string[];
+  selected_key: string | null;
+  variants: ExperimentVariant[];
+  tagged_video_count: number;
+}
+
+export interface SyncRun {
+  id: number;
+  channel_id: string | null;
+  tier: string;
+  provider: string;
+  status: string;
+  videos_updated: number;
+  snapshots_recorded: number;
+  message: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface SyncStatus {
+  is_syncing: boolean;
+  last_synced_at: string | null;
+  has_expired_sessions: boolean;
+  expired_channels: string[];
+  active_tier_intervals: {
+    live_pulse_mode?: string;
+    live_pulse_interval_sec?: number;
+    deep_studio_interval_min?: number;
+    historical_interval_min?: number;
+  };
+  recent_runs: SyncRun[];
+}
+
+export interface AppSettings {
+  youtube_api_key_configured: boolean;
+  youtube_api_key_masked: string;
+  youtube_oauth_configured: boolean;
+  live_pulse_api_interval_sec: number;
+  live_pulse_studio_interval_sec: number;
+  deep_studio_interval_min: number;
+  historical_interval_min: number;
+  queue_feed_source: string;
+  outlier_breakout_threshold: number;
+  outlier_flatlined_threshold: number;
+}
+
+export interface QueueItem {
+  id: string;
+  title: string;
+  channel_name: string | null;
+  channel_id: string | null;
+  content_type: string;
+  status: string;
+  scheduled_for: string | null;
+  video_id: string | null;
+  tags: Record<string, string>;
+  notes: string | null;
+  live_views: number | null;
+  live_outlier_score: number | null;
+}
+
+export interface QueueFeedResponse {
+  configured: boolean;
+  source: string;
+  status: 'unconfigured' | 'ok' | 'error';
+  error: string | null;
+  fetched_at: string | null;
+  summary: {
+    total?: number;
+    ready?: number;
+    scheduled?: number;
+    published?: number;
+    failed?: number;
+    runway_days?: number;
+    next_scheduled_at?: string | null;
+  };
+  items: QueueItem[];
+}
+
+export interface CsvImportResult {
+  channel_id: string;
+  channel_name: string;
+  files_processed: string[];
+  videos_upserted: number;
+  daily_rows_upserted: number;
+  snapshots_recorded: number;
+  warnings: string[];
+}

@@ -1,0 +1,106 @@
+"""Tests for SQLite snapshots, velocity curves, outlier scores, and A/B tag aggregation."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from backend.analytics import (
+    get_enriched_videos,
+    get_experiments,
+    get_overview,
+    get_video_detail,
+)
+from backend.database import Database
+
+
+def test_zero_demo_data_on_fresh_database(db: Database) -> None:
+    assert db.list_channels() == []
+    assert get_enriched_videos(db) == []
+    overview = get_overview(db)
+    assert overview.kpis.total_views == 0
+    assert overview.kpis.video_count == 0
+    assert overview.daily_trends == []
+    assert overview.live_watchlist == []
+
+
+def test_outlier_score_badges_and_velocity_curve(db: Database) -> None:
+    now = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch-1", "Test Shorts Channel", add_source_type="csv")
+
+    # 4 baseline Shorts around 10,000 views, 1 breakout at 32,000 (3.2x), 1 flatlined at 2,500 (0.25x)
+    samples = [
+        ("vid_base_1", 9000, 120, 74.0, 108.0, "tight"),
+        ("vid_base_2", 10000, 144, 72.0, 102.0, "tight"),
+        ("vid_base_3", 11000, 168, 70.0, 99.0, "wide"),
+        ("vid_breakout", 32000, 10, 86.5, 134.0, "tight"),
+        ("vid_flat", 2500, 36, 48.0, 62.0, "wide"),
+    ]
+    for vid, views, age_h, vvsa, avg_pct, framing in samples:
+        pub = (now - timedelta(hours=age_h)).isoformat()
+        db.upsert_video(
+            video_id=vid,
+            channel_id="ch-1",
+            title=f"Short {vid}",
+            published_at=pub,
+            duration_seconds=42,
+            content_type="short",
+            views=views,
+            likes=int(views * 0.06),
+            comments=int(views * 0.005),
+            watch_time_hours=round(views * 0.011, 2),
+            subs_gained=int(views * 0.002),
+            viewed_pct=vvsa,
+            avg_pct_viewed=avg_pct,
+            record_snapshot=False,
+        )
+        db.set_video_tags(vid, {"framing": framing})
+
+    # Record velocity snapshots for vid_breakout at 1h, 6h, 10h post-publish
+    pub_breakout = now - timedelta(hours=10)
+    for h_offset, v_count in [(1, 2200), (6, 15000), (10, 32000)]:
+        db.upsert_video(
+            video_id="vid_breakout",
+            channel_id="ch-1",
+            title="Short vid_breakout",
+            views=v_count,
+            record_snapshot=True,
+            snapshot_time=(pub_breakout + timedelta(hours=h_offset)).isoformat(),
+        )
+
+    rows = get_enriched_videos(db, content_type="short", date_range="28d", now=now)
+    by_id = {r.video_id: r for r in rows}
+
+    # Median of [2500, 9000, 10000, 11000, 32000] = 10000
+    assert by_id["vid_breakout"].outlier_score == 3.2
+    assert by_id["vid_breakout"].status_badge == "breakout"
+    assert by_id["vid_breakout"].loop_pct == 34.0
+    assert by_id["vid_breakout"].swiped_away_pct == 13.5
+    assert by_id["vid_breakout"].views_per_hour is not None
+    assert by_id["vid_breakout"].views_per_hour > 0
+
+    assert by_id["vid_flat"].outlier_score == 0.25
+    assert by_id["vid_flat"].status_badge == "flatlined"
+
+    detail = get_video_detail(db, "vid_breakout", now=now)
+    assert detail is not None
+    assert detail.milestones.views_1h == 2200
+    assert detail.milestones.views_6h == 15000
+    assert len(detail.velocity_curve) == 3
+
+    # Overview <24h watchlist should include vid_breakout (10h old) and not vid_flat (36h old)
+    overview = get_overview(db, content_type="short", date_range="28d", now=now)
+    watch_ids = [v.video_id for v in overview.live_watchlist]
+    assert "vid_breakout" in watch_ids
+    assert "vid_flat" not in watch_ids
+    assert overview.kpis.breakout_count == 1
+
+    # Experiments aggregation by `framing`
+    exp = get_experiments(db, tag_key="framing", content_type="short", now=now)
+    assert exp.selected_key == "framing"
+    assert exp.available_keys == ["framing"]
+    variants = {v.tag_value: v for v in exp.variants}
+    assert variants["tight"].video_count == 3
+    assert variants["wide"].video_count == 2
+    assert variants["tight"].avg_views > variants["wide"].avg_views
+    assert variants["tight"].avg_viewed_pct is not None
+    assert variants["tight"].avg_viewed_pct > variants["wide"].avg_viewed_pct

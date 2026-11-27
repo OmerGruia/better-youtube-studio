@@ -1,0 +1,797 @@
+"""SQLite database connection, schema initialization, and query helpers."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from backend.config import DEFAULT_SETTINGS
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+SCHEMA_SQL = """
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    handle TEXT,
+    avatar_url TEXT,
+    source_types TEXT NOT NULL DEFAULT '[]',
+    studio_session_path TEXT,
+    session_status TEXT NOT NULL DEFAULT 'none',
+    session_message TEXT,
+    youtube_channel_id TEXT,
+    uploads_playlist_id TEXT,
+    api_enabled INTEGER NOT NULL DEFAULT 0,
+    subscriber_count INTEGER,
+    total_views INTEGER,
+    last_synced_at TEXT,
+    last_deep_synced_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS videos (
+    video_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT,
+    thumbnail_url TEXT,
+    published_at TEXT,
+    duration_seconds INTEGER,
+    content_type TEXT NOT NULL DEFAULT 'long_form',
+    views INTEGER NOT NULL DEFAULT 0,
+    realtime_views_48h INTEGER,
+    realtime_views_60m INTEGER,
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments INTEGER NOT NULL DEFAULT 0,
+    shares INTEGER NOT NULL DEFAULT 0,
+    watch_time_hours REAL NOT NULL DEFAULT 0,
+    subs_gained INTEGER NOT NULL DEFAULT 0,
+    subs_lost INTEGER NOT NULL DEFAULT 0,
+    impressions INTEGER,
+    ctr_pct REAL,
+    avd_seconds REAL,
+    avg_pct_viewed REAL,
+    viewed_pct REAL,
+    swiped_away_pct REAL,
+    loop_pct REAL,
+    notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'csv',
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_videos_channel_published
+    ON videos(channel_id, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_videos_content_type
+    ON videos(content_type);
+
+CREATE TABLE IF NOT EXISTS metric_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL REFERENCES videos(video_id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    captured_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments INTEGER NOT NULL DEFAULT 0,
+    watch_time_hours REAL,
+    subs_gained INTEGER,
+    impressions INTEGER,
+    ctr_pct REAL,
+    avd_seconds REAL,
+    avg_pct_viewed REAL,
+    viewed_pct REAL,
+    realtime_views_60m INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_snapshots_video_time
+    ON metric_snapshots(video_id, captured_at DESC);
+CREATE INDEX IF NOT EXISTS idx_snapshots_channel_time
+    ON metric_snapshots(channel_id, captured_at DESC);
+
+CREATE TABLE IF NOT EXISTS daily_metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    video_id TEXT NOT NULL DEFAULT '__CHANNEL__',
+    date TEXT NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    watch_time_hours REAL NOT NULL DEFAULT 0,
+    subs_gained INTEGER NOT NULL DEFAULT 0,
+    impressions INTEGER,
+    ctr_pct REAL,
+    viewed_pct REAL,
+    avg_pct_viewed REAL,
+    UNIQUE(channel_id, video_id, date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_metrics_channel_date
+    ON daily_metrics(channel_id, date ASC);
+
+CREATE TABLE IF NOT EXISTS video_tags (
+    video_id TEXT NOT NULL REFERENCES videos(video_id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(video_id, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_video_tags_key_val
+    ON video_tags(key, value);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT,
+    tier TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    status TEXT NOT NULL,
+    videos_updated INTEGER NOT NULL DEFAULT 0,
+    snapshots_recorded INTEGER NOT NULL DEFAULT 0,
+    message TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_runs_started
+    ON sync_runs(started_at DESC);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+class Database:
+    """Thread-safe SQLite database wrapper for Better YouTube Studio."""
+
+    def __init__(
+        self,
+        db_path: Path,
+        default_youtube_api_key: str = "",
+        default_queue_feed_source: str = "",
+    ) -> None:
+        self.db_path = db_path
+        self._write_lock = threading.RLock()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema(default_youtube_api_key, default_queue_feed_source)
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        return conn
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._write_lock:
+            conn = self._connect()
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+
+    def _init_schema(
+        self, default_youtube_api_key: str, default_queue_feed_source: str
+    ) -> None:
+        with self.transaction() as conn:
+            conn.executescript(SCHEMA_SQL)
+            now = utc_now_iso()
+            defaults = dict(DEFAULT_SETTINGS)
+            if default_youtube_api_key:
+                defaults["youtube_api_key"] = default_youtube_api_key
+            if default_queue_feed_source:
+                defaults["queue_feed_source"] = default_queue_feed_source
+
+            for key, value in defaults.items():
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO app_settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (key, value, now),
+                )
+
+    # ── Settings helpers ──────────────────────────────────────────────
+
+    def get_settings(self) -> dict[str, str]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+        merged = dict(DEFAULT_SETTINGS)
+        for row in rows:
+            merged[row["key"]] = row["value"]
+        return merged
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (key,)
+            ).fetchone()
+        if row is None:
+            return DEFAULT_SETTINGS.get(key, default)
+        return str(row["value"])
+
+    def update_settings(self, updates: dict[str, str]) -> dict[str, str]:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            for key, value in updates.items():
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (key, str(value), now),
+                )
+        return self.get_settings()
+
+    # ── Channel helpers ───────────────────────────────────────────────
+
+    def list_channels(self) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.*,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id) AS video_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'short') AS shorts_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count
+                FROM channels c
+                ORDER BY c.created_at ASC
+                """
+            ).fetchall()
+        return [self._serialize_channel(row) for row in rows]
+
+    def get_channel(self, channel_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT c.*,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id) AS video_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'short') AS shorts_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count
+                FROM channels c
+                WHERE c.id = ?
+                """,
+                (channel_id,),
+            ).fetchone()
+        return self._serialize_channel(row) if row else None
+
+    def upsert_channel(
+        self,
+        channel_id: str,
+        name: str,
+        *,
+        handle: str | None = None,
+        avatar_url: str | None = None,
+        add_source_type: str | None = None,
+        studio_session_path: str | None = None,
+        session_status: str | None = None,
+        session_message: str | None = None,
+        youtube_channel_id: str | None = None,
+        uploads_playlist_id: str | None = None,
+        api_enabled: bool | None = None,
+        subscriber_count: int | None = None,
+        total_views: int | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT * FROM channels WHERE id = ?", (channel_id,)
+            ).fetchone()
+
+            if existing is None:
+                sources = [add_source_type] if add_source_type else []
+                conn.execute(
+                    """
+                    INSERT INTO channels (
+                        id, name, handle, avatar_url, source_types,
+                        studio_session_path, session_status, session_message,
+                        youtube_channel_id, uploads_playlist_id, api_enabled,
+                        subscriber_count, total_views, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        channel_id,
+                        name,
+                        handle,
+                        avatar_url,
+                        json.dumps(sources),
+                        studio_session_path,
+                        session_status or "none",
+                        session_message,
+                        youtube_channel_id,
+                        uploads_playlist_id,
+                        1 if api_enabled else 0,
+                        subscriber_count,
+                        total_views,
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                sources = json.loads(existing["source_types"] or "[]")
+                if add_source_type and add_source_type not in sources:
+                    sources.append(add_source_type)
+
+                conn.execute(
+                    """
+                    UPDATE channels SET
+                        name = COALESCE(?, name),
+                        handle = COALESCE(?, handle),
+                        avatar_url = COALESCE(?, avatar_url),
+                        source_types = ?,
+                        studio_session_path = COALESCE(?, studio_session_path),
+                        session_status = COALESCE(?, session_status),
+                        session_message = COALESCE(?, session_message),
+                        youtube_channel_id = COALESCE(?, youtube_channel_id),
+                        uploads_playlist_id = COALESCE(?, uploads_playlist_id),
+                        api_enabled = COALESCE(?, api_enabled),
+                        subscriber_count = COALESCE(?, subscriber_count),
+                        total_views = COALESCE(?, total_views),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        name or None,
+                        handle,
+                        avatar_url,
+                        json.dumps(sources),
+                        studio_session_path,
+                        session_status,
+                        session_message,
+                        youtube_channel_id,
+                        uploads_playlist_id,
+                        (1 if api_enabled else 0) if api_enabled is not None else None,
+                        subscriber_count,
+                        total_views,
+                        now,
+                        channel_id,
+                    ),
+                )
+        result = self.get_channel(channel_id)
+        assert result is not None
+        return result
+
+    def delete_channel(self, channel_id: str) -> bool:
+        with self.transaction() as conn:
+            cur = conn.execute("DELETE FROM channels WHERE id = ?", (channel_id,))
+            return cur.rowcount > 0
+
+    def update_channel_sync_meta(
+        self,
+        channel_id: str,
+        *,
+        last_synced_at: str | None = None,
+        last_deep_synced_at: str | None = None,
+        session_status: str | None = None,
+        session_message: str | None = None,
+    ) -> None:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE channels SET
+                    last_synced_at = COALESCE(?, last_synced_at),
+                    last_deep_synced_at = COALESCE(?, last_deep_synced_at),
+                    session_status = COALESCE(?, session_status),
+                    session_message = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    last_synced_at,
+                    last_deep_synced_at,
+                    session_status,
+                    session_message,
+                    now,
+                    channel_id,
+                ),
+            )
+
+    @staticmethod
+    def _serialize_channel(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        item["source_types"] = json.loads(item.get("source_types") or "[]")
+        item["api_enabled"] = bool(item.get("api_enabled"))
+        return item
+
+    # ── Video & snapshot helpers ──────────────────────────────────────
+
+    def upsert_video(
+        self,
+        *,
+        video_id: str,
+        channel_id: str,
+        title: str,
+        description: str | None = None,
+        thumbnail_url: str | None = None,
+        published_at: str | None = None,
+        duration_seconds: int | None = None,
+        content_type: str | None = None,
+        views: int | None = None,
+        realtime_views_48h: int | None = None,
+        realtime_views_60m: int | None = None,
+        likes: int | None = None,
+        comments: int | None = None,
+        shares: int | None = None,
+        watch_time_hours: float | None = None,
+        subs_gained: int | None = None,
+        subs_lost: int | None = None,
+        impressions: int | None = None,
+        ctr_pct: float | None = None,
+        avd_seconds: float | None = None,
+        avg_pct_viewed: float | None = None,
+        viewed_pct: float | None = None,
+        swiped_away_pct: float | None = None,
+        loop_pct: float | None = None,
+        source: str = "csv",
+        record_snapshot: bool = True,
+        snapshot_time: str | None = None,
+    ) -> None:
+        now = utc_now_iso()
+        snap_ts = snapshot_time or now
+        derived_swiped = (
+            swiped_away_pct
+            if swiped_away_pct is not None
+            else (round(100.0 - viewed_pct, 2) if viewed_pct is not None else None)
+        )
+        derived_loop = (
+            loop_pct
+            if loop_pct is not None
+            else (
+                round(max(0.0, avg_pct_viewed - 100.0), 2)
+                if avg_pct_viewed is not None and avg_pct_viewed > 100.0
+                else None
+            )
+        )
+        default_thumb = (
+            thumbnail_url
+            or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+        )
+
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT * FROM videos WHERE video_id = ?", (video_id,)
+            ).fetchone()
+
+            if existing is None:
+                resolved_type = content_type or "long_form"
+                conn.execute(
+                    """
+                    INSERT INTO videos (
+                        video_id, channel_id, title, description, thumbnail_url,
+                        published_at, duration_seconds, content_type,
+                        views, realtime_views_48h, realtime_views_60m,
+                        likes, comments, shares, watch_time_hours,
+                        subs_gained, subs_lost, impressions, ctr_pct,
+                        avd_seconds, avg_pct_viewed, viewed_pct, swiped_away_pct,
+                        loop_pct, source, last_synced_at, created_at, updated_at
+                    ) VALUES (
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?
+                    )
+                    """,
+                    (
+                        video_id,
+                        channel_id,
+                        title or video_id,
+                        description,
+                        default_thumb,
+                        published_at,
+                        duration_seconds,
+                        resolved_type,
+                        views if views is not None else 0,
+                        realtime_views_48h,
+                        realtime_views_60m,
+                        likes if likes is not None else 0,
+                        comments if comments is not None else 0,
+                        shares if shares is not None else 0,
+                        watch_time_hours if watch_time_hours is not None else 0.0,
+                        subs_gained if subs_gained is not None else 0,
+                        subs_lost if subs_lost is not None else 0,
+                        impressions,
+                        ctr_pct,
+                        avd_seconds,
+                        avg_pct_viewed,
+                        viewed_pct,
+                        derived_swiped,
+                        derived_loop,
+                        source,
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE videos SET
+                        title = COALESCE(NULLIF(?, ''), title),
+                        description = COALESCE(?, description),
+                        thumbnail_url = COALESCE(?, thumbnail_url),
+                        published_at = COALESCE(?, published_at),
+                        duration_seconds = COALESCE(?, duration_seconds),
+                        content_type = COALESCE(?, content_type),
+                        views = COALESCE(?, views),
+                        realtime_views_48h = COALESCE(?, realtime_views_48h),
+                        realtime_views_60m = COALESCE(?, realtime_views_60m),
+                        likes = COALESCE(?, likes),
+                        comments = COALESCE(?, comments),
+                        shares = COALESCE(?, shares),
+                        watch_time_hours = COALESCE(?, watch_time_hours),
+                        subs_gained = COALESCE(?, subs_gained),
+                        subs_lost = COALESCE(?, subs_lost),
+                        impressions = COALESCE(?, impressions),
+                        ctr_pct = COALESCE(?, ctr_pct),
+                        avd_seconds = COALESCE(?, avd_seconds),
+                        avg_pct_viewed = COALESCE(?, avg_pct_viewed),
+                        viewed_pct = COALESCE(?, viewed_pct),
+                        swiped_away_pct = COALESCE(?, swiped_away_pct),
+                        loop_pct = COALESCE(?, loop_pct),
+                        source = ?,
+                        last_synced_at = ?,
+                        updated_at = ?
+                    WHERE video_id = ?
+                    """,
+                    (
+                        title,
+                        description,
+                        thumbnail_url,
+                        published_at,
+                        duration_seconds,
+                        content_type,
+                        views,
+                        realtime_views_48h,
+                        realtime_views_60m,
+                        likes,
+                        comments,
+                        shares,
+                        watch_time_hours,
+                        subs_gained,
+                        subs_lost,
+                        impressions,
+                        ctr_pct,
+                        avd_seconds,
+                        avg_pct_viewed,
+                        viewed_pct,
+                        derived_swiped,
+                        derived_loop,
+                        source,
+                        now,
+                        now,
+                        video_id,
+                    ),
+                )
+
+            if record_snapshot:
+                # Re-read merged row so snapshot captures complete point-in-time state
+                merged = conn.execute(
+                    "SELECT * FROM videos WHERE video_id = ?", (video_id,)
+                ).fetchone()
+                if merged is not None:
+                    conn.execute(
+                        """
+                        INSERT INTO metric_snapshots (
+                            video_id, channel_id, captured_at, source,
+                            views, likes, comments, watch_time_hours,
+                            subs_gained, impressions, ctr_pct, avd_seconds,
+                            avg_pct_viewed, viewed_pct, realtime_views_60m
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            video_id,
+                            channel_id,
+                            snap_ts,
+                            source,
+                            merged["views"],
+                            merged["likes"],
+                            merged["comments"],
+                            merged["watch_time_hours"],
+                            merged["subs_gained"],
+                            merged["impressions"],
+                            merged["ctr_pct"],
+                            merged["avd_seconds"],
+                            merged["avg_pct_viewed"],
+                            merged["viewed_pct"],
+                            merged["realtime_views_60m"],
+                        ),
+                    )
+
+    def upsert_daily_metric(
+        self,
+        *,
+        channel_id: str,
+        date: str,
+        video_id: str = "__CHANNEL__",
+        views: int = 0,
+        watch_time_hours: float = 0.0,
+        subs_gained: int = 0,
+        impressions: int | None = None,
+        ctr_pct: float | None = None,
+        viewed_pct: float | None = None,
+        avg_pct_viewed: float | None = None,
+    ) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO daily_metrics (
+                    channel_id, video_id, date, views, watch_time_hours,
+                    subs_gained, impressions, ctr_pct, viewed_pct, avg_pct_viewed
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(channel_id, video_id, date) DO UPDATE SET
+                    views = excluded.views,
+                    watch_time_hours = CASE
+                        WHEN excluded.watch_time_hours > 0 THEN excluded.watch_time_hours
+                        ELSE daily_metrics.watch_time_hours
+                    END,
+                    subs_gained = CASE
+                        WHEN excluded.subs_gained != 0 THEN excluded.subs_gained
+                        ELSE daily_metrics.subs_gained
+                    END,
+                    impressions = COALESCE(excluded.impressions, daily_metrics.impressions),
+                    ctr_pct = COALESCE(excluded.ctr_pct, daily_metrics.ctr_pct),
+                    viewed_pct = COALESCE(excluded.viewed_pct, daily_metrics.viewed_pct),
+                    avg_pct_viewed = COALESCE(excluded.avg_pct_viewed, daily_metrics.avg_pct_viewed)
+                """,
+                (
+                    channel_id,
+                    video_id,
+                    date,
+                    views,
+                    watch_time_hours,
+                    subs_gained,
+                    impressions,
+                    ctr_pct,
+                    viewed_pct,
+                    avg_pct_viewed,
+                ),
+            )
+
+    def set_video_notes(self, video_id: str, notes: str) -> bool:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE videos SET notes = ?, updated_at = ? WHERE video_id = ?",
+                (notes, now, video_id),
+            )
+            return cur.rowcount > 0
+
+    def set_video_tags(
+        self, video_id: str, tags: dict[str, str], replace: bool = False
+    ) -> dict[str, str]:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            if replace:
+                conn.execute("DELETE FROM video_tags WHERE video_id = ?", (video_id,))
+            for raw_key, raw_val in tags.items():
+                key = str(raw_key).strip()
+                val = str(raw_val).strip()
+                if not key:
+                    continue
+                if val == "":
+                    conn.execute(
+                        "DELETE FROM video_tags WHERE video_id = ? AND key = ?",
+                        (video_id, key),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO video_tags (video_id, key, value, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(video_id, key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                        """,
+                        (video_id, key, val, now),
+                    )
+            rows = conn.execute(
+                "SELECT key, value FROM video_tags WHERE video_id = ? ORDER BY key ASC",
+                (video_id,),
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
+    def delete_video_tag(self, video_id: str, key: str) -> bool:
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "DELETE FROM video_tags WHERE video_id = ? AND key = ?",
+                (video_id, key),
+            )
+            return cur.rowcount > 0
+
+    def get_video_tags_map(
+        self, video_ids: list[str] | None = None
+    ) -> dict[str, dict[str, str]]:
+        with self.connection() as conn:
+            if video_ids is not None:
+                if not video_ids:
+                    return {}
+                placeholders = ",".join("?" for _ in video_ids)
+                rows = conn.execute(
+                    f"SELECT video_id, key, value FROM video_tags WHERE video_id IN ({placeholders}) ORDER BY key ASC",
+                    video_ids,
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT video_id, key, value FROM video_tags ORDER BY key ASC"
+                ).fetchall()
+        result: dict[str, dict[str, str]] = {}
+        for row in rows:
+            result.setdefault(row["video_id"], {})[row["key"]] = row["value"]
+        return result
+
+    # ── Sync run logging ──────────────────────────────────────────────
+
+    def create_sync_run(
+        self, channel_id: str | None, tier: str, provider: str
+    ) -> int:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO sync_runs (channel_id, tier, provider, status, started_at)
+                VALUES (?, ?, ?, 'running', ?)
+                """,
+                (channel_id, tier, provider, now),
+            )
+            return int(cur.lastrowid)
+
+    def finish_sync_run(
+        self,
+        run_id: int,
+        status: str,
+        videos_updated: int = 0,
+        snapshots_recorded: int = 0,
+        message: str | None = None,
+    ) -> None:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE sync_runs SET
+                    status = ?,
+                    videos_updated = ?,
+                    snapshots_recorded = ?,
+                    message = ?,
+                    finished_at = ?
+                WHERE id = ?
+                """,
+                (status, videos_updated, snapshots_recorded, message, now, run_id),
+            )
+
+    def list_sync_runs(self, limit: int = 25) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]

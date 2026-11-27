@@ -1,0 +1,186 @@
+import React from 'react';
+import { Box, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
+import { Flame, Radio, TrendingDown, Zap } from 'lucide-react';
+import type { VideoRow } from '../../api/types';
+import {
+  formatCompactNumber,
+  formatOutlier,
+  formatPercent,
+  formatRelativeTime,
+} from '../../utils/format';
+import { InlineSparkline } from '../videos/InlineSparkline';
+
+interface VelocityWatchlistProps {
+  videos: VideoRow[];
+  onSelectVideo: (videoId: string) => void;
+}
+
+export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
+  videos,
+  onSelectVideo,
+}) => {
+  return (
+    <Card>
+      <CardContent sx={{ p: 2.25 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            mb: 1.75,
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Radio size={15} color="#22C55E" strokeWidth={2} aria-hidden="true" />
+            <Typography variant="h6">Live Velocity Watchlist (&lt;24h)</Typography>
+          </Box>
+          <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A' }}>
+            {videos.length} active
+          </Typography>
+        </Box>
+
+        {videos.length === 0 ? (
+          <Box
+            sx={{
+              py: 4,
+              px: 2,
+              textAlign: 'center',
+              borderRadius: 1.5,
+              border: '1px dashed rgba(255,255,255,0.08)',
+              backgroundColor: '#0D0D10',
+            }}
+          >
+            <Typography variant="body2" sx={{ color: '#A1A1AA', mb: 0.5 }}>
+              No videos published within the last 24 hours.
+            </Typography>
+            <Typography variant="caption" sx={{ color: '#71717A' }}>
+              Newly published Shorts &amp; Long-form uploads appear here with live views/hr velocity.
+            </Typography>
+          </Box>
+        ) : (
+          <Stack spacing={1}>
+            {videos.map((v) => (
+              <Box
+                key={v.video_id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectVideo(v.video_id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') onSelectVideo(v.video_id);
+                }}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 2,
+                  p: 1.25,
+                  borderRadius: 1.5,
+                  backgroundColor: '#0D0D10',
+                  border: '1px solid rgba(255,255,255,0.06)',
+                  cursor: 'pointer',
+                  transition: 'border-color 120ms ease, background-color 120ms ease',
+                  '&:hover': {
+                    borderColor: 'rgba(255,255,255,0.16)',
+                    backgroundColor: '#141418',
+                  },
+                }}
+              >
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography variant="body2" noWrap sx={{ fontWeight: 500, color: '#FAFAFA' }}>
+                    {v.title}
+                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.35 }}>
+                    <Typography variant="caption" sx={{ color: '#71717A' }}>
+                      {v.channel_name}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: '#52525B' }}>
+                      •
+                    </Typography>
+                    <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+                      {formatRelativeTime(v.published_at)}
+                    </Typography>
+                    {v.viewed_pct !== null && (
+                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#38BDF8' }}>
+                        VVSA {formatPercent(v.viewed_pct)}
+                      </Typography>
+                    )}
+                    {v.ctr_pct !== null && (
+                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#A78BFA' }}>
+                        CTR {formatPercent(v.ctr_pct)}
+                      </Typography>
+                    )}
+                  </Box>
+                </Box>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                  <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+                    <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={76} />
+                  </Box>
+
+                  <Box sx={{ textAlign: 'right', minWidth: 78 }}>
+                    <Typography
+                      variant="body2"
+                      className="tabular-nums"
+                      sx={{ fontWeight: 600, color: '#FAFAFA' }}
+                    >
+                      {formatCompactNumber(v.views)}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      className="tabular-nums"
+                      sx={{
+                        color: '#22C55E',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 0.25,
+                      }}
+                    >
+                      <Zap size={10} strokeWidth={2} aria-hidden="true" />
+                      {v.views_per_hour !== null ? `${formatCompactNumber(v.views_per_hour)}/h` : '—'}
+                    </Typography>
+                  </Box>
+
+                  {v.status_badge === 'breakout' ? (
+                    <Chip
+                      size="small"
+                      icon={<Flame size={12} color="#4ADE80" />}
+                      label={formatOutlier(v.outlier_score)}
+                      sx={{
+                        backgroundColor: 'rgba(34, 197, 94, 0.14)',
+                        color: '#4ADE80',
+                        border: '1px solid rgba(34, 197, 94, 0.3)',
+                        fontFamily: 'JetBrains Mono, monospace',
+                      }}
+                    />
+                  ) : v.status_badge === 'flatlined' ? (
+                    <Chip
+                      size="small"
+                      icon={<TrendingDown size={12} color="#FB7185" />}
+                      label={formatOutlier(v.outlier_score)}
+                      sx={{
+                        backgroundColor: 'rgba(244, 63, 94, 0.14)',
+                        color: '#FB7185',
+                        border: '1px solid rgba(244, 63, 94, 0.3)',
+                        fontFamily: 'JetBrains Mono, monospace',
+                      }}
+                    />
+                  ) : (
+                    <Chip
+                      size="small"
+                      label={formatOutlier(v.outlier_score)}
+                      sx={{
+                        backgroundColor: 'rgba(255,255,255,0.05)',
+                        color: '#A1A1AA',
+                        fontFamily: 'JetBrains Mono, monospace',
+                      }}
+                    />
+                  )}
+                </Box>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </CardContent>
+    </Card>
+  );
+};

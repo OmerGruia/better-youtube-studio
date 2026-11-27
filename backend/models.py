@@ -1,0 +1,264 @@
+"""Pydantic API schemas for Better YouTube Studio."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+ContentFilter = Literal["all", "short", "long_form"]
+DateRangeFilter = Literal["7d", "28d", "90d", "all"]
+SyncTier = Literal["manual", "live_pulse", "deep_studio", "historical"]
+
+
+class ChannelOut(BaseModel):
+    id: str
+    name: str
+    handle: str | None = None
+    avatar_url: str | None = None
+    source_types: list[str] = Field(default_factory=list)
+    studio_session_path: str | None = None
+    session_status: str = "none"
+    session_message: str | None = None
+    youtube_channel_id: str | None = None
+    api_enabled: bool = False
+    subscriber_count: int | None = None
+    total_views: int | None = None
+    video_count: int = 0
+    shorts_count: int = 0
+    long_form_count: int = 0
+    last_synced_at: str | None = None
+    last_deep_synced_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class ChannelCreateApiRequest(BaseModel):
+    youtube_channel_id: str = Field(..., min_length=2)
+    name: str | None = None
+    handle: str | None = None
+    api_key: str | None = None
+
+
+class CookieImportRequest(BaseModel):
+    account_name: str = Field(..., min_length=1, max_length=100)
+    channel_id: str | None = None
+    youtube_channel_id: str | None = None
+    cookies_json: Any
+
+
+class SparklinePoint(BaseModel):
+    ts: str
+    views: int
+
+
+class VelocityCurvePoint(BaseModel):
+    hours_since_publish: float
+    captured_at: str
+    views: int
+    delta_views: int
+    views_per_hour: float
+    window_label: str | None = None
+
+
+class VelocityMilestones(BaseModel):
+    views_1h: int | None = None
+    views_6h: int | None = None
+    views_24h: int | None = None
+    views_48h: int | None = None
+    delta_1h: int | None = None
+    delta_24h: int | None = None
+    views_per_hour_recent: float | None = None
+
+
+class VideoRowOut(BaseModel):
+    video_id: str
+    channel_id: str
+    channel_name: str
+    title: str
+    thumbnail_url: str | None = None
+    published_at: str | None = None
+    age_hours: float | None = None
+    duration_seconds: int | None = None
+    content_type: Literal["short", "long_form"]
+    views: int
+    realtime_views_48h: int | None = None
+    realtime_views_60m: int | None = None
+    likes: int
+    comments: int
+    shares: int
+    watch_time_hours: float
+    subs_gained: int
+    impressions: int | None = None
+    ctr_pct: float | None = None
+    avd_seconds: float | None = None
+    avg_pct_viewed: float | None = None
+    viewed_pct: float | None = None
+    swiped_away_pct: float | None = None
+    loop_pct: float | None = None
+    likes_per_view_pct: float | None = None
+    outlier_score: float | None = None
+    status_badge: Literal["breakout", "flatlined", "normal"] = "normal"
+    views_per_hour: float | None = None
+    sparkline_24h: list[SparklinePoint] = Field(default_factory=list)
+    tags: dict[str, str] = Field(default_factory=dict)
+    notes: str = ""
+    source: str = "csv"
+    last_synced_at: str | None = None
+
+
+class VideoDetailOut(VideoRowOut):
+    description: str | None = None
+    velocity_curve: list[VelocityCurvePoint] = Field(default_factory=list)
+    milestones: VelocityMilestones = Field(default_factory=VelocityMilestones)
+    channel_30d_median_views: float | None = None
+
+
+class VideoNotesUpdate(BaseModel):
+    notes: str
+
+
+class VideoTagsUpdate(BaseModel):
+    tags: dict[str, str]
+    replace: bool = False
+
+
+class MetadataBulkItem(BaseModel):
+    video_id: str
+    tags: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = None
+
+
+class MetadataBulkRequest(BaseModel):
+    items: list[MetadataBulkItem] = Field(default_factory=list)
+    replace_tags: bool = False
+
+
+class KpiSummary(BaseModel):
+    total_views: int = 0
+    total_watch_hours: float = 0.0
+    total_subs_gained: int = 0
+    avg_viewed_pct: float | None = None
+    avg_pct_viewed: float | None = None
+    avg_ctr_pct: float | None = None
+    avg_avd_seconds: float | None = None
+    video_count: int = 0
+    shorts_count: int = 0
+    long_form_count: int = 0
+    breakout_count: int = 0
+
+
+class DailyTrendPoint(BaseModel):
+    date: str
+    views: int
+    watch_time_hours: float
+    subs_gained: int
+    impressions: int | None = None
+    ctr_pct: float | None = None
+    viewed_pct: float | None = None
+
+
+class OverviewResponse(BaseModel):
+    kpis: KpiSummary
+    daily_trends: list[DailyTrendPoint] = Field(default_factory=list)
+    live_watchlist: list[VideoRowOut] = Field(default_factory=list)
+    top_performers: list[VideoRowOut] = Field(default_factory=list)
+
+
+class ExperimentVariantOut(BaseModel):
+    tag_value: str
+    video_count: int
+    avg_views: float
+    median_views: float
+    total_views: int
+    avg_viewed_pct: float | None = None
+    avg_pct_viewed: float | None = None
+    avg_ctr_pct: float | None = None
+    avg_avd_seconds: float | None = None
+    avg_outlier_score: float | None = None
+    avg_likes_per_view_pct: float | None = None
+
+
+class ExperimentsResponse(BaseModel):
+    available_keys: list[str] = Field(default_factory=list)
+    selected_key: str | None = None
+    variants: list[ExperimentVariantOut] = Field(default_factory=list)
+    tagged_video_count: int = 0
+
+
+class SyncRequest(BaseModel):
+    channel_id: str | None = None
+    tier: SyncTier = "manual"
+
+
+class SyncRunOut(BaseModel):
+    id: int
+    channel_id: str | None = None
+    tier: str
+    provider: str
+    status: str
+    videos_updated: int = 0
+    snapshots_recorded: int = 0
+    message: str | None = None
+    started_at: str
+    finished_at: str | None = None
+
+
+class SyncStatusOut(BaseModel):
+    is_syncing: bool = False
+    last_synced_at: str | None = None
+    has_expired_sessions: bool = False
+    expired_channels: list[str] = Field(default_factory=list)
+    active_tier_intervals: dict[str, Any] = Field(default_factory=dict)
+    recent_runs: list[SyncRunOut] = Field(default_factory=list)
+
+
+class SettingsOut(BaseModel):
+    youtube_api_key_configured: bool = False
+    youtube_api_key_masked: str = ""
+    youtube_oauth_configured: bool = False
+    live_pulse_api_interval_sec: int = 60
+    live_pulse_studio_interval_sec: int = 150
+    deep_studio_interval_min: int = 30
+    historical_interval_min: int = 360
+    queue_feed_source: str = ""
+    outlier_breakout_threshold: float = 1.8
+    outlier_flatlined_threshold: float = 0.5
+
+
+class SettingsUpdateRequest(BaseModel):
+    youtube_api_key: str | None = None
+    youtube_oauth_json: str | None = None
+    live_pulse_api_interval_sec: int | None = Field(default=None, ge=30, le=3600)
+    live_pulse_studio_interval_sec: int | None = Field(default=None, ge=60, le=3600)
+    deep_studio_interval_min: int | None = Field(default=None, ge=5, le=720)
+    historical_interval_min: int | None = Field(default=None, ge=30, le=2880)
+    queue_feed_source: str | None = None
+    outlier_breakout_threshold: float | None = Field(default=None, ge=1.1, le=10.0)
+    outlier_flatlined_threshold: float | None = Field(default=None, ge=0.05, le=0.95)
+
+
+class QueueItemOut(BaseModel):
+    id: str
+    title: str
+    channel_name: str | None = None
+    channel_id: str | None = None
+    content_type: str = "short"
+    status: str = "scheduled"
+    scheduled_for: str | None = None
+    video_id: str | None = None
+    tags: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = None
+    live_views: int | None = None
+    live_outlier_score: float | None = None
+
+
+class QueueFeedResponse(BaseModel):
+    configured: bool = False
+    source: str = ""
+    status: Literal["unconfigured", "ok", "error"] = "unconfigured"
+    error: str | None = None
+    fetched_at: str | None = None
+    summary: dict[str, Any] = Field(default_factory=dict)
+    items: list[QueueItemOut] = Field(default_factory=list)

@@ -1,0 +1,23 @@
+services:
+  better-youtube-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: better-youtube-studio
+    ports:
+      - "${PORT:-8420}:8420"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DATA_DIR=/app/data
+      - STATIC_DIR=/app/static
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - QUEUE_FEED_SOURCE=${QUEUE_FEED_SOURCE:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8420/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

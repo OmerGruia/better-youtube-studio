@@ -1,0 +1,91 @@
+"""Videos list, slide-over detail, local notes, and custom key-value tags."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from backend.analytics import get_enriched_videos, get_video_detail
+from backend.database import Database
+from backend.models import (
+    ContentFilter,
+    DateRangeFilter,
+    VideoDetailOut,
+    VideoNotesUpdate,
+    VideoRowOut,
+    VideoTagsUpdate,
+)
+from backend.routers.deps import get_db
+
+router = APIRouter(prefix="/api/videos", tags=["videos"])
+
+
+@router.get("", response_model=list[VideoRowOut])
+def list_videos(
+    channel_id: str | None = Query(default=None),
+    content_type: ContentFilter = Query(default="all"),
+    date_range: DateRangeFilter = Query(default="28d"),
+    search: str | None = Query(default=None),
+    tag_key: str | None = Query(default=None),
+    tag_value: str | None = Query(default=None),
+    db: Database = Depends(get_db),
+) -> list[VideoRowOut]:
+    return get_enriched_videos(
+        db,
+        channel_id=channel_id,
+        content_type=content_type,
+        date_range=date_range,
+        search=search,
+        tag_key=tag_key,
+        tag_value=tag_value,
+    )
+
+
+@router.get("/{video_id}", response_model=VideoDetailOut)
+def read_video_detail(
+    video_id: str, db: Database = Depends(get_db)
+) -> VideoDetailOut:
+    detail = get_video_detail(db, video_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Video not found")
+    return detail
+
+
+@router.patch("/{video_id}/notes")
+def update_video_notes(
+    video_id: str,
+    payload: VideoNotesUpdate,
+    db: Database = Depends(get_db),
+) -> dict:
+    ok = db.set_video_notes(video_id, payload.notes)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Video not found")
+    return {"video_id": video_id, "notes": payload.notes}
+
+
+@router.put("/{video_id}/tags")
+def update_video_tags(
+    video_id: str,
+    payload: VideoTagsUpdate,
+    db: Database = Depends(get_db),
+) -> dict:
+    with db.connection() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM videos WHERE video_id = ?", (video_id,)
+        ).fetchone()
+    if not exists:
+        raise HTTPException(status_code=404, detail="Video not found")
+
+    tags = db.set_video_tags(video_id, payload.tags, replace=payload.replace)
+    return {"video_id": video_id, "tags": tags}
+
+
+@router.delete("/{video_id}/tags/{tag_key}")
+def delete_video_tag(
+    video_id: str,
+    tag_key: str,
+    db: Database = Depends(get_db),
+) -> dict:
+    deleted = db.delete_video_tag(video_id, tag_key)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Tag not found")
+    return {"video_id": video_id, "deleted_key": tag_key}

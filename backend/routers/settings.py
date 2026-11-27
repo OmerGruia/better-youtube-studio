@@ -1,0 +1,75 @@
+"""Application settings endpoint (sync intervals, optional YouTube API key, queue feed source)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from backend.database import Database
+from backend.models import SettingsOut, SettingsUpdateRequest
+from backend.routers.deps import get_db, get_scheduler
+from backend.scheduler import SyncScheduler
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+def _mask_secret(secret: str) -> str:
+    s = secret.strip()
+    if not s:
+        return ""
+    if len(s) <= 8:
+        return "•" * len(s)
+    return f"{s[:4]}••••{s[-4:]}"
+
+
+def _serialize_settings(raw: dict[str, str]) -> SettingsOut:
+    api_key = raw.get("youtube_api_key", "").strip()
+    oauth = raw.get("youtube_oauth_json", "").strip()
+    return SettingsOut(
+        youtube_api_key_configured=bool(api_key),
+        youtube_api_key_masked=_mask_secret(api_key),
+        youtube_oauth_configured=bool(oauth),
+        live_pulse_api_interval_sec=int(raw.get("live_pulse_api_interval_sec", "60") or 60),
+        live_pulse_studio_interval_sec=int(
+            raw.get("live_pulse_studio_interval_sec", "150") or 150
+        ),
+        deep_studio_interval_min=int(raw.get("deep_studio_interval_min", "30") or 30),
+        historical_interval_min=int(raw.get("historical_interval_min", "360") or 360),
+        queue_feed_source=raw.get("queue_feed_source", ""),
+        outlier_breakout_threshold=float(
+            raw.get("outlier_breakout_threshold", "1.8") or 1.8
+        ),
+        outlier_flatlined_threshold=float(
+            raw.get("outlier_flatlined_threshold", "0.5") or 0.5
+        ),
+    )
+
+
+@router.get("", response_model=SettingsOut)
+def read_settings(db: Database = Depends(get_db)) -> SettingsOut:
+    return _serialize_settings(db.get_settings())
+
+
+@router.patch("", response_model=SettingsOut)
+def update_settings(
+    payload: SettingsUpdateRequest,
+    db: Database = Depends(get_db),
+    scheduler: SyncScheduler = Depends(get_scheduler),
+) -> SettingsOut:
+    updates: dict[str, str] = {}
+    data = payload.model_dump(exclude_none=True)
+    for key, val in data.items():
+        updates[key] = str(val).strip() if isinstance(val, str) else str(val)
+
+    raw = db.update_settings(updates) if updates else db.get_settings()
+    if any(
+        k in updates
+        for k in (
+            "youtube_api_key",
+            "live_pulse_api_interval_sec",
+            "live_pulse_studio_interval_sec",
+            "deep_studio_interval_min",
+            "historical_interval_min",
+        )
+    ):
+        scheduler.reconfigure()
+    return _serialize_settings(raw)

@@ -18,7 +18,10 @@ from pathlib import Path
 from backend.config import load_config
 from backend.database import Database
 from backend.providers.csv_importer import import_studio_files
-from backend.providers.studio_session import interactive_studio_login
+from backend.providers.studio_session import (
+    StudioSessionProvider,
+    interactive_studio_login,
+)
 from backend.services.sync_service import SyncService
 
 
@@ -32,19 +35,23 @@ def cmd_login(args: argparse.Namespace) -> int:
     db = Database(cfg.db_path)
 
     print(f"Launching interactive YouTube Studio login for account '{args.account}'...")
-    saved_path = interactive_studio_login(args.account, cfg.sessions_dir)
-    channel_id = args.channel_id or f"studio-{_slugify(args.account)}"
+    saved_path, detected_uc_id = interactive_studio_login(args.account, cfg.sessions_dir)
+    yt_channel_id = args.youtube_channel_id or detected_uc_id
+    channel_id = args.channel_id or yt_channel_id or f"studio-{_slugify(args.account)}"
+    portable_session_path = f"sessions/{saved_path.name}"
 
     db.upsert_channel(
         channel_id,
         args.name or args.account,
         add_source_type="studio_session",
-        studio_session_path=str(saved_path),
+        studio_session_path=portable_session_path,
         session_status="active",
         session_message="Authenticated via local login CLI.",
-        youtube_channel_id=args.youtube_channel_id,
+        youtube_channel_id=yt_channel_id,
     )
     print(f"\nSaved Playwright storage_state to: {saved_path}")
+    if yt_channel_id:
+        print(f"Detected YouTube Channel ID: {yt_channel_id}")
     print(f"Registered channel '{args.name or args.account}' (id={channel_id}) in {cfg.db_path}")
     return 0
 
@@ -73,7 +80,7 @@ def cmd_import_csv(args: argparse.Namespace) -> int:
 def cmd_sync(args: argparse.Namespace) -> int:
     cfg = load_config()
     db = Database(cfg.db_path)
-    service = SyncService(db)
+    service = SyncService(db, studio_provider=StudioSessionProvider(data_dir=cfg.data_dir))
     results = asyncio.run(service.sync_all(channel_id=args.channel_id, tier=args.tier))
     print(json.dumps(results, indent=2))
     return 0

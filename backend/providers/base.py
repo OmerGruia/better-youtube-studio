@@ -49,6 +49,7 @@ class NormalizedVideo:
     viewed_pct: float | None = None
     swiped_away_pct: float | None = None
     loop_pct: float | None = None
+    historical_snapshots: list[tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass

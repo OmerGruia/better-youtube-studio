@@ -12,6 +12,8 @@ from backend.providers.base import ProviderSyncResult, SessionExpiredError
 from backend.providers.studio_session import (
     StudioSessionProvider,
     extract_studio_metrics_from_payloads,
+    extract_video_hub_overview,
+    resolve_session_path,
 )
 from backend.providers.youtube_api import (
     YouTubeApiProvider,
@@ -105,16 +107,127 @@ def test_studio_payload_extractor() -> None:
             ],
         }
     ]
-    ch, vids = extract_studio_metrics_from_payloads(payloads, "studio-1")
+    ch, vids, dailies = extract_studio_metrics_from_payloads(payloads, "studio-1")
     assert ch is not None
     assert ch.youtube_channel_id == "UCtest9999999999"
     assert len(vids) == 1
+    assert dailies == []
     v = vids[0]
     assert v.viewed_pct == 79.5
     assert v.avg_pct_viewed == 118.0
     assert v.ctr_pct == 6.4
     assert v.realtime_views_60m == 620
     assert v.content_type == "short"
+
+
+def test_studio_extractor_parses_real_list_creator_videos_and_yta_join() -> None:
+    payloads = [
+        {
+            "videos": [
+                {
+                    "videoId": "fP7aooGb9WU",
+                    "channelId": "UCO4qXpA7l_RNsAr8Pmh2rYw",
+                    "title": "Sample Short",
+                    "privacy": "VIDEO_PRIVACY_PUBLIC",
+                    "timePublishedSeconds": "1795759221",
+                    "lengthSeconds": "36",
+                    "shorts": {"isShortsRenderable": True},
+                    "publicMetrics": {
+                        "externalViewCount": "354",
+                        "likeCount": "9",
+                        "commentCount": "1",
+                    },
+                },
+                {
+                    "videoId": "draft123456",
+                    "title": "Unpublished Draft",
+                    "privacy": "VIDEO_PRIVACY_PRIVATE",
+                    "timePublishedSeconds": "0",
+                    "lengthSeconds": "20",
+                },
+            ]
+        },
+        {
+            "results": [
+                {
+                    "key": "1__TOTALS_TIMELINE_QUERY_KEY",
+                    "value": {
+                        "resultTable": {
+                            "dimensionColumns": [
+                                {"dimension": {"type": "DAY"}, "dateIds": {"values": [20261125, 20261126]}}
+                            ],
+                            "metricColumns": [
+                                {
+                                    "metric": {"type": "EXTERNAL_VIEWS", "asPercentagesOfTotal": False},
+                                    "counts": {"values": [120, 234]},
+                                }
+                            ],
+                        }
+                    },
+                },
+                {
+                    "key": "2__TOP_ENTITIES_TABLE_QUERY_KEY",
+                    "value": {
+                        "resultTable": {
+                            "dimensionColumns": [
+                                {"dimension": {"type": "VIDEO"}, "strings": {"values": ["fP7aooGb9WU"]}}
+                            ],
+                            "metricColumns": [
+                                {
+                                    "metric": {"type": "EXTERNAL_VIEWS", "asPercentagesOfTotal": False},
+                                    "counts": {"values": [400]},
+                                },
+                                {
+                                    "metric": {"type": "ENGAGED_VIEWS", "asPercentagesOfTotal": False},
+                                    "counts": {"values": [320]},
+                                },
+                                {
+                                    "metric": {"type": "EXTERNAL_WATCH_TIME", "asPercentagesOfTotal": False},
+                                    "milliseconds": {"values": [7200000]},
+                                },
+                                {
+                                    "metric": {"type": "VIDEO_THUMBNAIL_IMPRESSIONS", "asPercentagesOfTotal": False},
+                                    "counts": {"values": [950]},
+                                },
+                                {
+                                    "metric": {"type": "VIDEO_THUMBNAIL_IMPRESSIONS_VTR", "asPercentagesOfTotal": False},
+                                    "percentages": {"values": [14.5]},
+                                },
+                                {
+                                    "metric": {"type": "AVERAGE_WATCH_TIME", "asPercentagesOfTotal": False},
+                                    "milliseconds": {"values": [31000]},
+                                },
+                                {
+                                    "metric": {"type": "AVERAGE_WATCH_PERCENTAGE", "asPercentagesOfTotal": False},
+                                    "percentages": {"values": [86.1]},
+                                },
+                            ],
+                        }
+                    },
+                },
+            ]
+        },
+    ]
+
+    ch, vids, dailies = extract_studio_metrics_from_payloads(
+        payloads, "studio-main", expected_youtube_channel_id="UCO4qXpA7l_RNsAr8Pmh2rYw"
+    )
+    assert ch is None  # Video object must never be mistaken for channel metadata
+    assert len(vids) == 1  # Private unpublished draft skipped
+    v = vids[0]
+    assert v.video_id == "fP7aooGb9WU"
+    assert v.content_type == "short"
+    assert v.views == 400
+    assert v.viewed_pct == 80.0  # 320 / 400
+    assert v.watch_time_hours == 2.0
+    assert v.impressions == 950
+    assert v.ctr_pct == 14.5
+    assert v.avd_seconds == 31.0
+    assert v.avg_pct_viewed == 86.1
+    assert v.likes == 9
+    assert len(dailies) == 2
+    assert dailies[0].date == "2026-11-25"
+    assert dailies[1].views == 234
 
 
 class _ExpiredStudioProvider(StudioSessionProvider):
@@ -139,3 +252,84 @@ async def test_sync_service_marks_expired_studio_session(db: Database) -> None:
     assert ch is not None
     assert ch["session_status"] == "expired"
     assert "accounts.google.com" in (ch["session_message"] or "")
+
+
+def test_resolve_session_path_portable_between_host_and_docker(tmp_path) -> None:
+    data_dir = tmp_path / "data"
+    sessions = data_dir / "sessions"
+    sessions.mkdir(parents=True)
+    session_file = sessions / "main-channel.json"
+    session_file.write_text('{"cookies":[]}', encoding="utf-8")
+
+    # Relative path stored in SQLite resolves cleanly under DATA_DIR
+    assert resolve_session_path("sessions/main-channel.json", data_dir) == session_file.resolve()
+    # Legacy absolute host path from another machine/host resolves inside Docker /app/data/sessions
+    assert (
+        resolve_session_path("/Users/someone/dev/repo/data/sessions/main-channel.json", data_dir)
+        == session_file
+    )
+
+
+def test_extract_video_hub_overview_cards_and_historical_curve() -> None:
+    base_ms = 1795708800000
+    browse_payload = {
+        "cards": [
+            {
+                "cardViewModel": {
+                    "topContent": {"sectionHeaderViewModel": {"headline": {"content": "Views"}}},
+                    "bodyContent": {
+                        "lineChartViewModel": {
+                            "series": [
+                                {
+                                    "label": "Views",
+                                    "dataPoints": [
+                                        {"domain": base_ms + i * 3600000, "measure": i * 150}
+                                        for i in range(13)
+                                    ],
+                                }
+                            ]
+                        }
+                    },
+                }
+            },
+            {
+                "cardViewModel": {
+                    "topContent": {"sectionHeaderViewModel": {"headline": {"content": "Watch time (hours)"}}},
+                    "bodyContent": {"simpleMetricViewModel": {"value": {"content": "4.0"}}},
+                }
+            },
+            {
+                "cardViewModel": {
+                    "topContent": {"sectionHeaderViewModel": {"headline": {"content": "60-minute views"}}},
+                    "bodyContent": {"simpleMetricViewModel": {"value": {"content": "10"}}},
+                }
+            },
+            {
+                "cardViewModel": {
+                    "topContent": {"sectionHeaderViewModel": {"headline": {"content": "How viewers engaged"}}},
+                    "bodyContent": [
+                        {
+                            "simpleMetricViewModel": {
+                                "value": {"content": "56.4%"},
+                                "subtitle": {"content": "Stayed to watch"},
+                            }
+                        },
+                        {
+                            "simpleMetricViewModel": {
+                                "value": {"content": "43.6%"},
+                                "subtitle": {"content": "Swiped away"},
+                            }
+                        },
+                    ],
+                }
+            },
+        ]
+    }
+
+    hv = extract_video_hub_overview(browse_payload, "OqsOCLwJXZw", "studio-main")
+    assert hv.views == 1800
+    assert hv.watch_time_hours == 4.0
+    assert hv.realtime_views_60m == 10
+    assert hv.viewed_pct == 56.4
+    assert hv.swiped_away_pct == 43.6
+    assert len(hv.historical_snapshots) == 13

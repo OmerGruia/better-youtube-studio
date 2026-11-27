@@ -22,7 +22,9 @@ def test_health_and_clean_first_run(client: TestClient) -> None:
     assert ch_res.json() == []
 
 
-def test_cookie_import_validation_and_persistence(client: TestClient) -> None:
+def test_cookie_import_validation_and_persistence(
+    client: TestClient, temp_config: AppConfig
+) -> None:
     # Reject invalid cookie payload without auth cookies
     bad_res = client.post(
         "/api/channels/import-cookies",
@@ -62,7 +64,8 @@ def test_cookie_import_validation_and_persistence(client: TestClient) -> None:
     assert channel["name"] == "My Studio Channel"
     assert channel["session_status"] == "active"
     assert "studio_session" in channel["source_types"]
-    assert Path(channel["studio_session_path"]).exists()
+    assert channel["studio_session_path"].startswith("sessions/")
+    assert (temp_config.data_dir / channel["studio_session_path"]).exists()
 
 
 def test_csv_upload_metadata_tags_notes_and_experiments(client: TestClient) -> None:

@@ -5,18 +5,28 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from backend.providers.base import (
     DataProvider,
     NormalizedChannel,
+    NormalizedDailyMetric,
     NormalizedVideo,
     ProviderSyncResult,
     SessionExpiredError,
 )
 
 logger = logging.getLogger(__name__)
+
+# Modern desktop Chrome UA so YouTube Studio never shows the outdated-browser interstitial
+MODERN_CHROME_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/145.0.0.0 Safari/537.36"
+)
 
 REQUIRED_AUTH_COOKIE_NAMES = {
     "SAPISID",
@@ -74,7 +84,6 @@ def normalize_cookies_to_storage_state(raw_payload: Any) -> dict[str, Any]:
         if not name or not domain:
             continue
 
-        # Keep YouTube and Google auth cookies only
         domain_low = domain.lower()
         if not any(
             allowed in domain_low
@@ -133,6 +142,22 @@ def save_session_storage_state(
     return out_path, len(storage_state["cookies"])
 
 
+def resolve_session_path(raw_path: str, data_dir: Path | None = None) -> Path:
+    """Resolve a stored session path across host CLI and Docker (/app/data) environments."""
+    candidate = Path(raw_path)
+    if candidate.is_absolute():
+        if candidate.exists():
+            return candidate
+        if data_dir is not None:
+            fallback = data_dir / "sessions" / candidate.name
+            if fallback.exists():
+                return fallback
+        return candidate
+    if data_dir is not None:
+        return (data_dir / candidate).resolve()
+    return candidate.resolve()
+
+
 def _safe_float(val: Any) -> float | None:
     if val is None or isinstance(val, bool):
         return None
@@ -140,6 +165,8 @@ def _safe_float(val: Any) -> float | None:
         return float(val)
     if isinstance(val, str):
         cleaned = val.strip().replace(",", "").replace("%", "")
+        if not cleaned:
+            return None
         try:
             return float(cleaned)
         except ValueError:
@@ -156,27 +183,333 @@ def _safe_int(val: Any) -> int | None:
     return int(round(f)) if f is not None else None
 
 
+def _epoch_to_iso(seconds_val: Any) -> str | None:
+    sec = _safe_int(seconds_val)
+    if sec is None or sec <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(sec, tz=timezone.utc).replace(microsecond=0).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _date_id_to_iso(date_id: Any) -> str | None:
+    raw = str(date_id or "").strip()
+    if len(raw) == 8 and raw.isdigit():
+        return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}"
+    return None
+
+
+def _extract_column_values(col: dict[str, Any]) -> list[Any]:
+    for key in ("counts", "milliseconds", "percentages", "doubles", "floats", "strings", "dateIds"):
+        container = col.get(key)
+        if isinstance(container, dict) and isinstance(container.get("values"), list):
+            return container["values"]
+    return []
+
+
+def _parse_creator_video_object(
+    node: dict[str, Any], channel_id: str
+) -> NormalizedVideo | None:
+    """Parse a video object from creator/list_creator_videos or creator/get_creator_videos."""
+    vid = node.get("videoId") or node.get("externalVideoId")
+    if not isinstance(vid, str) or not (8 <= len(vid) <= 16):
+        return None
+
+    # Skip pure unpublished private drafts unless they already have views
+    privacy = str(node.get("privacy") or "")
+    pub_iso = _epoch_to_iso(node.get("timePublishedSeconds")) or node.get("publishedTimeIso") or node.get("publishedAt")
+    public_metrics = node.get("publicMetrics") or {}
+    metrics = node.get("metrics") or {}
+    views = _safe_int(
+        public_metrics.get("externalViewCount")
+        or public_metrics.get("viewCount")
+        or metrics.get("views")
+        or metrics.get("viewCount")
+        or metrics.get("VIDEO_VIEWS")
+    )
+    if privacy == "VIDEO_PRIVACY_PRIVATE" and not pub_iso and (views is None or views == 0):
+        return None
+
+    if not pub_iso:
+        pub_iso = _epoch_to_iso(node.get("timeCreatedSeconds"))
+
+    title_raw = node.get("title") or node.get("videoTitle")
+    if isinstance(title_raw, dict):
+        title_raw = title_raw.get("simpleText")
+    title = title_raw.strip() if isinstance(title_raw, str) and title_raw.strip() else vid
+
+    desc = node.get("description") if isinstance(node.get("description"), str) else None
+    duration = _safe_int(node.get("lengthSeconds") or node.get("durationSeconds"))
+    if duration is None and node.get("videoDurationMs") is not None:
+        ms = _safe_float(node.get("videoDurationMs"))
+        if ms is not None:
+            duration = int(round(ms / 1000.0))
+
+    thumbs = (node.get("thumbnailDetails") or {}).get("thumbnails") or []
+    thumb_url = None
+    if isinstance(thumbs, list) and thumbs:
+        last_t = thumbs[-1]
+        if isinstance(last_t, dict) and isinstance(last_t.get("url"), str):
+            thumb_url = last_t["url"]
+
+    shorts_obj = node.get("shorts") or node.get("publicShorts") or {}
+    is_short = (
+        bool(node.get("isShort"))
+        or bool(isinstance(shorts_obj, dict) and shorts_obj.get("isShortsRenderable"))
+        or "#shorts" in title.lower()
+        or (duration is not None and 0 < duration <= 60)
+    )
+
+    likes = _safe_int(
+        public_metrics.get("likeCount") or metrics.get("likes") or metrics.get("likeCount")
+    )
+    comments = _safe_int(
+        public_metrics.get("commentCount") or metrics.get("comments") or metrics.get("commentCount")
+    )
+    watch_hours = _safe_float(
+        metrics.get("watchTimeHours") or metrics.get("watch_time_hours")
+    )
+    subs = _safe_int(metrics.get("subscribersGained") or metrics.get("subs_gained"))
+    impressions = _safe_int(
+        metrics.get("impressions") or metrics.get("VIDEO_THUMBNAIL_IMPRESSIONS")
+    )
+    ctr = _safe_float(
+        metrics.get("impressionsCtr")
+        or metrics.get("ctr")
+        or metrics.get("VIDEO_THUMBNAIL_IMPRESSIONS_VTR")
+    )
+    if ctr is not None and 0 < ctr <= 1.0:
+        ctr = round(ctr * 100.0, 2)
+    avd = _safe_float(
+        metrics.get("averageViewDurationSeconds") or metrics.get("averageViewDuration")
+    )
+    avg_pct = _safe_float(
+        metrics.get("averageViewPercentage") or metrics.get("avgPctViewed")
+    )
+    if avg_pct is not None and 0 < avg_pct <= 2.5:
+        avg_pct = round(avg_pct * 100.0, 2)
+    vvsa = _safe_float(
+        metrics.get("shortsViewedPct")
+        or metrics.get("viewedVsSwipedAwayPct")
+        or metrics.get("SHORTS_ENGAGED_VIEW_RATE")
+    )
+    if vvsa is not None and 0 < vvsa <= 1.0:
+        vvsa = round(vvsa * 100.0, 2)
+    rt_48h = _safe_int(metrics.get("realtimeViews48h") or metrics.get("views48h"))
+    rt_60m = _safe_int(metrics.get("realtimeViews60m") or metrics.get("views60m"))
+
+    return NormalizedVideo(
+        video_id=vid,
+        channel_id=channel_id,
+        title=title,
+        description=desc,
+        thumbnail_url=thumb_url,
+        published_at=pub_iso if isinstance(pub_iso, str) else None,
+        duration_seconds=duration,
+        content_type="short" if is_short else "long_form",
+        views=views,
+        realtime_views_48h=rt_48h,
+        realtime_views_60m=rt_60m,
+        likes=likes,
+        comments=comments,
+        watch_time_hours=watch_hours,
+        subs_gained=subs,
+        impressions=impressions,
+        ctr_pct=ctr,
+        avd_seconds=avd,
+        avg_pct_viewed=avg_pct,
+        viewed_pct=vvsa,
+    )
+
+
 def extract_studio_metrics_from_payloads(
-    payloads: list[dict[str, Any]], channel_id: str
-) -> tuple[NormalizedChannel | None, list[NormalizedVideo]]:
-    """Extract normalized channel & video metrics from intercepted YouTube Studio JSON payloads."""
+    payloads: list[dict[str, Any]],
+    channel_id: str,
+    *,
+    expected_youtube_channel_id: str | None = None,
+) -> tuple[NormalizedChannel | None, list[NormalizedVideo], list[NormalizedDailyMetric]]:
+    """Extract channel info, per-video metrics, and daily time series from Studio payloads."""
     channel_info: NormalizedChannel | None = None
     video_map: dict[str, NormalizedVideo] = {}
+    daily_map: dict[tuple[str, str], NormalizedDailyMetric] = {}
 
-    def _merge_video(vid: str, **kwargs: Any) -> None:
-        if not vid or len(vid) < 6:
-            return
-        existing = video_map.get(vid)
+    def _merge_video(candidate: NormalizedVideo, *, prefer_new_metrics: bool = False) -> None:
+        existing = video_map.get(candidate.video_id)
         if existing is None:
-            existing = NormalizedVideo(
-                video_id=vid,
-                channel_id=channel_id,
-                title=kwargs.pop("title", None) or vid,
-            )
-            video_map[vid] = existing
-        for k, v in kwargs.items():
-            if v is not None and hasattr(existing, k):
-                setattr(existing, k, v)
+            video_map[candidate.video_id] = candidate
+            return
+
+        # Merge non-null fields cleanly
+        if candidate.title and candidate.title != candidate.video_id:
+            if existing.title == existing.video_id or prefer_new_metrics:
+                existing.title = candidate.title
+        for attr in (
+            "description",
+            "thumbnail_url",
+            "published_at",
+            "duration_seconds",
+            "realtime_views_48h",
+            "realtime_views_60m",
+            "watch_time_hours",
+            "subs_gained",
+            "impressions",
+            "ctr_pct",
+            "avd_seconds",
+            "avg_pct_viewed",
+            "viewed_pct",
+            "swiped_away_pct",
+            "loop_pct",
+            "likes",
+            "comments",
+            "shares",
+        ):
+            new_val = getattr(candidate, attr)
+            cur_val = getattr(existing, attr)
+            if new_val is not None and (cur_val is None or prefer_new_metrics):
+                setattr(existing, attr, new_val)
+
+        if candidate.content_type == "short":
+            existing.content_type = "short"
+        elif existing.content_type is None and candidate.content_type is not None:
+            existing.content_type = candidate.content_type
+
+        if candidate.views is not None:
+            if existing.views is None or prefer_new_metrics or candidate.views > existing.views:
+                existing.views = candidate.views
+
+    def _parse_yta_join(payload: dict[str, Any]) -> None:
+        results = payload.get("results")
+        if not isinstance(results, list):
+            return
+
+        for res in results:
+            if not isinstance(res, dict):
+                continue
+            key = str(res.get("key") or "")
+            val = res.get("value")
+            if not isinstance(val, dict):
+                continue
+
+            # Embedded video metadata from getCreatorVideos
+            gcv = val.get("getCreatorVideos")
+            if isinstance(gcv, dict) and isinstance(gcv.get("videos"), list):
+                for v_node in gcv["videos"]:
+                    if isinstance(v_node, dict):
+                        parsed = _parse_creator_video_object(v_node, channel_id)
+                        if parsed:
+                            _merge_video(parsed)
+
+            rt = val.get("resultTable")
+            if not isinstance(rt, dict):
+                continue
+            dcols = rt.get("dimensionColumns") or []
+            mcols = rt.get("metricColumns") or []
+            if not dcols or not mcols:
+                continue
+
+            # Index non-percentage metric columns by metric type
+            metric_series: dict[str, list[Any]] = {}
+            for mc in mcols:
+                if not isinstance(mc, dict):
+                    continue
+                m_meta = mc.get("metric") or {}
+                if m_meta.get("asPercentagesOfTotal"):
+                    continue
+                m_type = str(m_meta.get("type") or "")
+                if not m_type:
+                    continue
+                metric_series[m_type] = _extract_column_values(mc)
+
+            # Case A: Channel daily timeline (dimension = DAY)
+            if len(dcols) == 1 and (dcols[0].get("dimension") or {}).get("type") == "DAY":
+                dates = _extract_column_values(dcols[0])
+                views_col = metric_series.get("EXTERNAL_VIEWS") or metric_series.get("VIEWS") or []
+                wt_col = metric_series.get("EXTERNAL_WATCH_TIME") or metric_series.get("WATCH_TIME") or []
+                subs_col = metric_series.get("SUBSCRIBERS_NET_CHANGE") or []
+                for idx, raw_d in enumerate(dates):
+                    d_iso = _date_id_to_iso(raw_d)
+                    if not d_iso:
+                        continue
+                    v_val = _safe_int(views_col[idx]) if idx < len(views_col) else 0
+                    wt_ms = _safe_float(wt_col[idx]) if idx < len(wt_col) else None
+                    s_val = _safe_int(subs_col[idx]) if idx < len(subs_col) else 0
+                    daily_map[("__CHANNEL__", d_iso)] = NormalizedDailyMetric(
+                        channel_id=channel_id,
+                        video_id="__CHANNEL__",
+                        date=d_iso,
+                        views=v_val or 0,
+                        watch_time_hours=round(wt_ms / 3_600_000.0, 3) if wt_ms is not None else 0.0,
+                        subs_gained=s_val or 0,
+                    )
+                continue
+
+            # Case B: Per-video analytics table (dimension = VIDEO)
+            if len(dcols) == 1 and (dcols[0].get("dimension") or {}).get("type") == "VIDEO":
+                video_ids = _extract_column_values(dcols[0])
+                views_col = metric_series.get("EXTERNAL_VIEWS") or metric_series.get("VIEWS") or []
+                engaged_col = metric_series.get("ENGAGED_VIEWS") or []
+                wt_col = metric_series.get("EXTERNAL_WATCH_TIME") or metric_series.get("WATCH_TIME") or []
+                subs_col = metric_series.get("SUBSCRIBERS_NET_CHANGE") or []
+                imp_col = metric_series.get("VIDEO_THUMBNAIL_IMPRESSIONS") or []
+                ctr_col = metric_series.get("VIDEO_THUMBNAIL_IMPRESSIONS_VTR") or []
+                avd_col = metric_series.get("AVERAGE_WATCH_TIME") or []
+                avg_pct_col = metric_series.get("AVERAGE_WATCH_PERCENTAGE") or []
+                likes_col = metric_series.get("LIKES") or []
+                comments_col = metric_series.get("COMMENTS") or []
+                shares_col = metric_series.get("SHARES") or []
+
+                for idx, raw_vid in enumerate(video_ids):
+                    vid = str(raw_vid or "").strip()
+                    if not (8 <= len(vid) <= 16):
+                        continue
+                    v_views = _safe_int(views_col[idx]) if idx < len(views_col) else None
+                    v_engaged = _safe_int(engaged_col[idx]) if idx < len(engaged_col) else None
+                    wt_ms = _safe_float(wt_col[idx]) if idx < len(wt_col) else None
+                    avd_ms = _safe_float(avd_col[idx]) if idx < len(avd_col) else None
+                    avg_pct = _safe_float(avg_pct_col[idx]) if idx < len(avg_pct_col) else None
+                    ctr_val = _safe_float(ctr_col[idx]) if idx < len(ctr_col) else None
+                    imp_val = _safe_int(imp_col[idx]) if idx < len(imp_col) else None
+                    subs_val = _safe_int(subs_col[idx]) if idx < len(subs_col) else None
+                    likes_val = _safe_int(likes_col[idx]) if idx < len(likes_col) else None
+                    comments_val = _safe_int(comments_col[idx]) if idx < len(comments_col) else None
+                    shares_val = _safe_int(shares_col[idx]) if idx < len(shares_col) else None
+
+                    # Derive Shorts VVSA (Viewed vs Swiped Away) from engaged/external views when applicable
+                    vvsa_val: float | None = None
+                    existing_v = video_map.get(vid)
+                    is_known_short = existing_v is not None and existing_v.content_type == "short"
+                    if (
+                        is_known_short
+                        and v_views is not None
+                        and v_views > 0
+                        and v_engaged is not None
+                        and 0 <= v_engaged <= v_views
+                    ):
+                        vvsa_val = round((v_engaged / v_views) * 100.0, 2)
+
+                    _merge_video(
+                        NormalizedVideo(
+                            video_id=vid,
+                            channel_id=channel_id,
+                            title=existing_v.title if existing_v else vid,
+                            content_type=existing_v.content_type if existing_v else None,
+                            views=v_views,
+                            watch_time_hours=round(wt_ms / 3_600_000.0, 3)
+                            if wt_ms is not None
+                            else None,
+                            subs_gained=subs_val,
+                            impressions=imp_val,
+                            ctr_pct=round(ctr_val, 2) if ctr_val is not None else None,
+                            avd_seconds=round(avd_ms / 1000.0, 2) if avd_ms is not None else None,
+                            avg_pct_viewed=round(avg_pct, 2) if avg_pct is not None else None,
+                            viewed_pct=vvsa_val,
+                            likes=likes_val,
+                            comments=comments_val,
+                            shares=shares_val,
+                        ),
+                        prefer_new_metrics=("TOP_ENTITIES_TABLE" in key),
+                    )
 
     def _walk(node: Any) -> None:
         nonlocal channel_info
@@ -187,114 +520,342 @@ def extract_studio_metrics_from_payloads(
         if not isinstance(node, dict):
             return
 
-        # Detect channel info blocks
-        if "channelId" in node and ("title" in node or "name" in node):
+        # Detect channel info blocks matching the creator's channel ID (never video objects!)
+        if (
+            "channelId" in node
+            and "videoId" not in node
+            and "externalVideoId" not in node
+            and ("title" in node or "name" in node)
+        ):
             cid = str(node["channelId"])
-            if cid.startswith("UC"):
+            if cid.startswith("UC") and (
+                expected_youtube_channel_id is None or cid == expected_youtube_channel_id
+            ):
                 cname = node.get("title") or node.get("name")
                 if isinstance(cname, dict):
                     cname = cname.get("simpleText") or ""
                 if isinstance(cname, str) and cname.strip():
+                    thumbs = (node.get("thumbnailDetails") or {}).get("thumbnails") or []
+                    avatar = (
+                        thumbs[-1].get("url")
+                        if isinstance(thumbs, list) and thumbs and isinstance(thumbs[-1], dict)
+                        else None
+                    )
                     channel_info = NormalizedChannel(
                         channel_id=channel_id,
                         youtube_channel_id=cid,
                         name=cname.strip(),
+                        handle=node.get("channelHandle")
+                        if isinstance(node.get("channelHandle"), str)
+                        else None,
+                        avatar_url=avatar,
                         subscriber_count=_safe_int(node.get("subscriberCount")),
                         total_views=_safe_int(node.get("viewCount")),
                     )
 
-        # Detect video list / analytics rows
-        vid = node.get("videoId") or node.get("externalVideoId")
-        if isinstance(vid, str) and 8 <= len(vid) <= 16:
-            title_raw = node.get("title") or node.get("videoTitle")
-            if isinstance(title_raw, dict):
-                title_raw = title_raw.get("simpleText")
-            metrics = node.get("metrics") or node.get("publicMetrics") or node
-            views = _safe_int(
-                metrics.get("views")
-                or metrics.get("viewCount")
-                or metrics.get("VIDEO_VIEWS")
-            )
-            likes = _safe_int(metrics.get("likes") or metrics.get("likeCount"))
-            comments = _safe_int(
-                metrics.get("comments") or metrics.get("commentCount")
-            )
-            watch_hours = _safe_float(
-                metrics.get("watchTimeHours") or metrics.get("watch_time_hours")
-            )
-            subs = _safe_int(
-                metrics.get("subscribersGained") or metrics.get("subs_gained")
-            )
-            impressions = _safe_int(
-                metrics.get("impressions") or metrics.get("VIDEO_THUMBNAIL_IMPRESSIONS")
-            )
-            ctr = _safe_float(
-                metrics.get("impressionsCtr")
-                or metrics.get("ctr")
-                or metrics.get("VIDEO_THUMBNAIL_IMPRESSIONS_VTR")
-            )
-            if ctr is not None and 0 < ctr <= 1.0:
-                ctr = round(ctr * 100.0, 2)
-            avd = _safe_float(
-                metrics.get("averageViewDurationSeconds")
-                or metrics.get("averageViewDuration")
-            )
-            avg_pct = _safe_float(
-                metrics.get("averageViewPercentage") or metrics.get("avgPctViewed")
-            )
-            if avg_pct is not None and 0 < avg_pct <= 2.5:
-                # Some internal endpoints return ratios (e.g., 0.82 or 1.15 -> 82% / 115%)
-                avg_pct = round(avg_pct * 100.0, 2)
-            vvsa = _safe_float(
-                metrics.get("shortsViewedPct")
-                or metrics.get("viewedVsSwipedAwayPct")
-                or metrics.get("SHORTS_ENGAGED_VIEW_RATE")
-            )
-            if vvsa is not None and 0 < vvsa <= 1.0:
-                vvsa = round(vvsa * 100.0, 2)
-            rt_48h = _safe_int(
-                metrics.get("realtimeViews48h") or metrics.get("views48h")
-            )
-            rt_60m = _safe_int(
-                metrics.get("realtimeViews60m") or metrics.get("views60m")
-            )
-            duration = _safe_int(
-                node.get("lengthSeconds") or node.get("durationSeconds")
-            )
-            published = node.get("publishedTimeIso") or node.get("publishedAt")
-            is_short = (
-                bool(node.get("isShort"))
-                or vvsa is not None
-                or (duration is not None and 0 < duration <= 60)
-            )
-            _merge_video(
-                vid,
-                title=title_raw if isinstance(title_raw, str) else None,
-                published_at=published if isinstance(published, str) else None,
-                duration_seconds=duration,
-                content_type="short" if is_short else None,
-                views=views,
-                realtime_views_48h=rt_48h,
-                realtime_views_60m=rt_60m,
-                likes=likes,
-                comments=comments,
-                watch_time_hours=watch_hours,
-                subs_gained=subs,
-                impressions=impressions,
-                ctr_pct=ctr,
-                avd_seconds=avd,
-                avg_pct_viewed=avg_pct,
-                viewed_pct=vvsa,
-            )
+        # Creator video object
+        if ("videoId" in node or "externalVideoId" in node) and (
+            "publicMetrics" in node or "metrics" in node or "timePublishedSeconds" in node
+        ):
+            parsed = _parse_creator_video_object(node, channel_id)
+            if parsed:
+                _merge_video(parsed)
 
         for value in node.values():
             if isinstance(value, (dict, list)):
                 _walk(value)
 
+    # Pass 1: Extract list_creator_videos / get_creator_videos / dashboard metadata first
     for payload in payloads:
-        _walk(payload)
+        if "results" not in payload:
+            _walk(payload)
 
-    return channel_info, list(video_map.values())
+    # Pass 2: Merge yta_web/join analytics tables & daily timelines on top
+    for payload in payloads:
+        if isinstance(payload.get("results"), list):
+            _parse_yta_join(payload)
+
+    return channel_info, list(video_map.values()), list(daily_map.values())
+
+
+def _parse_compact_number(val: str | None) -> float | None:
+    """Parse Studio UI metric strings like '1.8k', '14.2M', '4.0', '+12', '56.4%'."""
+    if not val:
+        return None
+    s = val.strip().replace(",", "").replace("%", "").replace("+", "")
+    if s in ("", "-", "--", "—", "N/A", "Not enough data"):
+        return None
+    mult = 1.0
+    low = s.lower()
+    if low.endswith("k"):
+        mult = 1_000.0
+        s = s[:-1]
+    elif low.endswith("m"):
+        mult = 1_000_000.0
+        s = s[:-1]
+    elif low.endswith("b"):
+        mult = 1_000_000_000.0
+        s = s[:-1]
+    try:
+        return float(s) * mult
+    except ValueError:
+        return None
+
+
+def _parse_duration_str(val: str | None) -> float | None:
+    if not val or ":" not in val:
+        return None
+    parts = val.strip().split(":")
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return None
+    if len(nums) == 3:
+        return float(nums[0] * 3600 + nums[1] * 60 + nums[2])
+    if len(nums) == 2:
+        return float(nums[0] * 60 + nums[1])
+    return None
+
+
+def _downsample_history_points(
+    data_points: list[dict[str, Any]], max_points: int = 36
+) -> list[tuple[str, int]]:
+    """Convert Studio lineChartViewModel dataPoints (epoch ms, cumulative views) into clean snapshots."""
+    cleaned: list[tuple[float, int]] = []
+    for pt in data_points:
+        if not isinstance(pt, dict):
+            continue
+        dom = _safe_float(pt.get("domain"))
+        meas = _safe_float(pt.get("measure"))
+        if dom is None or meas is None or dom <= 0:
+            continue
+        sec = dom / 1000.0 if dom > 1e11 else dom
+        cleaned.append((sec, int(round(meas))))
+
+    if not cleaned:
+        return []
+    cleaned.sort(key=lambda item: item[0])
+
+    if len(cleaned) <= max_points:
+        chosen = cleaned
+    else:
+        start_sec = cleaned[0][0]
+        selected_indices: set[int] = {0, len(cleaned) - 1}
+        # Pin exact milestone hours (1h, 6h, 12h, 24h, 48h) when covered by the curve
+        for target_h in (1.0, 6.0, 12.0, 24.0, 48.0):
+            target_sec = start_sec + target_h * 3600.0
+            if cleaned[-1][0] >= target_sec - 1800.0:
+                best_idx = min(
+                    range(len(cleaned)),
+                    key=lambda idx: abs(cleaned[idx][0] - target_sec),
+                )
+                selected_indices.add(best_idx)
+        # Fill remaining budget evenly across timeline
+        remaining = max(2, max_points - len(selected_indices))
+        step = (len(cleaned) - 1) / remaining
+        for i in range(remaining + 1):
+            selected_indices.add(round(i * step))
+        chosen = [cleaned[i] for i in sorted(selected_indices)]
+
+    result: list[tuple[str, int]] = []
+    for sec, views in chosen:
+        try:
+            ts_iso = (
+                datetime.fromtimestamp(sec, tz=timezone.utc)
+                .replace(microsecond=0)
+                .isoformat()
+            )
+            result.append((ts_iso, views))
+        except (OverflowError, OSError, ValueError):
+            continue
+    return result
+
+
+def extract_video_hub_overview(
+    browse_payload: dict[str, Any],
+    video_id: str,
+    channel_id: str,
+) -> NormalizedVideo:
+    """Parse per-video Studio /analytics/hub_overview browse JSON for deep metrics & historical curve."""
+    views: int | None = None
+    watch_hours: float | None = None
+    subs_gained: int | None = None
+    rt_60m: int | None = None
+    rt_48h: int | None = None
+    viewed_pct: float | None = None
+    swiped_away_pct: float | None = None
+    likes: int | None = None
+    impressions: int | None = None
+    ctr_pct: float | None = None
+    avd_seconds: float | None = None
+    avg_pct_viewed: float | None = None
+    historical_snapshots: list[tuple[str, int]] = []
+
+    def _walk_metrics(node: Any, out: list[tuple[str | None, str | None, str | None]]) -> None:
+        if isinstance(node, dict):
+            if "simpleMetricViewModel" in node and isinstance(node["simpleMetricViewModel"], dict):
+                sm = node["simpleMetricViewModel"]
+                out.append(
+                    (
+                        (sm.get("title") or {}).get("content"),
+                        (sm.get("value") or {}).get("content"),
+                        (sm.get("subtitle") or {}).get("content"),
+                    )
+                )
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    _walk_metrics(v, out)
+        elif isinstance(node, list):
+            for item in node:
+                if isinstance(item, (dict, list)):
+                    _walk_metrics(item, out)
+
+    def _walk_cards(node: Any) -> None:
+        nonlocal views, watch_hours, subs_gained, rt_60m, rt_48h
+        nonlocal viewed_pct, swiped_away_pct, likes, impressions, ctr_pct
+        nonlocal avd_seconds, avg_pct_viewed, historical_snapshots
+
+        if isinstance(node, list):
+            for item in node:
+                _walk_cards(item)
+            return
+        if not isinstance(node, dict):
+            return
+
+        # Historical cumulative views chart (minute/hour points from publish to now)
+        if "lineChartViewModel" in node and isinstance(node["lineChartViewModel"], dict):
+            series_list = node["lineChartViewModel"].get("series") or []
+            for series in series_list:
+                if not isinstance(series, dict):
+                    continue
+                label = str(series.get("label") or "").strip().lower()
+                pts = series.get("dataPoints") or []
+                if label == "views" and isinstance(pts, list) and len(pts) >= 2:
+                    snaps = _downsample_history_points(pts)
+                    if len(snaps) > len(historical_snapshots):
+                        historical_snapshots = snaps
+                        if snaps:
+                            views = max(views or 0, snaps[-1][1])
+
+        if "cardViewModel" in node and isinstance(node["cardViewModel"], dict):
+            card = node["cardViewModel"]
+            tc = card.get("topContent") or {}
+            headline = ""
+            if isinstance(tc.get("sectionHeaderViewModel"), dict):
+                headline = str(
+                    ((tc["sectionHeaderViewModel"].get("headline") or {}).get("content") or "")
+                ).strip()
+            hl_low = headline.lower()
+            metrics: list[tuple[str | None, str | None, str | None]] = []
+            _walk_metrics(card.get("bodyContent"), metrics)
+
+            if hl_low == "watch time (hours)" and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    watch_hours = round(val, 2)
+            elif hl_low == "subscribers" and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    subs_gained = int(round(val))
+            elif "60-minute views" in hl_low and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    rt_60m = int(round(val))
+            elif "48-hour views" in hl_low and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    rt_48h = int(round(val))
+            elif hl_low == "likes" and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    likes = int(round(val))
+            elif hl_low == "impressions" and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    impressions = int(round(val))
+            elif "click-through rate" in hl_low and metrics:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    ctr_pct = round(val, 2)
+            elif "how viewers engaged" in hl_low or "viewed vs" in hl_low:
+                for _t, v_str, sub in metrics:
+                    sub_low = (sub or "").lower()
+                    num = _parse_compact_number(v_str)
+                    if num is None:
+                        continue
+                    if "stayed to watch" in sub_low or "viewed" in sub_low:
+                        viewed_pct = round(num, 2)
+                    elif "swiped away" in sub_low:
+                        swiped_away_pct = round(num, 2)
+            elif "audience retention" in hl_low:
+                for title_s, v_str, sub in metrics:
+                    label_low = f"{title_s or ''} {sub or ''}".lower()
+                    if "average view duration" in label_low or (v_str and ":" in v_str):
+                        dur = _parse_duration_str(v_str)
+                        if dur is not None:
+                            avd_seconds = dur
+                    elif "average percentage viewed" in label_low or (v_str and "%" in v_str):
+                        pct = _parse_compact_number(v_str)
+                        if pct is not None:
+                            avg_pct_viewed = round(pct, 2)
+            elif hl_low == "views" and metrics and views is None:
+                val = _parse_compact_number(metrics[0][1])
+                if val is not None:
+                    views = int(round(val))
+
+        for value in node.values():
+            if isinstance(value, (dict, list)):
+                _walk_cards(value)
+
+    _walk_cards(browse_payload)
+
+    return NormalizedVideo(
+        video_id=video_id,
+        channel_id=channel_id,
+        title="",
+        views=views,
+        watch_time_hours=watch_hours,
+        subs_gained=subs_gained,
+        realtime_views_60m=rt_60m,
+        realtime_views_48h=rt_48h,
+        viewed_pct=viewed_pct,
+        swiped_away_pct=swiped_away_pct,
+        likes=likes,
+        impressions=impressions,
+        ctr_pct=ctr_pct,
+        avd_seconds=avd_seconds,
+        avg_pct_viewed=avg_pct_viewed,
+        historical_snapshots=historical_snapshots,
+    )
+
+
+def _build_explore_url(uc_channel_id: str, time_period: str = "lifetime") -> str:
+    params = [
+        ("entity_type", "CHANNEL"),
+        ("entity_id", uc_channel_id),
+        ("time_period", time_period),
+        ("explore_type", "TABLE_AND_CHART"),
+        ("metric", "VIEWS"),
+        ("granularity", "DAY"),
+        ("t_metrics", "VIEWS"),
+        ("t_metrics", "ENGAGED_VIEWS"),
+        ("t_metrics", "WATCH_TIME"),
+        ("t_metrics", "SUBSCRIBERS_NET_CHANGE"),
+        ("t_metrics", "VIDEO_THUMBNAIL_IMPRESSIONS"),
+        ("t_metrics", "VIDEO_THUMBNAIL_IMPRESSIONS_VTR"),
+        ("t_metrics", "AVERAGE_WATCH_TIME"),
+        ("t_metrics", "AVERAGE_WATCH_PERCENTAGE"),
+        ("t_metrics", "LIKES"),
+        ("t_metrics", "COMMENTS"),
+        ("t_metrics", "SHARES"),
+        ("dimension", "VIDEO"),
+        ("o_column", "VIEWS"),
+        ("o_direction", "ANALYTICS_ORDER_DIRECTION_DESC"),
+    ]
+    return (
+        f"https://studio.youtube.com/channel/{uc_channel_id}"
+        f"/analytics/tab-overview/period-default/explore?{urlencode(params)}"
+    )
 
 
 class StudioSessionProvider(DataProvider):
@@ -303,8 +864,18 @@ class StudioSessionProvider(DataProvider):
     name = "studio_session"
     read_only = True
 
-    def __init__(self, timeout_ms: int = 35000) -> None:
+    def __init__(self, *, data_dir: Path | None = None, timeout_ms: int = 35000) -> None:
+        self.data_dir = data_dir
         self.timeout_ms = timeout_ms
+
+    async def _dismiss_browser_interstitial_if_present(self, page: Any) -> None:
+        try:
+            skip = page.locator("text=SKIP TO YOUTUBE STUDIO")
+            if await skip.count() > 0:
+                await skip.first.click()
+                await page.wait_for_timeout(4500)
+        except Exception:
+            pass
 
     async def fetch_channel_data(
         self,
@@ -318,7 +889,7 @@ class StudioSessionProvider(DataProvider):
             raise SessionExpiredError(
                 "No YouTube Studio session file configured for this channel."
             )
-        session_path = Path(session_path_raw)
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
         if not session_path.exists():
             raise SessionExpiredError(
                 f"Studio session file missing: {session_path.name}. Re-run login CLI or re-upload cookies."
@@ -333,6 +904,7 @@ class StudioSessionProvider(DataProvider):
 
         captured_payloads: list[dict[str, Any]] = []
         warnings: list[str] = []
+        detected_uc_id: str | None = channel.get("youtube_channel_id")
 
         async with async_playwright() as p:
             browser = await p.chromium.launch(
@@ -346,51 +918,47 @@ class StudioSessionProvider(DataProvider):
             context = await browser.new_context(
                 storage_state=str(session_path),
                 viewport={"width": 1440, "height": 900},
-                user_agent=(
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/131.0.0.0 Safari/537.36"
-                ),
+                user_agent=MODERN_CHROME_UA,
             )
             page = await context.new_page()
 
             async def _handle_response(response: Any) -> None:
                 url = response.url
-                if any(
+                if "youtubei/v1/" not in url:
+                    return
+                if not any(
                     marker in url
                     for marker in (
-                        "youtubei/v1/ytcreator",
-                        "youtubei/v1/analytics",
-                        "youtubei/v1/creator",
+                        "creator/list_creator_videos",
+                        "creator/get_creator_videos",
+                        "creator/get_channel_dashboard",
+                        "yta_web/join",
+                        "ytcreator",
                     )
                 ):
-                    try:
-                        if response.status == 200:
-                            data = await response.json()
-                            if isinstance(data, dict):
-                                captured_payloads.append(data)
-                    except Exception:
-                        pass
+                    return
+                try:
+                    if response.status == 200:
+                        data = await response.json()
+                        if isinstance(data, dict):
+                            captured_payloads.append(data)
+                except Exception:
+                    pass
 
             page.on("response", _handle_response)
 
             try:
-                yt_cid = channel.get("youtube_channel_id")
-                base_url = (
-                    f"https://studio.youtube.com/channel/{yt_cid}"
-                    if yt_cid and str(yt_cid).startswith("UC")
+                # 1. Open Studio root (or known channel) to verify auth and detect UC... channel ID
+                entry_url = (
+                    f"https://studio.youtube.com/channel/{detected_uc_id}"
+                    if detected_uc_id and str(detected_uc_id).startswith("UC")
                     else "https://studio.youtube.com"
                 )
-                target_url = (
-                    f"{base_url}/analytics/tab-overview/period-default"
-                    if tier in ("live_pulse", "manual", "deep_studio")
-                    else f"{base_url}/videos/upload"
-                )
-
                 await page.goto(
-                    target_url, wait_until="domcontentloaded", timeout=self.timeout_ms
+                    entry_url, wait_until="domcontentloaded", timeout=self.timeout_ms
                 )
                 await page.wait_for_timeout(4500)
+                await self._dismiss_browser_interstitial_if_present(page)
 
                 current_url = page.url.lower()
                 if (
@@ -400,30 +968,95 @@ class StudioSessionProvider(DataProvider):
                 ):
                     raise SessionExpiredError(
                         "YouTube Studio session has expired and redirected to Google Sign-In. "
-                        "Re-run `python -m backend.cli login --account <name>` or import fresh cookies."
+                        "Re-run `.venv/bin/python -m backend.cli login --account <name>` or import fresh cookies."
                     )
 
-                # Extract resolved UC channel ID from URL if not already known
                 url_match = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
-                detected_uc_id = url_match.group(1) if url_match else yt_cid
+                if url_match:
+                    detected_uc_id = url_match.group(1)
 
-                if tier in ("deep_studio", "manual") and detected_uc_id:
-                    # Visit Content/Videos & Shorts tabs to capture Studio-only metrics
-                    for sub_path in (
+                # 2. Pull Shorts + Long-form video lists & Studio analytics Explore tables
+                if detected_uc_id:
+                    nav_targets = [
                         f"https://studio.youtube.com/channel/{detected_uc_id}/videos/short",
                         f"https://studio.youtube.com/channel/{detected_uc_id}/videos/upload",
-                    ):
+                    ]
+                    if tier in ("manual", "deep_studio", "historical"):
+                        # Fetch 4_weeks first for granular daily timeline, then lifetime for full video totals
+                        nav_targets.append(_build_explore_url(detected_uc_id, "4_weeks"))
+                        nav_targets.append(_build_explore_url(detected_uc_id, "lifetime"))
+
+                    for sub_url in nav_targets:
                         try:
                             await page.goto(
-                                sub_path,
+                                sub_url,
                                 wait_until="domcontentloaded",
                                 timeout=self.timeout_ms,
                             )
-                            await page.wait_for_timeout(3000)
+                            await page.wait_for_timeout(4800)
                         except Exception as nav_exc:
                             warnings.append(f"Partial Studio navigation warning: {nav_exc}")
 
-                # Save refreshed cookies back to storage_state to keep session alive longer
+                # 3. Deep per-video hub_overview pull for recent <=48h videos (watch hours, exact VVSA, 60m realtime, historical 0h->48h velocity curve)
+                hub_videos: dict[str, NormalizedVideo] = {}
+                if detected_uc_id and tier in ("manual", "deep_studio"):
+                    _, prelim_videos, _ = extract_studio_metrics_from_payloads(
+                        captured_payloads,
+                        channel["id"],
+                        expected_youtube_channel_id=detected_uc_id,
+                    )
+                    now_utc = datetime.now(timezone.utc)
+                    recent_ids: list[str] = []
+                    for pv in sorted(
+                        prelim_videos,
+                        key=lambda x: x.published_at or "",
+                        reverse=True,
+                    ):
+                        if pv.published_at:
+                            try:
+                                dt = datetime.fromisoformat(pv.published_at.replace("Z", "+00:00"))
+                                age_h = (now_utc - dt).total_seconds() / 3600.0
+                                if age_h <= 48.0:
+                                    recent_ids.append(pv.video_id)
+                            except ValueError:
+                                pass
+                    if target_video_ids:
+                        for tid in target_video_ids:
+                            if tid not in recent_ids:
+                                recent_ids.append(tid)
+
+                    # Cap to 12 recent videos per sync to keep Studio pulls fast & gentle
+                    for vid in recent_ids[:12]:
+                        hub_payloads: list[dict[str, Any]] = []
+
+                        async def _capture_hub(resp: Any, bucket: list[dict[str, Any]] = hub_payloads) -> None:
+                            if "youtubei/v1/browse" in resp.url and resp.status == 200:
+                                try:
+                                    d = await resp.json()
+                                    if isinstance(d, dict):
+                                        bucket.append(d)
+                                except Exception:
+                                    pass
+
+                        page.on("response", _capture_hub)
+                        try:
+                            await page.goto(
+                                f"https://studio.youtube.com/video/{vid}/analytics/hub_overview",
+                                wait_until="domcontentloaded",
+                                timeout=self.timeout_ms,
+                            )
+                            await page.wait_for_timeout(3200)
+                        except Exception as hub_exc:
+                            warnings.append(f"Deep video fetch warning ({vid}): {hub_exc}")
+                        finally:
+                            page.remove_listener("response", _capture_hub)
+
+                        if hub_payloads:
+                            hub_videos[vid] = extract_video_hub_overview(
+                                hub_payloads[-1], vid, channel["id"]
+                            )
+
+                # Persist refreshed cookies back to storage_state
                 try:
                     await context.storage_state(path=str(session_path))
                 except Exception:
@@ -432,9 +1065,41 @@ class StudioSessionProvider(DataProvider):
                 await context.close()
                 await browser.close()
 
-        resolved_channel, videos = extract_studio_metrics_from_payloads(
-            captured_payloads, channel["id"]
+        resolved_channel, videos, daily_metrics = extract_studio_metrics_from_payloads(
+            captured_payloads,
+            channel["id"],
+            expected_youtube_channel_id=detected_uc_id,
         )
+
+        # Merge per-video hub_overview deep metrics & historical curves into videos
+        if hub_videos:
+            by_vid = {v.video_id: v for v in videos}
+            for vid, hv in hub_videos.items():
+                target = by_vid.get(vid)
+                if target is None:
+                    videos.append(hv)
+                    by_vid[vid] = hv
+                    continue
+                if hv.views is not None and (target.views is None or hv.views > target.views):
+                    target.views = hv.views
+                for attr in (
+                    "watch_time_hours",
+                    "subs_gained",
+                    "realtime_views_60m",
+                    "realtime_views_48h",
+                    "viewed_pct",
+                    "swiped_away_pct",
+                    "likes",
+                    "impressions",
+                    "ctr_pct",
+                    "avd_seconds",
+                    "avg_pct_viewed",
+                ):
+                    val = getattr(hv, attr)
+                    if val is not None:
+                        setattr(target, attr, val)
+                if hv.historical_snapshots:
+                    target.historical_snapshots = hv.historical_snapshots
         if detected_uc_id and resolved_channel is None:
             resolved_channel = NormalizedChannel(
                 channel_id=channel["id"],
@@ -444,30 +1109,111 @@ class StudioSessionProvider(DataProvider):
 
         if not videos:
             warnings.append(
-                "Studio session authenticated successfully, but no structured video analytics payloads "
-                "were intercepted on this pull. You can also import Studio CSVs or pair YouTube Data API v3."
+                "Studio session authenticated successfully, but no published videos were returned on this pull."
             )
 
         return ProviderSyncResult(
             provider=self.name,
             channel=resolved_channel,
             videos=videos,
+            daily_metrics=daily_metrics,
             warnings=warnings,
         )
 
+    async def fetch_single_video_deep(
+        self, channel: dict[str, Any], video_id: str
+    ) -> ProviderSyncResult:
+        """On-demand deep fetch of a single video's /analytics/hub_overview metrics & historical curve."""
+        session_path_raw = channel.get("studio_session_path")
+        if not session_path_raw:
+            raise SessionExpiredError(
+                "No YouTube Studio session file configured for this channel."
+            )
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        if not session_path.exists():
+            raise SessionExpiredError(
+                f"Studio session file missing: {session_path.name}."
+            )
 
-def interactive_studio_login(account_name: str, sessions_dir: Path) -> Path:
-    """Launch headed Chromium so the creator can sign into YouTube Studio and save storage_state."""
+        from playwright.async_api import async_playwright
+
+        hub_payloads: list[dict[str, Any]] = []
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            context = await browser.new_context(
+                storage_state=str(session_path),
+                viewport={"width": 1440, "height": 900},
+                user_agent=MODERN_CHROME_UA,
+            )
+            page = await context.new_page()
+
+            async def _capture(resp: Any) -> None:
+                if "youtubei/v1/browse" in resp.url and resp.status == 200:
+                    try:
+                        d = await resp.json()
+                        if isinstance(d, dict):
+                            hub_payloads.append(d)
+                    except Exception:
+                        pass
+
+            page.on("response", _capture)
+            try:
+                await page.goto(
+                    f"https://studio.youtube.com/video/{video_id}/analytics/hub_overview",
+                    wait_until="domcontentloaded",
+                    timeout=self.timeout_ms,
+                )
+                await page.wait_for_timeout(4200)
+                await self._dismiss_browser_interstitial_if_present(page)
+                cur = page.url.lower()
+                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                    raise SessionExpiredError(
+                        "YouTube Studio session expired. Re-run login CLI or import fresh cookies."
+                    )
+                try:
+                    await context.storage_state(path=str(session_path))
+                except Exception:
+                    pass
+            finally:
+                await context.close()
+                await browser.close()
+
+        if not hub_payloads:
+            return ProviderSyncResult(
+                provider=self.name,
+                warnings=[f"No hub_overview payload captured for video {video_id}."],
+            )
+
+        hv = extract_video_hub_overview(hub_payloads[-1], video_id, channel["id"])
+        return ProviderSyncResult(provider=self.name, videos=[hv])
+
+
+def interactive_studio_login(account_name: str, sessions_dir: Path) -> tuple[Path, str | None]:
+    """Launch headed Chrome/Chromium so the creator can sign into YouTube Studio and save storage_state."""
     from playwright.sync_api import sync_playwright
 
     sessions_dir.mkdir(parents=True, exist_ok=True)
     out_path = sessions_dir / f"{_slugify(account_name)}.json"
+    detected_channel_id: str | None = None
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=False,
-            args=["--disable-blink-features=AutomationControlled"],
-        )
+        launch_kwargs: dict[str, Any] = {
+            "headless": False,
+            "ignore_default_args": ["--enable-automation"],
+            "args": ["--disable-blink-features=AutomationControlled"],
+        }
+        try:
+            browser = p.chromium.launch(channel="chrome", **launch_kwargs)
+        except Exception:
+            browser = p.chromium.launch(**launch_kwargs)
+
         context = browser.new_context(viewport={"width": 1280, "height": 860})
         page = context.new_page()
         page.goto("https://studio.youtube.com", wait_until="domcontentloaded")
@@ -476,7 +1222,10 @@ def interactive_studio_login(account_name: str, sessions_dir: Path) -> Path:
             "Once your Studio dashboard is loaded, return here and press ENTER to save the session..."
         )
         input()
+        url_match = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
+        if url_match:
+            detected_channel_id = url_match.group(1)
         context.storage_state(path=str(out_path))
         browser.close()
 
-    return out_path
+    return out_path, detected_channel_id

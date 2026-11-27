@@ -16,7 +16,6 @@ import {
   Copy,
   FileSpreadsheet,
   KeyRound,
-  ShieldCheck,
   Terminal,
   Upload,
 } from 'lucide-react';
@@ -53,7 +52,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   const [apiBusy, setApiBusy] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const cliCommand = 'python -m backend.cli login --account main-channel';
+  const cliCommand = '.venv/bin/python -m backend.cli login --account main-channel';
 
   const refreshAll = async () => {
     await qc.invalidateQueries();
@@ -142,25 +141,6 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   return (
     <Box sx={{ maxWidth: 1120, mx: 'auto', py: { xs: 1, md: 3 } }}>
       <Box sx={{ mb: 4 }}>
-        <Box
-          sx={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 0.75,
-            px: 1.25,
-            py: 0.4,
-            mb: 1.5,
-            borderRadius: 99,
-            border: '1px solid rgba(34, 197, 94, 0.3)',
-            backgroundColor: 'rgba(34, 197, 94, 0.08)',
-            color: '#4ADE80',
-            fontSize: '0.72rem',
-            fontWeight: 500,
-          }}
-        >
-          <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
-          100% Local &amp; Read-Only on YouTube — Zero Demo Data
-        </Box>
         <Typography variant="h4" sx={{ mb: 1 }}>
           Connect your first YouTube channel
         </Typography>

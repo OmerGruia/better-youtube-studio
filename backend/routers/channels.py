@@ -51,7 +51,7 @@ def import_studio_cookies(
         channel_id,
         payload.account_name.strip(),
         add_source_type="studio_session",
-        studio_session_path=str(saved_path),
+        studio_session_path=f"sessions/{saved_path.name}",
         session_status="active",
         session_message=f"Saved {cookie_count} cookies. Click Sync Now to fetch Studio metrics.",
         youtube_channel_id=payload.youtube_channel_id,

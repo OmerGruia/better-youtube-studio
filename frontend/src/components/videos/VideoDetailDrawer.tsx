@@ -26,10 +26,13 @@ import {
   ExternalLink,
   Flame,
   Plus,
+  RefreshCw,
   Tag,
   TrendingDown,
   X,
 } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../../api/client';
 import {
   useDeleteVideoTag,
   useUpdateVideoNotes,
@@ -42,7 +45,7 @@ import {
   formatExactNumber,
   formatOutlier,
   formatPercent,
-  formatShortDate,
+  formatShortDateTime,
 } from '../../utils/format';
 
 interface VideoDetailDrawerProps {
@@ -56,10 +59,19 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   videoId,
   onClose,
 }) => {
+  const qc = useQueryClient();
   const { data: video, isLoading } = useVideoDetail(videoId);
   const notesMutation = useUpdateVideoNotes(videoId ?? '');
   const tagsMutation = useUpdateVideoTags(videoId ?? '');
   const deleteTagMutation = useDeleteVideoTag(videoId ?? '');
+  const deepRefreshMutation = useMutation({
+    mutationFn: () => api.refreshVideoStudio(videoId!),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['video-detail', videoId] });
+      qc.invalidateQueries({ queryKey: ['videos'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
 
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
@@ -129,17 +141,35 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {video && (
-            <Button
-              size="small"
-              variant="outlined"
-              component="a"
-              href={`https://www.youtube.com/watch?v=${video.video_id}`}
-              target="_blank"
-              rel="noreferrer"
-              endIcon={<ExternalLink size={12} />}
-            >
-              YouTube
-            </Button>
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={deepRefreshMutation.isPending}
+                onClick={() => deepRefreshMutation.mutate()}
+                startIcon={
+                  <RefreshCw
+                    size={12}
+                    style={{
+                      animation: deepRefreshMutation.isPending ? 'spin 1s linear infinite' : undefined,
+                    }}
+                  />
+                }
+              >
+                {deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                component="a"
+                href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                target="_blank"
+                rel="noreferrer"
+                endIcon={<ExternalLink size={12} />}
+              >
+                YouTube
+              </Button>
+            </>
           )}
           <IconButton
             size="small"
@@ -218,8 +248,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       }}
                     />
                   )}
-                  <Typography variant="caption" sx={{ color: '#71717A' }}>
-                    {video.channel_name} • {formatShortDate(video.published_at)}
+                  <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A' }}>
+                    {video.channel_name} • {formatShortDateTime(video.published_at)}
                   </Typography>
                 </Box>
                 {video.channel_30d_median_views !== null && (
@@ -333,6 +363,13 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
               <Typography variant="subtitle2" sx={{ mb: 1.25, color: '#E4E4E7' }}>
                 Metric Breakdown
               </Typography>
+              {video.age_hours !== null &&
+                video.age_hours < 48 &&
+                (video.avg_pct_viewed === null || video.avd_seconds === null) && (
+                  <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 1 }}>
+                    Note: YouTube Studio typically takes 24–48h to publish Audience Retention (Avg % Viewed / AVD) for new uploads.
+                  </Typography>
+                )}
               <Grid container spacing={1}>
                 {[
                   { label: 'Views', value: formatExactNumber(video.views) },

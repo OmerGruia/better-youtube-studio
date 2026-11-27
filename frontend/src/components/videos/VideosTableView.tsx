@@ -17,6 +17,7 @@ import {
   formatOutlier,
   formatPercent,
   formatShortDate,
+  formatShortTime,
 } from '../../utils/format';
 import { InlineSparkline } from './InlineSparkline';
 
@@ -115,12 +116,31 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       {
         field: 'published_at',
         headerName: 'Published',
-        width: 112,
-        renderCell: ({ value }) => (
-          <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
-            {formatShortDate(value as string | null)}
-          </Typography>
-        ),
+        width: 176,
+        renderCell: ({ value }) => {
+          const iso = value as string | null;
+          const time = formatShortTime(iso);
+          return (
+            <Box
+              title={iso ? new Date(iso).toLocaleString() : undefined}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'baseline',
+                gap: 0.75,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+                {formatShortDate(iso)}
+              </Typography>
+              {time && (
+                <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A' }}>
+                  {time}
+                </Typography>
+              )}
+            </Box>
+          );
+        },
       },
       {
         field: 'views',

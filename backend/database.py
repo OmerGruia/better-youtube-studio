@@ -628,6 +628,41 @@ class Database:
                         ),
                     )
 
+    def upsert_historical_snapshots(
+        self,
+        video_id: str,
+        channel_id: str,
+        points: list[tuple[str, int]],
+        *,
+        source: str = "studio_session_history",
+    ) -> int:
+        """Insert backfilled historical (captured_at_iso, views) points without duplicating timestamps."""
+        if not points:
+            return 0
+        inserted = 0
+        with self.transaction() as conn:
+            existing_ts = {
+                row["captured_at"]
+                for row in conn.execute(
+                    "SELECT captured_at FROM metric_snapshots WHERE video_id = ?",
+                    (video_id,),
+                ).fetchall()
+            }
+            for ts_iso, views in points:
+                if ts_iso in existing_ts:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO metric_snapshots (
+                        video_id, channel_id, captured_at, source, views
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (video_id, channel_id, ts_iso, source, int(views)),
+                )
+                existing_ts.add(ts_iso)
+                inserted += 1
+        return inserted
+
     def upsert_daily_metric(
         self,
         *,

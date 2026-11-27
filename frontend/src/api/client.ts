@@ -113,6 +113,12 @@ export const api = {
   getVideoDetail: (videoId: string) =>
     requestJson<VideoDetail>(`/api/videos/${encodeURIComponent(videoId)}`),
 
+  refreshVideoStudio: (videoId: string) =>
+    requestJson<{ ok: boolean; video_id: string; snapshots_recorded: number; warnings: string[] }>(
+      `/api/videos/${encodeURIComponent(videoId)}/refresh-studio`,
+      { method: 'POST' },
+    ),
+
   updateVideoNotes: (videoId: string, notes: string) =>
     requestJson<{ video_id: string; notes: string }>(
       `/api/videos/${encodeURIComponent(videoId)}/notes`,

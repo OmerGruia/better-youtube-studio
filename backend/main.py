@@ -35,12 +35,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
+    from backend.providers.studio_session import StudioSessionProvider
+
     db = Database(
         cfg.db_path,
         default_youtube_api_key=cfg.default_youtube_api_key,
         default_queue_feed_source=cfg.default_queue_feed_source,
     )
-    sync_service = SyncService(db)
+    sync_service = SyncService(db, studio_provider=StudioSessionProvider(data_dir=cfg.data_dir))
     scheduler = SyncScheduler(db, sync_service)
 
     @asynccontextmanager

@@ -7,6 +7,7 @@ import {
   formatOutlier,
   formatPercent,
   formatRelativeTime,
+  formatShortTime,
 } from '../../utils/format';
 import { InlineSparkline } from '../videos/InlineSparkline';
 
@@ -96,8 +97,14 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                     <Typography variant="caption" sx={{ color: '#52525B' }}>
                       •
                     </Typography>
-                    <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+                    <Typography
+                      variant="caption"
+                      className="tabular-nums"
+                      sx={{ color: '#A1A1AA' }}
+                      title={v.published_at ? new Date(v.published_at).toLocaleString() : undefined}
+                    >
                       {formatRelativeTime(v.published_at)}
+                      {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
                     </Typography>
                     {v.viewed_pct !== null && (
                       <Typography variant="caption" className="tabular-nums" sx={{ color: '#38BDF8' }}>

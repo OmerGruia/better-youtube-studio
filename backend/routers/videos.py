@@ -14,7 +14,9 @@ from backend.models import (
     VideoRowOut,
     VideoTagsUpdate,
 )
-from backend.routers.deps import get_db
+from backend.providers.base import SessionExpiredError
+from backend.routers.deps import get_db, get_sync_service
+from backend.services.sync_service import SyncService
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
@@ -89,3 +91,17 @@ def delete_video_tag(
     if not deleted:
         raise HTTPException(status_code=404, detail="Tag not found")
     return {"video_id": video_id, "deleted_key": tag_key}
+
+
+@router.post("/{video_id}/refresh-studio")
+async def refresh_video_studio_metrics(
+    video_id: str,
+    sync_service: SyncService = Depends(get_sync_service),
+) -> dict:
+    """On-demand deep Studio fetch for a single video (VVSA, watch time, historical velocity curve)."""
+    try:
+        return await sync_service.refresh_video_deep(video_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SessionExpiredError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc

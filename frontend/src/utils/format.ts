@@ -59,3 +59,17 @@ export function formatShortDate(iso: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+export function formatShortTime(iso: string | null | undefined): string {
+  if (!iso || !/[T\s]\d{2}:\d{2}/.test(iso)) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+export function formatShortDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const datePart = formatShortDate(iso);
+  const timePart = formatShortTime(iso);
+  return timePart ? `${datePart} ${timePart}` : datePart;
+}

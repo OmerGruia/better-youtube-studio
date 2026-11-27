@@ -121,6 +121,13 @@ class SyncService:
             videos_updated += 1
             if has_views:
                 snapshots_recorded += 1
+            if v.historical_snapshots:
+                snapshots_recorded += self.db.upsert_historical_snapshots(
+                    v.video_id,
+                    channel_id,
+                    v.historical_snapshots,
+                    source=f"{result.provider}_history",
+                )
 
         for d in result.daily_metrics:
             self.db.upsert_daily_metric(
@@ -318,5 +325,37 @@ class SyncService:
                     res = await self.sync_channel(ch, tier=tier)
                     results.append(res)
                 return results
+            finally:
+                self._is_syncing = False
+
+    async def refresh_video_deep(self, video_id: str) -> dict[str, Any]:
+        """On-demand deep Studio fetch for a single video (VVSA, watch hours, historical curve)."""
+        with self.db.connection() as conn:
+            row = conn.execute(
+                "SELECT channel_id FROM videos WHERE video_id = ?", (video_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError("Video not found")
+        channel = self.db.get_channel(row["channel_id"])
+        if channel is None or not channel.get("studio_session_path"):
+            raise ValueError("This channel does not have an active YouTube Studio session.")
+
+        async with self._lock:
+            self._is_syncing = True
+            try:
+                res = await self.studio_provider.fetch_single_video_deep(channel, video_id)
+                updated, snaps = self._persist_provider_result(channel["id"], res)
+                return {
+                    "ok": True,
+                    "video_id": video_id,
+                    "videos_updated": updated,
+                    "snapshots_recorded": snaps,
+                    "warnings": res.warnings,
+                }
+            except SessionExpiredError as exc:
+                self.db.update_channel_sync_meta(
+                    channel["id"], session_status="expired", session_message=str(exc)
+                )
+                raise
             finally:
                 self._is_syncing = False

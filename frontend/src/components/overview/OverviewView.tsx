@@ -973,10 +973,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       gridTemplateColumns: twoCol
                         ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
                         : 'minmax(0, 1fr)',
+                      gridAutoRows: 'max-content',
+                      alignContent: 'start',
                       gap: 0.85,
-                      maxHeight: h === 'lg' ? 340 : 210,
+                      maxHeight: h === 'lg' ? 340 : 220,
                       overflowY: 'auto',
-                      pr: 0.25,
+                      WebkitOverflowScrolling: 'touch',
+                      pr: 0.5,
                     }}
                   >
                     {shownComments.map((c) => {

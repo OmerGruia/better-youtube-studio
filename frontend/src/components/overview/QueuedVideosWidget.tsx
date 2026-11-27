@@ -87,10 +87,13 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
               gridTemplateColumns: twoCol
                 ? { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }
                 : 'minmax(0, 1fr)',
+              gridAutoRows: 'max-content',
+              alignContent: 'start',
               gap: 1,
-              maxHeight: height === 'sm' ? 140 : height === 'lg' ? 420 : 250,
+              maxHeight: height === 'sm' ? 160 : height === 'lg' ? 440 : 280,
               overflowY: 'auto',
-              pr: 0.25,
+              WebkitOverflowScrolling: 'touch',
+              pr: 0.5,
             }}
           >
             {upcoming.map((item) => (

@@ -72,6 +72,13 @@ export const api = {
       method: 'DELETE',
     }),
 
+  setChannelEnabled: (channelId: string, enabled: boolean) =>
+    requestJson<Channel>(`/api/channels/${encodeURIComponent(channelId)}/enabled`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }),
+
   uploadCsv: async (files: File[], channelName?: string, channelId?: string): Promise<CsvImportResult> => {
     const form = new FormData();
     files.forEach((f) => form.append('files', f));

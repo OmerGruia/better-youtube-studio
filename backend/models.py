@@ -23,6 +23,7 @@ class ChannelOut(BaseModel):
     session_message: str | None = None
     youtube_channel_id: str | None = None
     api_enabled: bool = False
+    enabled: bool = True
     subscriber_count: int | None = None
     total_views: int | None = None
     video_count: int = 0
@@ -39,6 +40,10 @@ class ChannelCreateApiRequest(BaseModel):
     name: str | None = None
     handle: str | None = None
     api_key: str | None = None
+
+
+class ChannelToggleRequest(BaseModel):
+    enabled: bool
 
 
 class CookieImportRequest(BaseModel):

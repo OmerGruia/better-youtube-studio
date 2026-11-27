@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from backend.config import AppConfig
 from backend.database import Database
-from backend.models import ChannelCreateApiRequest, ChannelOut, CookieImportRequest
+from backend.models import ChannelCreateApiRequest, ChannelOut, ChannelToggleRequest, CookieImportRequest
 from backend.providers.studio_session import save_session_storage_state
 from backend.providers.youtube_api import YouTubeApiProvider
 from backend.routers.deps import get_config, get_db
@@ -106,6 +106,18 @@ async def connect_youtube_api_channel(
         api_enabled=True,
     )
     return ChannelOut(**ch)
+
+
+@router.patch("/{channel_id}/enabled", response_model=ChannelOut)
+def toggle_channel_enabled(
+    channel_id: str,
+    payload: ChannelToggleRequest,
+    db: Database = Depends(get_db),
+) -> ChannelOut:
+    updated = db.set_channel_enabled(channel_id, payload.enabled)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    return ChannelOut(**updated)
 
 
 @router.delete("/{channel_id}")

@@ -9,6 +9,7 @@ import {
   Grid,
   IconButton,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -16,6 +17,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -107,6 +109,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     qc.invalidateQueries();
   };
 
+  const handleToggleChannel = async (channelId: string, enabled: boolean) => {
+    await api.setChannelEnabled(channelId, enabled);
+    qc.invalidateQueries({ queryKey: ['channels'] });
+    qc.invalidateQueries({ queryKey: ['sync-status'] });
+  };
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       {/* Connected Channels */}
@@ -176,6 +184,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           sx={{ height: 20, fontSize: '0.68rem', backgroundColor: 'rgba(255,255,255,0.06)' }}
                         />
                       ))}
+                      {!ch.enabled && (
+                        <Chip
+                          size="small"
+                          label="Disabled"
+                          sx={{
+                            height: 20,
+                            fontSize: '0.68rem',
+                            backgroundColor: 'rgba(113,113,122,0.18)',
+                            color: '#A1A1AA',
+                          }}
+                        />
+                      )}
                       {ch.session_status === 'expired' && (
                         <Chip
                           size="small"
@@ -222,9 +242,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </Box>
 
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Tooltip title={ch.enabled ? 'Disable fetching for this channel' : 'Enable fetching for this channel'}>
+                      <Switch
+                        size="small"
+                        checked={ch.enabled}
+                        onChange={(e) => handleToggleChannel(ch.id, e.target.checked)}
+                        inputProps={{ 'aria-label': `Toggle fetching for ${ch.name}` }}
+                      />
+                    </Tooltip>
                     <Button
                       size="small"
                       variant="outlined"
+                      disabled={!ch.enabled}
                       startIcon={<RefreshCw size={13} />}
                       onClick={() => onSyncChannel(ch.id)}
                     >

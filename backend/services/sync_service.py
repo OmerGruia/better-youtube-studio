@@ -154,6 +154,15 @@ class SyncService:
     ) -> dict[str, Any]:
         """Sync a single channel for the requested tier."""
         channel_id = channel["id"]
+        if not channel.get("enabled", True):
+            return {
+                "channel_id": channel_id,
+                "tier": tier,
+                "status": "disabled",
+                "videos_updated": 0,
+                "snapshots_recorded": 0,
+                "message": "Channel is disabled; skipping sync.",
+            }
         settings = self.db.get_settings()
         api_key = settings.get("youtube_api_key", "").strip()
         channel_videos = self._get_channel_videos(channel_id)

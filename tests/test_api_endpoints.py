@@ -194,3 +194,28 @@ def test_settings_and_external_queue_feed(
     sync_status = client.get("/api/sync/status")
     assert sync_status.status_code == 200
     assert sync_status.json()["active_tier_intervals"]["live_pulse_mode"] == "youtube_api"
+
+
+def test_disable_channel_stops_fetching_without_deleting(client: TestClient) -> None:
+    res = client.post(
+        "/api/channels/connect-api",
+        json={"youtube_channel_id": "@TestDisable", "name": "Test Disable"},
+    )
+    assert res.status_code == 200
+    cid = res.json()["id"]
+    assert res.json()["enabled"] is True
+
+    # Disable channel
+    toggle_off = client.patch(f"/api/channels/{cid}/enabled", json={"enabled": False})
+    assert toggle_off.status_code == 200
+    assert toggle_off.json()["enabled"] is False
+
+    # Syncing should skip disabled channel without deleting it
+    sync_res = client.post("/api/sync", json={"channel_id": cid, "tier": "manual"})
+    assert sync_res.status_code == 200
+    assert sync_res.json()["results"][0]["status"] == "disabled"
+
+    # Re-enable channel
+    toggle_on = client.patch(f"/api/channels/{cid}/enabled", json={"enabled": True})
+    assert toggle_on.status_code == 200
+    assert toggle_on.json()["enabled"] is True

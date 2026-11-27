@@ -13,6 +13,7 @@ export interface Channel {
   session_message: string | null;
   youtube_channel_id: string | null;
   api_enabled: boolean;
+  enabled: boolean;
   subscriber_count: number | null;
   total_views: number | null;
   video_count: number;

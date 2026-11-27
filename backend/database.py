@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS channels (
     api_enabled INTEGER NOT NULL DEFAULT 0,
     subscriber_count INTEGER,
     total_views INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1,
     last_synced_at TEXT,
     last_deep_synced_at TEXT,
     created_at TEXT NOT NULL,
@@ -219,6 +220,14 @@ class Database:
     ) -> None:
         with self.transaction() as conn:
             conn.executescript(SCHEMA_SQL)
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(channels)").fetchall()
+            }
+            if "enabled" not in cols:
+                conn.execute(
+                    "ALTER TABLE channels ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"
+                )
             now = utc_now_iso()
             defaults = dict(DEFAULT_SETTINGS)
             if default_youtube_api_key:
@@ -400,6 +409,17 @@ class Database:
             cur = conn.execute("DELETE FROM channels WHERE id = ?", (channel_id,))
             return cur.rowcount > 0
 
+    def set_channel_enabled(self, channel_id: str, enabled: bool) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE channels SET enabled = ?, updated_at = ? WHERE id = ?",
+                (1 if enabled else 0, now, channel_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_channel(channel_id)
+
     def update_channel_sync_meta(
         self,
         channel_id: str,
@@ -436,6 +456,7 @@ class Database:
         item = dict(row)
         item["source_types"] = json.loads(item.get("source_types") or "[]")
         item["api_enabled"] = bool(item.get("api_enabled"))
+        item["enabled"] = bool(item.get("enabled", 1))
         return item
 
     # ── Video & snapshot helpers ──────────────────────────────────────

@@ -5,6 +5,7 @@ import type {
   ContentFilter,
   DateRangeFilter,
   OverviewLayoutPayload,
+  PlatformFilter,
   VideoDetail,
   VideoRow,
 } from '../api/types';
@@ -28,6 +29,7 @@ export function useSyncStatus() {
 export function useOverview(
   filters: {
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
   },
@@ -41,9 +43,19 @@ export function useOverview(
   });
 }
 
+export function useCrossPlatform(dateRange: DateRangeFilter, enabled = true) {
+  return useQuery({
+    queryKey: ['cross-platform', dateRange],
+    queryFn: () => api.getCrossPlatform(dateRange),
+    refetchInterval: 60_000,
+    enabled,
+  });
+}
+
 export function useVideos(
   filters: {
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
     search?: string;
@@ -70,6 +82,7 @@ export function useExperiments(
   filters: {
     tag_key?: string;
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
   },
@@ -82,10 +95,10 @@ export function useExperiments(
   });
 }
 
-export function useQueueFeed(channelId?: string, enabled = true) {
+export function useQueueFeed(channelId?: string, platform?: PlatformFilter, enabled = true) {
   return useQuery({
-    queryKey: ['queue-feed', channelId ?? 'all'],
-    queryFn: () => api.getQueueFeed(channelId),
+    queryKey: ['queue-feed', channelId ?? 'all', platform ?? 'all'],
+    queryFn: () => api.getQueueFeed(channelId, platform),
     refetchInterval: 60_000,
     enabled,
   });
@@ -133,6 +146,7 @@ export function useSaveOverviewLayout() {
 export function useComments(
   filters: {
     channel_id?: string;
+    platform?: PlatformFilter;
     video_id?: string;
     hearted?: boolean;
     content_type?: ContentFilter;
@@ -193,6 +207,7 @@ export function useTriggerSync() {
       qc.invalidateQueries({ queryKey: ['sync-status'] });
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['overview'] });
+      qc.invalidateQueries({ queryKey: ['cross-platform'] });
       qc.invalidateQueries({ queryKey: ['videos'] });
       qc.invalidateQueries({ queryKey: ['video-detail'] });
       qc.invalidateQueries({ queryKey: ['queue-feed'] });

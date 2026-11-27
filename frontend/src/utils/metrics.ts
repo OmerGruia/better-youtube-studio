@@ -3,7 +3,7 @@ export const METRIC_TOOLTIPS = {
   swipedAway: 'Swiped Away — % of Shorts viewers who swiped past immediately',
   ctr: 'Click-Through Rate — % of thumbnail impressions that resulted in a view',
   avd: 'Average View Duration — average time watched per view',
-  avgPctViewed: 'Average Percentage Viewed — average % of the video watched per view',
+  avgPctViewed: 'Retention — average % of the video watched per view',
   loopPct: 'Loop Rate — % watched past 100% of video duration',
   impressions: 'Impressions — times your thumbnail was shown to viewers on YouTube',
   likesPerView: 'Likes-to-Views Ratio — likes divided by total views',

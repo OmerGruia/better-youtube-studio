@@ -11,11 +11,11 @@ An open-source, self-hosted, single-container Docker analytics dashboard for You
 ## Core Features
 
 - **Unified Multi-Channel Workspace + `⌘K` Command Palette:** Switch seamlessly between `All Channels` or individual channels, filter by `All / Shorts / Long-form`, and toggle `7d / 28d / 90d / All`.
-- **Actionable Overview & `<24h` Live Velocity Watchlist:** KPI strip (Views, Watch Hours, Subs Gained, Avg VVSA, Avg % Viewed / CTR, Breakouts), daily trend charts, and a live velocity watchlist tracking newly published uploads by views/hr.
+- **Actionable Overview & `<24h` Live Velocity Watchlist:** KPI strip (Views, Watch Hours, Subs Gained, Avg VVSA, Retention / CTR, Breakouts), daily trend charts, and a live velocity watchlist tracking newly published uploads by views/hr.
 - **Dense Videos & Shorts Data Grid (MUI X):**
   - Inline **24h velocity sparklines**
   - **Outlier Score** (`2.8x` vs. channel 30-day median) with **Breakout** and **Flatlined** badges
-  - Context-aware columns (**Shorts:** VVSA, Avg % Viewed, Loop %, Likes/View; **Long-form:** Impressions, CTR, AVD)
+  - Context-aware columns (**Shorts:** VVSA, Retention, Loop %, Likes/View; **Long-form:** Impressions, CTR, AVD)
   - Slide-over detail drawer with **1h / 6h / 24h / 48h velocity curve**, full metric breakdown, local creator notes, and custom key-value tag editor
 - **A/B Experiments & Custom Tags:** Tag videos by any dimension (`framing`, `cold_open`, `music`, `publish_hour`, etc.) in the UI or via `POST /api/metadata` and compare variants side-by-side with charts and tables.
 - **Smart Tiered Sync + Manual Refresh:** Automated background sync tiers with jitter + one-click **Sync Now** and clear session-expiry warnings.
@@ -74,7 +74,7 @@ python -m backend.cli import-csv --channel "Main Channel" ~/Downloads/studio-exp
 
 ### 2. YouTube Studio Session Provider (Studio-Only Metrics)
 
-Unlocks Studio-only metrics including **Viewed vs. Swiped Away (VVSA)**, **Impressions**, **CTR**, **AVD**, **Avg % Viewed**, **Loop %**, **Subs gained**, and **Realtime 48h / 60m counts**.
+Unlocks Studio-only metrics including **Viewed vs. Swiped Away (VVSA)**, **Impressions**, **CTR**, **AVD**, **Retention**, **Loop %**, **Subs gained**, and **Realtime 48h / 60m counts**.
 
 **Option A — Local Login Helper CLI (Recommended):**
 
@@ -110,7 +110,7 @@ Add a Google Cloud **YouTube Data API v3** key in **Settings** (or `YOUTUBE_API_
 | --- | --- | --- | --- |
 | **Live Pulse (API)** | `≤ 24h` old | `60s` | Batched `videos.list` (1 unit / 50 videos) |
 | **Live Pulse (Studio only)** | `≤ 24h` old | `150s` (+jitter) | Configurable down to `60s` in Settings |
-| **Deep Studio Metrics** | `≤ 48h` old | `30 min` (+jitter) | VVSA, CTR, Impressions, AVD, Avg % Viewed, Subs |
+| **Deep Studio Metrics** | `≤ 48h` old | `30 min` (+jitter) | VVSA, CTR, Impressions, AVD, Retention, Subs |
 | **Historical Refresh** | `> 48h` old | `6 hours` (+jitter) | Keeps catalog totals & long-tail metrics current |
 
 Every sync appends point-in-time rows to `metric_snapshots`, powering inline 24h sparklines and 1h / 6h / 24h / 48h velocity curves.

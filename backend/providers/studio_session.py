@@ -52,7 +52,28 @@ def _slugify(value: str) -> str:
     return slug[:48] or "studio-account"
 
 
-def normalize_cookies_to_storage_state(raw_payload: Any) -> dict[str, Any]:
+PLATFORM_COOKIE_RULES: dict[str, tuple[tuple[str, ...], set[str], str]] = {
+    "youtube": (
+        ("youtube.com", "google.com", "googleusercontent.com"),
+        REQUIRED_AUTH_COOKIE_NAMES,
+        "YouTube/Google authentication cookies (expected e.g. SAPISID, __Secure-3PAPISID, SID, or LOGIN_INFO)",
+    ),
+    "tiktok": (
+        ("tiktok.com", "tiktokcdn.com"),
+        {"sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "tt_csrf_token"},
+        "TikTok authentication cookies (expected e.g. sessionid, sid_tt, or sid_guard)",
+    ),
+    "instagram": (
+        ("instagram.com", "facebook.com"),
+        {"sessionid", "ds_user_id", "c_user", "xs"},
+        "Instagram/Meta authentication cookies (expected e.g. sessionid, ds_user_id, or c_user)",
+    ),
+}
+
+
+def normalize_cookies_to_storage_state(
+    raw_payload: Any, *, platform: str = "youtube"
+) -> dict[str, Any]:
     """Normalize Playwright storage_state.json or browser cookie-export JSON into Playwright format."""
     if isinstance(raw_payload, str):
         try:
@@ -73,6 +94,9 @@ def normalize_cookies_to_storage_state(raw_payload: Any) -> dict[str, Any]:
             "or an exported array of cookie objects."
         )
 
+    allowed_domains, required_names, auth_hint = PLATFORM_COOKIE_RULES.get(
+        platform, PLATFORM_COOKIE_RULES["youtube"]
+    )
     normalized_cookies: list[dict[str, Any]] = []
     found_auth_names: set[str] = set()
 
@@ -86,13 +110,10 @@ def normalize_cookies_to_storage_state(raw_payload: Any) -> dict[str, Any]:
             continue
 
         domain_low = domain.lower()
-        if not any(
-            allowed in domain_low
-            for allowed in ("youtube.com", "google.com", "googleusercontent.com")
-        ):
+        if not any(allowed in domain_low for allowed in allowed_domains):
             continue
 
-        if name in REQUIRED_AUTH_COOKIE_NAMES:
+        if name in required_names:
             found_auth_names.add(name)
 
         expires_raw = c.get("expires", c.get("expirationDate", -1))
@@ -119,23 +140,24 @@ def normalize_cookies_to_storage_state(raw_payload: Any) -> dict[str, Any]:
 
     if not normalized_cookies:
         raise ValueError(
-            "No valid YouTube or Google cookies found in the uploaded JSON."
+            f"No valid {platform} cookies found in the uploaded JSON."
         )
 
     if not found_auth_names:
-        raise ValueError(
-            "Uploaded cookies do not include YouTube/Google authentication cookies "
-            "(expected e.g. SAPISID, __Secure-3PAPISID, SID, or LOGIN_INFO)."
-        )
+        raise ValueError(f"Uploaded cookies do not include {auth_hint}.")
 
     return {"cookies": normalized_cookies, "origins": origins}
 
 
 def save_session_storage_state(
-    sessions_dir: Path, account_name: str, raw_payload: Any
+    sessions_dir: Path,
+    account_name: str,
+    raw_payload: Any,
+    *,
+    platform: str = "youtube",
 ) -> tuple[Path, int]:
     """Validate, normalize, and write storage_state.json to ./data/sessions/."""
-    storage_state = normalize_cookies_to_storage_state(raw_payload)
+    storage_state = normalize_cookies_to_storage_state(raw_payload, platform=platform)
     sessions_dir.mkdir(parents=True, exist_ok=True)
     slug = _slugify(account_name)
     out_path = sessions_dir / f"{slug}.json"
@@ -886,10 +908,10 @@ def extract_video_hub_overview(
                         pct = _parse_compact_number(v_str)
                         if pct is not None:
                             avg_pct_viewed = round(pct, 2)
-            elif hl_low == "views" and metrics and views is None:
+            elif hl_low == "views" and metrics:
                 val = _parse_compact_number(metrics[0][1])
                 if val is not None:
-                    views = int(round(val))
+                    views = max(views or 0, int(round(val)))
 
         for value in node.values():
             if isinstance(value, (dict, list)):
@@ -1105,9 +1127,12 @@ class StudioSessionProvider(DataProvider):
                         except Exception as nav_exc:
                             warnings.append(f"Partial Studio navigation warning: {nav_exc}")
 
-                # 3. Deep per-video hub_overview pull for recent <=48h videos (watch hours, exact VVSA, 60m realtime, historical 0h->48h velocity curve)
+                # 3. Deep per-video hub_overview pull for recent videos (realtime views, watch hours, VVSA, 60m realtime, historical velocity curve)
+                # live_pulse covers active <=24h uploads (up to 4) so realtime views match Studio Insights instead of lagging externalViewCount.
                 hub_videos: dict[str, NormalizedVideo] = {}
-                if detected_uc_id and tier in ("manual", "deep_studio"):
+                if detected_uc_id and tier in ("manual", "deep_studio", "live_pulse"):
+                    max_age_h = 24.0 if tier == "live_pulse" else 48.0
+                    max_hub_videos = 4 if tier == "live_pulse" else 12
                     _, prelim_videos, _ = extract_studio_metrics_from_payloads(
                         captured_payloads,
                         channel["id"],
@@ -1124,7 +1149,7 @@ class StudioSessionProvider(DataProvider):
                             try:
                                 dt = datetime.fromisoformat(pv.published_at.replace("Z", "+00:00"))
                                 age_h = (now_utc - dt).total_seconds() / 3600.0
-                                if age_h <= 48.0:
+                                if age_h <= max_age_h:
                                     recent_ids.append(pv.video_id)
                             except ValueError:
                                 pass
@@ -1133,8 +1158,8 @@ class StudioSessionProvider(DataProvider):
                             if tid not in recent_ids:
                                 recent_ids.append(tid)
 
-                    # Cap to 12 recent videos per sync to keep Studio pulls fast & gentle
-                    for vid in recent_ids[:12]:
+                    # Cap per sync to keep Studio pulls fast & gentle
+                    for vid in recent_ids[:max_hub_videos]:
                         hub_payloads: list[dict[str, Any]] = []
 
                         async def _capture_hub(resp: Any, bucket: list[dict[str, Any]] = hub_payloads) -> None:

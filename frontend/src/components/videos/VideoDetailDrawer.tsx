@@ -143,7 +143,9 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           justifyContent: 'space-between',
           gap: 1,
           px: { xs: 1.75, sm: 2.5 },
-          py: 1.5,
+          pt: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+          pb: 1.5,
+          flexShrink: 0,
           backgroundColor: '#0D0D10',
           borderBottom: '1px solid rgba(255,255,255,0.08)',
         }}
@@ -200,7 +202,16 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         </Box>
       </Box>
 
-      <Box sx={{ p: { xs: 2, sm: 2.5 }, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+      <Box
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          pb: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2.25,
+        }}
+      >
         {isLoading || !video ? (
           <Stack spacing={2}>
             <Skeleton variant="rounded" height={88} sx={{ bgcolor: '#141418' }} />
@@ -418,7 +429,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                 video.age_hours < 48 &&
                 (video.avg_pct_viewed === null || video.avd_seconds === null) && (
                   <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 1 }}>
-                    Note: YouTube Studio typically takes 24–48h to publish Audience Retention (Avg % Viewed / AVD) for new uploads.
+                    Note: YouTube Studio typically takes 24–48h to publish Retention &amp; AVD for new uploads.
                   </Typography>
                 )}
               <Grid container spacing={1}>
@@ -428,7 +439,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                   { label: 'Subs Gained', value: `+${formatExactNumber(video.subs_gained)}`, tooltip: METRIC_TOOLTIPS.subs },
                   { label: 'VVSA (Viewed)', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
                   { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
-                  { label: 'Avg % Viewed', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
+                  { label: 'Retention', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
                   { label: 'Loop %', value: formatPercent(video.loop_pct), tooltip: METRIC_TOOLTIPS.loopPct },
                   { label: 'Impressions', value: formatCompactNumber(video.impressions), tooltip: METRIC_TOOLTIPS.impressions },
                   { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },

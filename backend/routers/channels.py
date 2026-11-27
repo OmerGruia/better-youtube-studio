@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.config import AppConfig
 from backend.database import Database
-from backend.models import ChannelCreateApiRequest, ChannelOut, ChannelToggleRequest, CookieImportRequest
+from backend.models import (
+    ChannelCreateApiRequest,
+    ChannelOut,
+    ChannelToggleRequest,
+    CookieImportRequest,
+    PlatformFilter,
+)
 from backend.providers.studio_session import save_session_storage_state
 from backend.providers.youtube_api import YouTubeApiProvider
 from backend.routers.deps import get_config, get_db
@@ -24,8 +30,11 @@ def _slugify(value: str) -> str:
 
 
 @router.get("", response_model=list[ChannelOut])
-def list_channels(db: Database = Depends(get_db)) -> list[ChannelOut]:
-    return [ChannelOut(**c) for c in db.list_channels()]
+def list_channels(
+    platform: PlatformFilter = Query(default="all"),
+    db: Database = Depends(get_db),
+) -> list[ChannelOut]:
+    return [ChannelOut(**c) for c in db.list_channels(platform=platform)]
 
 
 @router.post("/import-cookies", response_model=ChannelOut)
@@ -34,10 +43,15 @@ def import_studio_cookies(
     db: Database = Depends(get_db),
     config: AppConfig = Depends(get_config),
 ) -> ChannelOut:
-    """Validate and store YouTube Studio cookies (Playwright storage_state or cookie array)."""
+    """Validate and store YouTube/TikTok/Instagram session cookies (Playwright storage_state or cookie array)."""
+    plat = payload.platform or "youtube"
+    slug_prefix = "studio" if plat == "youtube" else plat
     try:
         saved_path, cookie_count = save_session_storage_state(
-            config.sessions_dir, payload.account_name, payload.cookies_json
+            config.sessions_dir,
+            f"{slug_prefix}-{payload.account_name}" if plat != "youtube" else payload.account_name,
+            payload.cookies_json,
+            platform=plat,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -45,16 +59,18 @@ def import_studio_cookies(
     channel_id = (
         payload.channel_id
         or payload.youtube_channel_id
-        or f"studio-{_slugify(payload.account_name)}"
+        or f"{slug_prefix}-{_slugify(payload.account_name)}"
     )
+    source_type = "tiktok_session" if plat == "tiktok" else ("instagram_session" if plat == "instagram" else "studio_session")
     ch = db.upsert_channel(
         channel_id,
         payload.account_name.strip(),
-        add_source_type="studio_session",
+        platform=plat,
+        add_source_type=source_type,
         studio_session_path=f"sessions/{saved_path.name}",
         session_status="active",
-        session_message=f"Saved {cookie_count} cookies. Click Sync Now to fetch Studio metrics.",
-        youtube_channel_id=payload.youtube_channel_id,
+        session_message=f"Saved {cookie_count} cookies ({plat}). Click Sync Now to fetch metrics.",
+        youtube_channel_id=payload.youtube_channel_id if plat == "youtube" else None,
     )
     return ChannelOut(**ch)
 

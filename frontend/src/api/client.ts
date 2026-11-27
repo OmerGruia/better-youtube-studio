@@ -3,11 +3,14 @@ import type {
   Channel,
   CommentItem,
   ContentFilter,
+  CrossPlatformResponse,
   CsvImportResult,
   DateRangeFilter,
   ExperimentsResponse,
   OverviewLayoutPayload,
   OverviewResponse,
+  PlatformFilter,
+  PlatformType,
   QueueFeedResponse,
   SyncStatus,
   VideoDetail,
@@ -47,6 +50,7 @@ export const api = {
 
   importCookies: (payload: {
     account_name: string;
+    platform?: PlatformType;
     channel_id?: string;
     youtube_channel_id?: string;
     cookies_json: unknown;
@@ -93,19 +97,27 @@ export const api = {
 
   getOverview: (filters: {
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
   }) =>
     requestJson<OverviewResponse>(
       `/api/analytics/overview${qs({
         channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
+        platform: filters.platform && filters.platform !== 'all' ? filters.platform : undefined,
         content_type: filters.content_type,
         date_range: filters.date_range,
       })}`,
     ),
 
+  getCrossPlatform: (date_range: DateRangeFilter) =>
+    requestJson<CrossPlatformResponse>(
+      `/api/analytics/cross-platform${qs({ date_range })}`,
+    ),
+
   listVideos: (filters: {
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
     search?: string;
@@ -113,6 +125,7 @@ export const api = {
     requestJson<VideoRow[]>(
       `/api/videos${qs({
         channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
+        platform: filters.platform && filters.platform !== 'all' ? filters.platform : undefined,
         content_type: filters.content_type,
         date_range: filters.date_range,
         search: filters.search,
@@ -164,6 +177,7 @@ export const api = {
   getExperiments: (filters: {
     tag_key?: string;
     channel_id: string;
+    platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
   }) =>
@@ -171,6 +185,7 @@ export const api = {
       `/api/analytics/experiments${qs({
         tag_key: filters.tag_key,
         channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
+        platform: filters.platform && filters.platform !== 'all' ? filters.platform : undefined,
         content_type: filters.content_type,
         date_range: filters.date_range,
       })}`,
@@ -191,15 +206,17 @@ export const api = {
       },
     ),
 
-  getQueueFeed: (channelId?: string) =>
+  getQueueFeed: (channelId?: string, platform?: PlatformFilter) =>
     requestJson<QueueFeedResponse>(
       `/api/queue${qs({
         channel_id: channelId && channelId !== 'all' ? channelId : undefined,
+        platform: platform && platform !== 'all' ? platform : undefined,
       })}`,
     ),
 
   listComments: (filters: {
     channel_id?: string;
+    platform?: PlatformFilter;
     video_id?: string;
     hearted?: boolean;
     content_type?: ContentFilter;
@@ -208,6 +225,7 @@ export const api = {
     requestJson<CommentItem[]>(
       `/api/comments${qs({
         channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
+        platform: filters.platform && filters.platform !== 'all' ? filters.platform : undefined,
         video_id: filters.video_id,
         hearted: filters.hearted === undefined ? undefined : String(filters.hearted),
         content_type: filters.content_type,

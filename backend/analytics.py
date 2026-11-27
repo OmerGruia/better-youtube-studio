@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -9,12 +10,18 @@ from typing import Any
 from backend.database import Database
 from backend.models import (
     ContentFilter,
+    CrossPlatformClipOut,
+    CrossPlatformEntryOut,
+    CrossPlatformResponse,
     DailyTrendPoint,
     DateRangeFilter,
     ExperimentsResponse,
     ExperimentVariantOut,
     KpiSummary,
     OverviewResponse,
+    PlatformFilter,
+    PlatformSummaryOut,
+    PlatformType,
     SparklinePoint,
     VelocityCurvePoint,
     VelocityMilestones,
@@ -96,6 +103,46 @@ def _compute_channel_medians(
     return ch_type_medians, ch_medians
 
 
+def _clean_snapshot_series(
+    snapshots: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Eliminate sawtooth dips caused by interleaving lagging public view counts
+    (studio_session / externalViewCount) with authoritative realtime Studio
+    Analytics curves (studio_session_history)."""
+    if len(snapshots) <= 1:
+        return snapshots
+
+    history_dts = [
+        dt
+        for s in snapshots
+        if s.get("source") == "studio_session_history"
+        and (dt := parse_iso_dt(s.get("captured_at"))) is not None
+    ]
+    max_history_dt = max(history_dts) if history_dts else None
+
+    cleaned: list[dict[str, Any]] = []
+    running_max = -1
+
+    for snap in snapshots:
+        source = snap.get("source") or ""
+        dt = parse_iso_dt(snap.get("captured_at"))
+        views = int(snap.get("views") or 0)
+
+        # Within the time range covered by Studio's authoritative realtime curve,
+        # ignore interleaved non-history snapshots (which may come from lagging externalViewCount).
+        if max_history_dt is not None and dt is not None and dt <= max_history_dt:
+            if source != "studio_session_history":
+                continue
+
+        if views < running_max:
+            continue
+
+        running_max = views
+        cleaned.append(snap)
+
+    return cleaned
+
+
 def _load_snapshots_for_videos(
     db: Database, video_ids: list[str], since_iso: str | None = None
 ) -> dict[str, list[dict[str, Any]]]:
@@ -111,7 +158,7 @@ def _load_snapshots_for_videos(
     with db.connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT video_id, captured_at, views, likes, comments, realtime_views_60m
+            SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
             FROM metric_snapshots
             WHERE {where_clause}
             ORDER BY captured_at ASC
@@ -122,7 +169,7 @@ def _load_snapshots_for_videos(
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         grouped.setdefault(row["video_id"], []).append(dict(row))
-    return grouped
+    return {vid: _clean_snapshot_series(items) for vid, items in grouped.items()}
 
 
 def _downsample_sparkline(
@@ -296,6 +343,7 @@ def get_enriched_videos(
     db: Database,
     *,
     channel_id: str | None = None,
+    platform: PlatformFilter = "all",
     content_type: ContentFilter = "all",
     date_range: DateRangeFilter = "28d",
     search: str | None = None,
@@ -314,7 +362,7 @@ def get_enriched_videos(
             dict(r)
             for r in conn.execute(
                 """
-                SELECT v.*, c.name AS channel_name
+                SELECT v.*, c.name AS channel_name, COALESCE(c.platform, v.platform, 'youtube') AS resolved_platform
                 FROM videos v
                 JOIN channels c ON c.id = v.channel_id
                 ORDER BY COALESCE(v.published_at, v.created_at) DESC
@@ -331,6 +379,9 @@ def get_enriched_videos(
     search_lower = search.strip().lower() if search else None
 
     for row in all_rows:
+        row_platform = row.get("resolved_platform") or "youtube"
+        if platform != "all" and row_platform != platform:
+            continue
         if channel_id and channel_id != "all" and row["channel_id"] != channel_id:
             continue
         if content_type != "all" and row["content_type"] != content_type:
@@ -403,6 +454,8 @@ def get_enriched_videos(
                 video_id=vid,
                 channel_id=row["channel_id"],
                 channel_name=row["channel_name"],
+                platform=(row.get("resolved_platform") or "youtube"),  # type: ignore[arg-type]
+                canonical_clip_id=row.get("canonical_clip_id"),
                 title=row["title"],
                 thumbnail_url=row.get("thumbnail_url"),
                 published_at=row.get("published_at"),
@@ -415,6 +468,8 @@ def get_enriched_videos(
                 likes=likes,
                 comments=int(row.get("comments") or 0),
                 shares=int(row.get("shares") or 0),
+                saves=int(row.get("saves") or 0),
+                reach=row.get("reach"),
                 watch_time_hours=round(float(row.get("watch_time_hours") or 0.0), 2),
                 subs_gained=int(row.get("subs_gained") or 0),
                 impressions=row.get("impressions"),
@@ -464,18 +519,20 @@ def get_video_detail(
                 (row_dict["channel_id"],),
             ).fetchall()
         ]
-        snaps = [
-            dict(r)
-            for r in conn.execute(
-                """
-                SELECT captured_at, views, likes, comments, realtime_views_60m
-                FROM metric_snapshots
-                WHERE video_id = ?
-                ORDER BY captured_at ASC
-                """,
-                (video_id,),
-            ).fetchall()
-        ]
+        snaps = _clean_snapshot_series(
+            [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT captured_at, source, views, likes, comments, realtime_views_60m
+                    FROM metric_snapshots
+                    WHERE video_id = ?
+                    ORDER BY captured_at ASC
+                    """,
+                    (video_id,),
+                ).fetchall()
+            ]
+        )
 
     enriched_list = get_enriched_videos(
         db,
@@ -505,10 +562,40 @@ def get_video_detail(
     )
 
 
+def _build_platform_breakdown(
+    channels: list[dict[str, Any]], videos: list[VideoRowOut]
+) -> list[PlatformSummaryOut]:
+    by_plat: dict[str, PlatformSummaryOut] = {}
+    ret_lists: dict[str, list[float]] = {}
+    for c in channels:
+        p = str(c.get("platform") or "youtube")
+        entry = by_plat.setdefault(p, PlatformSummaryOut(platform=p))  # type: ignore[arg-type]
+        entry.channel_count += 1
+        if c.get("subscriber_count") is not None:
+            entry.subscribers += int(c["subscriber_count"])
+    for v in videos:
+        p = v.platform
+        entry = by_plat.setdefault(p, PlatformSummaryOut(platform=p))
+        entry.video_count += 1
+        entry.total_views += v.views
+        entry.total_likes += v.likes
+        entry.total_comments += v.comments
+        entry.total_shares += v.shares
+        entry.total_saves += v.saves
+        if v.avg_pct_viewed is not None:
+            ret_lists.setdefault(p, []).append(v.avg_pct_viewed)
+    for p, entry in by_plat.items():
+        vals = ret_lists.get(p) or []
+        entry.avg_pct_viewed = round(sum(vals) / len(vals), 2) if vals else None
+    order = {"youtube": 0, "tiktok": 1, "instagram": 2}
+    return sorted(by_plat.values(), key=lambda x: order.get(x.platform, 99))
+
+
 def get_overview(
     db: Database,
     *,
     channel_id: str | None = None,
+    platform: PlatformFilter = "all",
     content_type: ContentFilter = "all",
     date_range: DateRangeFilter = "28d",
     now: datetime | None = None,
@@ -517,12 +604,13 @@ def get_overview(
     videos = get_enriched_videos(
         db,
         channel_id=channel_id,
+        platform=platform,
         content_type=content_type,
         date_range=date_range,
         now=ref_now,
     )
 
-    channels = db.list_channels()
+    channels = db.list_channels(platform=platform)
     if channel_id and channel_id != "all":
         matching_channels = [c for c in channels if c["id"] == channel_id]
     else:
@@ -540,6 +628,8 @@ def get_overview(
         total_subs_gained=sum(v.subs_gained for v in videos),
         total_subscribers=total_subscribers,
         total_comments=sum(v.comments for v in videos),
+        total_shares=sum(v.shares for v in videos),
+        total_saves=sum(v.saves for v in videos),
         avg_viewed_pct=_mean_optional([v.viewed_pct for v in videos]),
         avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in videos]),
         avg_ctr_pct=_mean_optional([v.ctr_pct for v in videos]),
@@ -548,6 +638,7 @@ def get_overview(
         shorts_count=sum(1 for v in videos if v.content_type == "short"),
         long_form_count=sum(1 for v in videos if v.content_type == "long_form"),
         breakout_count=sum(1 for v in videos if v.status_badge == "breakout"),
+        platform_breakdown=_build_platform_breakdown(matching_channels, videos),
     )
 
     # Build daily trends from daily_metrics if present, otherwise aggregate by publish date
@@ -561,6 +652,9 @@ def get_overview(
         if channel_id and channel_id != "all":
             where_parts.append("dm.channel_id = ?")
             params.append(channel_id)
+        if platform != "all":
+            where_parts.append("COALESCE(c.platform, 'youtube') = ?")
+            params.append(platform)
         if cutoff_date_str:
             where_parts.append("dm.date >= ?")
             params.append(cutoff_date_str)
@@ -578,6 +672,7 @@ def get_overview(
                        AVG(dm.ctr_pct) AS ctr_pct,
                        AVG(dm.viewed_pct) AS viewed_pct
                 FROM daily_metrics dm
+                JOIN channels c ON c.id = dm.channel_id
                 WHERE {ch_where}
                 GROUP BY dm.date
                 ORDER BY dm.date ASC
@@ -597,6 +692,7 @@ def get_overview(
                            AVG(dm.ctr_pct) AS ctr_pct,
                            AVG(dm.viewed_pct) AS viewed_pct
                     FROM daily_metrics dm
+                    JOIN channels c ON c.id = dm.channel_id
                     WHERE {vid_where}
                     GROUP BY dm.date
                     ORDER BY dm.date ASC
@@ -617,6 +713,7 @@ def get_overview(
                        AVG(dm.ctr_pct) AS ctr_pct,
                        AVG(dm.viewed_pct) AS viewed_pct
                 FROM daily_metrics dm
+                JOIN channels c ON c.id = dm.channel_id
                 JOIN videos v ON v.video_id = dm.video_id
                 WHERE {vid_where}
                 GROUP BY dm.date
@@ -674,6 +771,7 @@ def get_overview(
     all_recent_videos = get_enriched_videos(
         db,
         channel_id=channel_id,
+        platform=platform,
         content_type=content_type,
         date_range="7d",
         now=ref_now,
@@ -704,6 +802,7 @@ def get_experiments(
     *,
     tag_key: str | None = None,
     channel_id: str | None = None,
+    platform: PlatformFilter = "all",
     content_type: ContentFilter = "all",
     date_range: DateRangeFilter = "all",
     now: datetime | None = None,
@@ -711,6 +810,7 @@ def get_experiments(
     videos = get_enriched_videos(
         db,
         channel_id=channel_id,
+        platform=platform,
         content_type=content_type,
         date_range=date_range,
         now=now,
@@ -759,4 +859,92 @@ def get_experiments(
         selected_key=selected,
         variants=variants,
         tagged_video_count=tagged_count,
+    )
+
+
+def _normalize_clip_title(title: str) -> str:
+    cleaned = re.sub(r"#[A-Za-z0-9_]+", "", title or "")
+    cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned.lower()).strip()
+    return cleaned
+
+
+def get_cross_platform_clips(
+    db: Database,
+    *,
+    date_range: DateRangeFilter = "28d",
+    now: datetime | None = None,
+) -> CrossPlatformResponse:
+    """Group matching clips across YouTube, TikTok, and Instagram for side-by-side comparison."""
+    ref_now = now or datetime.now(timezone.utc)
+    channels = db.list_channels()
+    videos = get_enriched_videos(
+        db,
+        platform="all",
+        content_type="short",
+        date_range=date_range,
+        now=ref_now,
+    )
+    platform_totals = _build_platform_breakdown(channels, videos)
+
+    groups: dict[str, list[VideoRowOut]] = {}
+    for v in videos:
+        if v.canonical_clip_id:
+            key = f"clip:{v.canonical_clip_id}"
+        else:
+            norm = _normalize_clip_title(v.title)
+            key = f"title:{norm}" if len(norm) >= 8 else f"vid:{v.video_id}"
+        groups.setdefault(key, []).append(v)
+
+    clips: list[CrossPlatformClipOut] = []
+    for key, items in groups.items():
+        # Keep the best-performing copy per platform in this group
+        by_plat: dict[str, CrossPlatformEntryOut] = {}
+        for v in sorted(items, key=lambda x: x.views, reverse=True):
+            if v.platform not in by_plat:
+                by_plat[v.platform] = CrossPlatformEntryOut(
+                    platform=v.platform,
+                    video_id=v.video_id,
+                    channel_id=v.channel_id,
+                    channel_name=v.channel_name,
+                    title=v.title,
+                    views=v.views,
+                    likes=v.likes,
+                    comments=v.comments,
+                    shares=v.shares,
+                    saves=v.saves,
+                    avg_pct_viewed=v.avg_pct_viewed,
+                    viewed_pct=v.viewed_pct,
+                    outlier_score=v.outlier_score,
+                    published_at=v.published_at,
+                )
+        entries = list(by_plat.values())
+        winner: PlatformType | None = (
+            max(entries, key=lambda e: e.views).platform if entries else None
+        )
+        rep = sorted(items, key=lambda x: (x.platform != "youtube", -x.views))[0]
+        clips.append(
+            CrossPlatformClipOut(
+                clip_key=key,
+                canonical_clip_id=next((v.canonical_clip_id for v in items if v.canonical_clip_id), None),
+                title=rep.title,
+                thumbnail_url=next((v.thumbnail_url for v in items if v.thumbnail_url), None),
+                total_views=sum(e.views for e in entries),
+                total_likes=sum(e.likes for e in entries),
+                total_comments=sum(e.comments for e in entries),
+                total_shares=sum(e.shares for e in entries),
+                total_saves=sum(e.saves for e in entries),
+                platform_count=len(entries),
+                winning_platform=winner,
+                published_at=rep.published_at,
+                platforms=by_plat,
+            )
+        )
+
+    clips.sort(key=lambda c: (c.platform_count > 1, c.total_views), reverse=True)
+    matched_count = sum(1 for c in clips if c.platform_count > 1)
+
+    return CrossPlatformResponse(
+        platform_totals=platform_totals,
+        clips=clips,
+        matched_multi_platform_count=matched_count,
     )

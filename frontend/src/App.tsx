@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Alert, Box, Snackbar } from '@mui/material';
-import type { ContentFilter, DateRangeFilter, NavView } from './api/types';
+import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
 import {
   useChannels,
   useComments,
+  useCrossPlatform,
   useExperiments,
   useOverview,
   useQueueFeed,
@@ -17,6 +18,7 @@ import { CommandPalette } from './components/layout/CommandPalette';
 import { TopBar } from './components/layout/TopBar';
 import { ConnectOnboarding } from './components/onboarding/ConnectOnboarding';
 import { OverviewView } from './components/overview/OverviewView';
+import { CrossPlatformView } from './components/crossplatform/CrossPlatformView';
 import { VideosTableView } from './components/videos/VideosTableView';
 import { VideoDetailDrawer } from './components/videos/VideoDetailDrawer';
 import { CommentsView } from './components/comments/CommentsView';
@@ -26,6 +28,7 @@ import { SettingsView } from './components/settings/SettingsView';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<NavView>('overview');
+  const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>('all');
   const [dateRange, setDateRange] = useState<DateRangeFilter>('28d');
@@ -38,32 +41,52 @@ export const App: React.FC = () => {
   const channelsQuery = useChannels();
   const channels = channelsQuery.data ?? [];
   const hasChannels = channels.length > 0;
+  const platformChannels =
+    platform === 'all' ? channels : channels.filter((c) => (c.platform ?? 'youtube') === platform);
 
   const defaultChannelId =
-    channels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
-    channels[0]?.id ??
-    'all';
+    platform === 'all' && channels.some((c) => c.platform !== 'youtube')
+      ? 'all'
+      : platformChannels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
+        platformChannels[0]?.id ??
+        'all';
   const effectiveChannelId =
     selectedChannelId === 'all' ||
-    (selectedChannelId !== null && channels.some((c) => c.id === selectedChannelId))
+    (selectedChannelId !== null && platformChannels.some((c) => c.id === selectedChannelId))
       ? selectedChannelId
       : defaultChannelId;
 
+  const handleChangePlatform = (next: PlatformFilter) => {
+    setPlatform(next);
+    setSelectedChannelId(null);
+    if (next === 'tiktok' || next === 'instagram') {
+      setContentType('short');
+    }
+  };
+
   const channelsReady = !channelsQuery.isLoading && hasChannels;
+  const effectiveContentType: ContentFilter =
+    platform === 'tiktok' || platform === 'instagram' ? 'short' : contentType;
 
   const syncStatusQuery = useSyncStatus();
   const overviewQuery = useOverview(
     {
       channel_id: effectiveChannelId,
-      content_type: contentType,
+      platform,
+      content_type: effectiveContentType,
       date_range: dateRange,
     },
     channelsReady && activeView === 'overview',
   );
+  const crossPlatformQuery = useCrossPlatform(
+    dateRange,
+    channelsReady && activeView === 'cross_platform',
+  );
   const videosQuery = useVideos(
     {
       channel_id: effectiveChannelId,
-      content_type: contentType,
+      platform,
+      content_type: effectiveContentType,
       date_range: dateRange,
     },
     channelsReady && (activeView === 'overview' || activeView === 'videos' || cmdOpen),
@@ -72,19 +95,22 @@ export const App: React.FC = () => {
     {
       tag_key: selectedTagKey,
       channel_id: effectiveChannelId,
-      content_type: contentType,
+      platform,
+      content_type: effectiveContentType,
       date_range: dateRange,
     },
     channelsReady && activeView === 'experiments',
   );
   const queueQuery = useQueueFeed(
     effectiveChannelId,
+    platform,
     channelsReady && (activeView === 'overview' || activeView === 'queue'),
   );
   const overviewCommentsQuery = useComments(
     {
       channel_id: effectiveChannelId,
-      content_type: contentType,
+      platform,
+      content_type: effectiveContentType,
       date_range: dateRange,
     },
     channelsReady && activeView === 'overview',
@@ -136,10 +162,18 @@ export const App: React.FC = () => {
             videos={videosQuery.data ?? []}
             comments={overviewCommentsQuery.data ?? []}
             loading={overviewQuery.isLoading}
-            contentType={contentType}
+            contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
             onNavigateComments={() => setActiveView('comments')}
+          />
+        );
+      case 'cross_platform':
+        return (
+          <CrossPlatformView
+            data={crossPlatformQuery.data}
+            loading={crossPlatformQuery.isLoading}
+            onSelectVideo={setSelectedVideoId}
           />
         );
       case 'videos':
@@ -203,10 +237,12 @@ export const App: React.FC = () => {
         hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
         topBar={
           <TopBar
-            channels={channels}
+            channels={platformChannels}
+            platform={platform}
+            onChangePlatform={handleChangePlatform}
             selectedChannelId={effectiveChannelId}
             onSelectChannel={setSelectedChannelId}
-            contentType={contentType}
+            contentType={effectiveContentType}
             onChangeContentType={setContentType}
             dateRange={dateRange}
             onChangeDateRange={setDateRange}

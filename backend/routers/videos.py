@@ -9,6 +9,7 @@ from backend.database import Database
 from backend.models import (
     ContentFilter,
     DateRangeFilter,
+    PlatformFilter,
     VideoDetailOut,
     VideoNotesUpdate,
     VideoRowOut,
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/api/videos", tags=["videos"])
 @router.get("", response_model=list[VideoRowOut])
 def list_videos(
     channel_id: str | None = Query(default=None),
+    platform: PlatformFilter = Query(default="all"),
     content_type: ContentFilter = Query(default="all"),
     date_range: DateRangeFilter = Query(default="28d"),
     search: str | None = Query(default=None),
@@ -34,6 +36,7 @@ def list_videos(
     return get_enriched_videos(
         db,
         channel_id=channel_id,
+        platform=platform,
         content_type=content_type,
         date_range=date_range,
         search=search,

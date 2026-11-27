@@ -234,14 +234,34 @@ class Database:
     ) -> None:
         with self.transaction() as conn:
             conn.executescript(SCHEMA_SQL)
-            cols = {
-                row["name"]
-                for row in conn.execute("PRAGMA table_info(channels)").fetchall()
-            }
-            if "enabled" not in cols:
-                conn.execute(
-                    "ALTER TABLE channels ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"
-                )
+
+            def _ensure_column(table: str, col: str, ddl: str) -> None:
+                cols = {
+                    row["name"]
+                    for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+            _ensure_column("channels", "enabled", "INTEGER NOT NULL DEFAULT 1")
+            _ensure_column("channels", "platform", "TEXT NOT NULL DEFAULT 'youtube'")
+            _ensure_column("videos", "platform", "TEXT NOT NULL DEFAULT 'youtube'")
+            _ensure_column("videos", "canonical_clip_id", "TEXT")
+            _ensure_column("videos", "saves", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column("videos", "reach", "INTEGER")
+            _ensure_column("scheduled_videos", "platform", "TEXT NOT NULL DEFAULT 'youtube'")
+            _ensure_column("comments", "platform", "TEXT NOT NULL DEFAULT 'youtube'")
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_channels_platform ON channels(platform)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_videos_platform ON videos(platform)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_videos_canonical_clip ON videos(canonical_clip_id)"
+            )
+
             now = utc_now_iso()
             defaults = dict(DEFAULT_SETTINGS)
             if default_youtube_api_key:
@@ -293,17 +313,24 @@ class Database:
 
     # ── Channel helpers ───────────────────────────────────────────────
 
-    def list_channels(self) -> list[dict[str, Any]]:
+    def list_channels(self, *, platform: str | None = None) -> list[dict[str, Any]]:
+        params: list[Any] = []
+        where_sql = ""
+        if platform and platform != "all":
+            where_sql = "WHERE c.platform = ?"
+            params.append(platform)
         with self.connection() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT c.*,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id) AS video_count,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'short') AS shorts_count,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count
                 FROM channels c
+                {where_sql}
                 ORDER BY c.created_at ASC
-                """
+                """,
+                params,
             ).fetchall()
         return [self._serialize_channel(row) for row in rows]
 
@@ -327,6 +354,7 @@ class Database:
         channel_id: str,
         name: str,
         *,
+        platform: str | None = None,
         handle: str | None = None,
         avatar_url: str | None = None,
         add_source_type: str | None = None,
@@ -350,15 +378,16 @@ class Database:
                 conn.execute(
                     """
                     INSERT INTO channels (
-                        id, name, handle, avatar_url, source_types,
+                        id, name, platform, handle, avatar_url, source_types,
                         studio_session_path, session_status, session_message,
                         youtube_channel_id, uploads_playlist_id, api_enabled,
                         subscriber_count, total_views, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         channel_id,
                         name,
+                        platform or "youtube",
                         handle,
                         avatar_url,
                         json.dumps(sources),
@@ -383,6 +412,7 @@ class Database:
                     """
                     UPDATE channels SET
                         name = COALESCE(?, name),
+                        platform = COALESCE(?, platform),
                         handle = COALESCE(?, handle),
                         avatar_url = COALESCE(?, avatar_url),
                         source_types = ?,
@@ -399,6 +429,7 @@ class Database:
                     """,
                     (
                         name or None,
+                        platform,
                         handle,
                         avatar_url,
                         json.dumps(sources),
@@ -468,6 +499,7 @@ class Database:
     @staticmethod
     def _serialize_channel(row: sqlite3.Row) -> dict[str, Any]:
         item = dict(row)
+        item["platform"] = item.get("platform") or "youtube"
         item["source_types"] = json.loads(item.get("source_types") or "[]")
         item["api_enabled"] = bool(item.get("api_enabled"))
         item["enabled"] = bool(item.get("enabled", 1))
@@ -481,6 +513,8 @@ class Database:
         video_id: str,
         channel_id: str,
         title: str,
+        platform: str | None = None,
+        canonical_clip_id: str | None = None,
         description: str | None = None,
         thumbnail_url: str | None = None,
         published_at: str | None = None,
@@ -492,6 +526,8 @@ class Database:
         likes: int | None = None,
         comments: int | None = None,
         shares: int | None = None,
+        saves: int | None = None,
+        reach: int | None = None,
         watch_time_hours: float | None = None,
         subs_gained: int | None = None,
         subs_lost: int | None = None,
@@ -508,6 +544,7 @@ class Database:
     ) -> None:
         now = utc_now_iso()
         snap_ts = snapshot_time or now
+        resolved_platform = platform or "youtube"
         derived_swiped = (
             swiped_away_pct
             if swiped_away_pct is not None
@@ -524,7 +561,11 @@ class Database:
         )
         default_thumb = (
             thumbnail_url
-            or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+            or (
+                f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+                if resolved_platform == "youtube"
+                else None
+            )
         )
 
         with self.transaction() as conn:
@@ -533,22 +574,22 @@ class Database:
             ).fetchone()
 
             if existing is None:
-                resolved_type = content_type or "long_form"
+                resolved_type = content_type or ("short" if resolved_platform != "youtube" else "long_form")
                 conn.execute(
                     """
                     INSERT INTO videos (
-                        video_id, channel_id, title, description, thumbnail_url,
+                        video_id, channel_id, platform, canonical_clip_id, title, description, thumbnail_url,
                         published_at, duration_seconds, content_type,
                         views, realtime_views_48h, realtime_views_60m,
-                        likes, comments, shares, watch_time_hours,
+                        likes, comments, shares, saves, reach, watch_time_hours,
                         subs_gained, subs_lost, impressions, ctr_pct,
                         avd_seconds, avg_pct_viewed, viewed_pct, swiped_away_pct,
                         loop_pct, source, last_synced_at, created_at, updated_at
                     ) VALUES (
-                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?,
                         ?, ?, ?,
-                        ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
                         ?, ?, ?, ?,
                         ?, ?, ?, ?, ?
@@ -557,6 +598,8 @@ class Database:
                     (
                         video_id,
                         channel_id,
+                        resolved_platform,
+                        canonical_clip_id,
                         title or video_id,
                         description,
                         default_thumb,
@@ -569,6 +612,8 @@ class Database:
                         likes if likes is not None else 0,
                         comments if comments is not None else 0,
                         shares if shares is not None else 0,
+                        saves if saves is not None else 0,
+                        reach,
                         watch_time_hours if watch_time_hours is not None else 0.0,
                         subs_gained if subs_gained is not None else 0,
                         subs_lost if subs_lost is not None else 0,
@@ -586,9 +631,21 @@ class Database:
                     ),
                 )
             else:
+                if (
+                    views is not None
+                    and snapshot_time is None
+                    and source in ("studio_session", "youtube_api", "tiktok_session", "instagram_api")
+                ):
+                    resolved_views: int | None = max(
+                        int(views), int(existing["views"] or 0)
+                    )
+                else:
+                    resolved_views = views
                 conn.execute(
                     """
                     UPDATE videos SET
+                        platform = COALESCE(?, platform),
+                        canonical_clip_id = COALESCE(?, canonical_clip_id),
                         title = COALESCE(NULLIF(?, ''), title),
                         description = COALESCE(?, description),
                         thumbnail_url = COALESCE(?, thumbnail_url),
@@ -601,6 +658,8 @@ class Database:
                         likes = COALESCE(?, likes),
                         comments = COALESCE(?, comments),
                         shares = COALESCE(?, shares),
+                        saves = COALESCE(?, saves),
+                        reach = COALESCE(?, reach),
                         watch_time_hours = COALESCE(?, watch_time_hours),
                         subs_gained = COALESCE(?, subs_gained),
                         subs_lost = COALESCE(?, subs_lost),
@@ -617,18 +676,22 @@ class Database:
                     WHERE video_id = ?
                     """,
                     (
+                        platform,
+                        canonical_clip_id,
                         title,
                         description,
                         thumbnail_url,
                         published_at,
                         duration_seconds,
                         content_type,
-                        views,
+                        resolved_views,
                         realtime_views_48h,
                         realtime_views_60m,
                         likes,
                         comments,
                         shares,
+                        saves,
+                        reach,
                         watch_time_hours,
                         subs_gained,
                         subs_lost,
@@ -929,6 +992,7 @@ class Database:
         self,
         *,
         channel_id: str | None = None,
+        platform: str | None = None,
         video_id: str | None = None,
         hearted: bool | None = None,
         content_type: str | None = None,
@@ -939,6 +1003,9 @@ class Database:
         if channel_id and channel_id != "all":
             clauses.append("cm.channel_id = ?")
             params.append(channel_id)
+        if platform and platform != "all":
+            clauses.append("COALESCE(c.platform, cm.platform, 'youtube') = ?")
+            params.append(platform)
         if video_id:
             clauses.append("cm.video_id = ?")
             params.append(video_id)
@@ -953,9 +1020,10 @@ class Database:
         with self.connection() as conn:
             rows = conn.execute(
                 f"""
-                SELECT cm.*, v.title AS video_title
+                SELECT cm.*, v.title AS video_title, COALESCE(c.platform, cm.platform, 'youtube') AS platform
                 FROM comments cm
                 LEFT JOIN videos v ON v.video_id = cm.video_id
+                LEFT JOIN channels c ON c.id = cm.channel_id
                 {where_sql}
                 ORDER BY cm.updated_at DESC
                 LIMIT ?
@@ -994,7 +1062,7 @@ class Database:
     # ── Scheduled / Queued videos helpers ─────────────────────────────
 
     def replace_scheduled_videos(
-        self, channel_id: str, items: list[dict[str, Any]]
+        self, channel_id: str, items: list[dict[str, Any]], *, platform: str = "youtube"
     ) -> int:
         now = utc_now_iso()
         with self.transaction() as conn:
@@ -1005,10 +1073,11 @@ class Database:
                 conn.execute(
                     """
                     INSERT INTO scheduled_videos (
-                        video_id, channel_id, title, thumbnail_url,
+                        video_id, channel_id, platform, title, thumbnail_url,
                         duration_seconds, content_type, scheduled_for, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(video_id) DO UPDATE SET
+                        platform = excluded.platform,
                         title = excluded.title,
                         thumbnail_url = COALESCE(excluded.thumbnail_url, scheduled_videos.thumbnail_url),
                         duration_seconds = COALESCE(excluded.duration_seconds, scheduled_videos.duration_seconds),
@@ -1019,6 +1088,7 @@ class Database:
                     (
                         item["video_id"],
                         channel_id,
+                        item.get("platform") or platform,
                         item["title"],
                         item.get("thumbnail_url"),
                         item.get("duration_seconds"),
@@ -1030,17 +1100,21 @@ class Database:
         return len(items)
 
     def list_scheduled_videos(
-        self, channel_id: str | None = None
+        self, channel_id: str | None = None, *, platform: str | None = None
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
         params: list[Any] = []
-        where_sql = ""
         if channel_id and channel_id != "all":
-            where_sql = "WHERE sv.channel_id = ?"
+            clauses.append("sv.channel_id = ?")
             params.append(channel_id)
+        if platform and platform != "all":
+            clauses.append("COALESCE(c.platform, sv.platform, 'youtube') = ?")
+            params.append(platform)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self.connection() as conn:
             rows = conn.execute(
                 f"""
-                SELECT sv.*, c.name AS channel_name
+                SELECT sv.*, c.name AS channel_name, COALESCE(c.platform, sv.platform, 'youtube') AS platform
                 FROM scheduled_videos sv
                 JOIN channels c ON c.id = sv.channel_id
                 {where_sql}

@@ -237,10 +237,10 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       },
       {
         field: 'avg_pct_viewed',
-        headerName: 'Avg % Viewed',
+        headerName: 'Retention',
         description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
-        width: 118,
+        width: 108,
         renderCell: ({ value }) => (
           <Typography variant="body2" className="tabular-nums">
             {formatPercent(value as number | null)}
@@ -312,10 +312,10 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       },
       {
         field: 'avg_pct_viewed',
-        headerName: 'Avg %',
+        headerName: 'Retention',
         description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
-        width: 86,
+        width: 98,
         renderCell: ({ value }) => (
           <Typography variant="body2" className="tabular-nums">
             {formatPercent(value as number | null)}
@@ -399,7 +399,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       ...baseStart,
       shortsCols[0], // VVSA
       longFormCols[1], // CTR
-      shortsCols[1], // Avg % Viewed
+      shortsCols[1], // Retention
       longFormCols[2], // AVD
       ...tailCols,
     ];

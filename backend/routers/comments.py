@@ -6,7 +6,14 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.database import Database
-from backend.models import CommentHeartRequest, CommentOut, CommentSyncRequest, ContentFilter, DateRangeFilter
+from backend.models import (
+    CommentHeartRequest,
+    CommentOut,
+    CommentSyncRequest,
+    ContentFilter,
+    DateRangeFilter,
+    PlatformFilter,
+)
 from backend.providers.base import SessionExpiredError
 from backend.routers.deps import get_db, get_sync_service
 from backend.services.sync_service import SyncService
@@ -49,6 +56,7 @@ def _within_date_range(published_text: str | None, date_range: DateRangeFilter) 
 @router.get("", response_model=list[CommentOut])
 def list_comments(
     channel_id: str | None = Query(default=None),
+    platform: PlatformFilter = Query(default="all"),
     video_id: str | None = Query(default=None),
     hearted: bool | None = Query(default=None),
     content_type: ContentFilter = Query(default="all"),
@@ -58,6 +66,7 @@ def list_comments(
 ) -> list[CommentOut]:
     rows = db.list_comments(
         channel_id=channel_id,
+        platform=platform,
         video_id=video_id,
         hearted=hearted,
         content_type=content_type,

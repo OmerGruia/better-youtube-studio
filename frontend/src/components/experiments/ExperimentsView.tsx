@@ -266,8 +266,8 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 2 }}>
                     {contentType === 'long_form'
-                      ? 'Avg % Viewed and CTR across variants'
-                      : 'VVSA (Viewed %) and Avg % Viewed across variants'}
+                      ? 'Retention and CTR across variants'
+                      : 'VVSA (Viewed %) and Retention across variants'}
                   </Typography>
                   <Box sx={{ width: '100%', height: 260 }}>
                     <ResponsiveContainer width="100%" height="100%">
@@ -306,7 +306,7 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                         )}
                         <Bar
                           dataKey="avg_pct_viewed"
-                          name="Avg % Viewed"
+                          name="Avg Retention %"
                           fill="#A78BFA"
                           radius={[4, 4, 0, 0]}
                         />
@@ -346,7 +346,7 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                     <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>
                       <MuiTooltip title={METRIC_TOOLTIPS.avgPctViewed} arrow placement="top">
                         <span style={{ cursor: 'help', textDecoration: 'underline dotted rgba(161,161,170,0.45)', textUnderlineOffset: 3 }}>
-                          Avg % Viewed
+                          Avg Retention
                         </span>
                       </MuiTooltip>
                     </TableCell>

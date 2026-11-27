@@ -17,6 +17,7 @@ import {
   CalendarClock,
   Film,
   FlaskConical,
+  Layers,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -37,6 +38,7 @@ interface AppShellProps {
 
 const NAV_ITEMS: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} strokeWidth={1.75} /> },
+  { id: 'cross_platform', label: 'Cross-Platform', icon: <Layers size={16} strokeWidth={1.75} /> },
   { id: 'videos', label: 'Videos & Shorts', icon: <Film size={16} strokeWidth={1.75} /> },
   { id: 'comments', label: 'Comments', icon: <MessageSquare size={16} strokeWidth={1.75} /> },
   { id: 'experiments', label: 'A/B Experiments', icon: <FlaskConical size={16} strokeWidth={1.75} /> },
@@ -99,7 +101,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           justifyContent: isCollapsed ? 'center' : 'space-between',
           gap: 1,
           px: isCollapsed ? 1 : 1.75,
-          height: 56,
+          pt: 'env(safe-area-inset-top, 0px)',
+          minHeight: 'calc(56px + env(safe-area-inset-top, 0px))',
           flexShrink: 0,
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
         }}
@@ -238,7 +241,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
         </Box>
       ) : (
-        <Box sx={{ p: 2 }}>
+        <Box sx={{ p: 2, pb: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }}>
           <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 0.5 }}>
             Workspace
           </Typography>

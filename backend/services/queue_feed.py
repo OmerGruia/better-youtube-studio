@@ -70,25 +70,28 @@ async def load_external_queue_feed(
     data_dir: Path,
     *,
     channel_id: str | None = None,
+    platform: str = "all",
 ) -> QueueFeedResponse:
-    """Combine YouTube Studio scheduled uploads with optional external JSON/HTTP queue feed."""
+    """Combine Studio/TikTok/IG scheduled uploads with optional external JSON/HTTP queue feed."""
     fetched_at = utc_now_iso()
-    studio_rows = db.list_scheduled_videos(channel_id=channel_id)
+    studio_rows = db.list_scheduled_videos(channel_id=channel_id, platform=platform)
     items: list[QueueItemOut] = []
     seen_video_ids: set[str] = set()
 
     for r in studio_rows:
         vid = r["video_id"]
+        plat = str(r.get("platform") or "youtube")
         seen_video_ids.add(vid)
         items.append(
             QueueItemOut(
                 id=vid,
                 video_id=vid,
+                platform=plat,  # type: ignore[arg-type]
                 title=r["title"],
                 channel_id=r["channel_id"],
                 channel_name=r.get("channel_name"),
                 thumbnail_url=r.get("thumbnail_url")
-                or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                or (f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if plat == "youtube" else None),
                 content_type=r.get("content_type") or "short",
                 status="scheduled",
                 scheduled_for=r["scheduled_for"],

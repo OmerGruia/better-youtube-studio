@@ -15,6 +15,7 @@ class SessionExpiredError(RuntimeError):
 class NormalizedChannel:
     channel_id: str
     name: str
+    platform: Literal["youtube", "tiktok", "instagram"] = "youtube"
     handle: str | None = None
     avatar_url: str | None = None
     youtube_channel_id: str | None = None
@@ -28,6 +29,8 @@ class NormalizedVideo:
     video_id: str
     channel_id: str
     title: str
+    platform: Literal["youtube", "tiktok", "instagram"] = "youtube"
+    canonical_clip_id: str | None = None
     description: str | None = None
     thumbnail_url: str | None = None
     published_at: str | None = None
@@ -39,6 +42,8 @@ class NormalizedVideo:
     likes: int | None = None
     comments: int | None = None
     shares: int | None = None
+    saves: int | None = None
+    reach: int | None = None
     watch_time_hours: float | None = None
     subs_gained: int | None = None
     subs_lost: int | None = None

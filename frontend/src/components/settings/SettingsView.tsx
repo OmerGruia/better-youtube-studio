@@ -33,6 +33,7 @@ import { api } from '../../api/client';
 import type { AppSettings, Channel, SyncStatus } from '../../api/types';
 import { formatRelativeTime } from '../../utils/format';
 import { ConnectOnboarding } from '../onboarding/ConnectOnboarding';
+import { PlatformBadge } from '../common/PlatformBadge';
 
 interface SettingsViewProps {
   channels: Channel[];
@@ -173,6 +174,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 >
                   <Box sx={{ minWidth: 0 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <PlatformBadge platform={ch.platform} compact />
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {ch.name}
                       </Typography>

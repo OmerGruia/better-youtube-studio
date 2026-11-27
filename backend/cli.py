@@ -22,6 +22,10 @@ from backend.providers.studio_session import (
     StudioSessionProvider,
     interactive_studio_login,
 )
+from backend.providers.tiktok_session import (
+    TikTokStudioProvider,
+    interactive_tiktok_login,
+)
 from backend.services.sync_service import SyncService
 
 
@@ -77,10 +81,40 @@ def cmd_import_csv(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tiktok_login(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    db = Database(cfg.db_path)
+
+    print(f"Launching interactive TikTok Studio login for account '{args.account}'...")
+    saved_path, detected_handle = interactive_tiktok_login(args.account, cfg.sessions_dir)
+    channel_id = args.channel_id or f"tiktok-{_slugify(args.account)}"
+    portable_session_path = f"sessions/{saved_path.name}"
+
+    db.upsert_channel(
+        channel_id,
+        args.name or detected_handle or args.account,
+        platform="tiktok",
+        handle=detected_handle,
+        add_source_type="tiktok_session",
+        studio_session_path=portable_session_path,
+        session_status="active",
+        session_message="Authenticated via local tiktok-login CLI.",
+    )
+    print(f"\nSaved TikTok Playwright storage_state to: {saved_path}")
+    if detected_handle:
+        print(f"Detected TikTok Handle: {detected_handle}")
+    print(f"Registered TikTok account '{args.name or args.account}' (id={channel_id}) in {cfg.db_path}")
+    return 0
+
+
 def cmd_sync(args: argparse.Namespace) -> int:
     cfg = load_config()
     db = Database(cfg.db_path)
-    service = SyncService(db, studio_provider=StudioSessionProvider(data_dir=cfg.data_dir))
+    service = SyncService(
+        db,
+        studio_provider=StudioSessionProvider(data_dir=cfg.data_dir),
+        tiktok_provider=TikTokStudioProvider(data_dir=cfg.data_dir),
+    )
     results = asyncio.run(service.sync_all(channel_id=args.channel_id, tier=args.tier))
     print(json.dumps(results, indent=2))
     return 0
@@ -102,6 +136,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_login.add_argument("--channel-id", default=None, help="Existing local channel ID to attach session to")
     p_login.add_argument("--youtube-channel-id", default=None, help="Optional UC... YouTube channel ID")
     p_login.set_defaults(func=cmd_login)
+
+    p_tt = sub.add_parser(
+        "tiktok-login",
+        help="Open Chrome to sign into TikTok Studio and save Playwright storage_state.json",
+    )
+    p_tt.add_argument("--account", required=True, help="Account slug/label (e.g. sirgru)")
+    p_tt.add_argument("--name", default=None, help="Display account name")
+    p_tt.add_argument("--channel-id", default=None, help="Existing local channel ID to attach session to")
+    p_tt.set_defaults(func=cmd_tiktok_login)
 
     p_csv = sub.add_parser(
         "import-csv",

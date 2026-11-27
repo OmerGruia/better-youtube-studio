@@ -7,6 +7,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+PlatformType = Literal["youtube", "tiktok", "instagram"]
+PlatformFilter = Literal["all", "youtube", "tiktok", "instagram"]
 ContentFilter = Literal["all", "short", "long_form"]
 DateRangeFilter = Literal["7d", "28d", "90d", "all"]
 SyncTier = Literal["manual", "live_pulse", "deep_studio", "historical"]
@@ -15,6 +17,7 @@ SyncTier = Literal["manual", "live_pulse", "deep_studio", "historical"]
 class ChannelOut(BaseModel):
     id: str
     name: str
+    platform: PlatformType = "youtube"
     handle: str | None = None
     avatar_url: str | None = None
     source_types: list[str] = Field(default_factory=list)
@@ -48,6 +51,7 @@ class ChannelToggleRequest(BaseModel):
 
 class CookieImportRequest(BaseModel):
     account_name: str = Field(..., min_length=1, max_length=100)
+    platform: PlatformType = "youtube"
     channel_id: str | None = None
     youtube_channel_id: str | None = None
     cookies_json: Any
@@ -81,6 +85,8 @@ class VideoRowOut(BaseModel):
     video_id: str
     channel_id: str
     channel_name: str
+    platform: PlatformType = "youtube"
+    canonical_clip_id: str | None = None
     title: str
     thumbnail_url: str | None = None
     published_at: str | None = None
@@ -93,6 +99,8 @@ class VideoRowOut(BaseModel):
     likes: int
     comments: int
     shares: int
+    saves: int = 0
+    reach: int | None = None
     watch_time_hours: float
     subs_gained: int
     impressions: int | None = None
@@ -140,12 +148,27 @@ class MetadataBulkRequest(BaseModel):
     replace_tags: bool = False
 
 
+class PlatformSummaryOut(BaseModel):
+    platform: PlatformType
+    channel_count: int = 0
+    subscribers: int = 0
+    video_count: int = 0
+    total_views: int = 0
+    total_likes: int = 0
+    total_comments: int = 0
+    total_shares: int = 0
+    total_saves: int = 0
+    avg_pct_viewed: float | None = None
+
+
 class KpiSummary(BaseModel):
     total_views: int = 0
     total_watch_hours: float = 0.0
     total_subs_gained: int = 0
     total_subscribers: int | None = None
     total_comments: int = 0
+    total_shares: int = 0
+    total_saves: int = 0
     avg_viewed_pct: float | None = None
     avg_pct_viewed: float | None = None
     avg_ctr_pct: float | None = None
@@ -154,6 +177,46 @@ class KpiSummary(BaseModel):
     shorts_count: int = 0
     long_form_count: int = 0
     breakout_count: int = 0
+    platform_breakdown: list[PlatformSummaryOut] = Field(default_factory=list)
+
+
+class CrossPlatformEntryOut(BaseModel):
+    platform: PlatformType
+    video_id: str
+    channel_id: str
+    channel_name: str
+    title: str
+    views: int = 0
+    likes: int = 0
+    comments: int = 0
+    shares: int = 0
+    saves: int = 0
+    avg_pct_viewed: float | None = None
+    viewed_pct: float | None = None
+    outlier_score: float | None = None
+    published_at: str | None = None
+
+
+class CrossPlatformClipOut(BaseModel):
+    clip_key: str
+    canonical_clip_id: str | None = None
+    title: str
+    thumbnail_url: str | None = None
+    total_views: int = 0
+    total_likes: int = 0
+    total_comments: int = 0
+    total_shares: int = 0
+    total_saves: int = 0
+    platform_count: int = 0
+    winning_platform: PlatformType | None = None
+    published_at: str | None = None
+    platforms: dict[str, CrossPlatformEntryOut] = Field(default_factory=dict)
+
+
+class CrossPlatformResponse(BaseModel):
+    platform_totals: list[PlatformSummaryOut] = Field(default_factory=list)
+    clips: list[CrossPlatformClipOut] = Field(default_factory=list)
+    matched_multi_platform_count: int = 0
 
 
 class DailyTrendPoint(BaseModel):
@@ -249,6 +312,7 @@ class SettingsUpdateRequest(BaseModel):
 class QueueItemOut(BaseModel):
     id: str
     title: str
+    platform: PlatformType = "youtube"
     channel_name: str | None = None
     channel_id: str | None = None
     thumbnail_url: str | None = None
@@ -275,6 +339,7 @@ class QueueFeedResponse(BaseModel):
 class CommentOut(BaseModel):
     comment_id: str
     channel_id: str
+    platform: PlatformType = "youtube"
     video_id: str | None = None
     video_title: str | None = None
     author_name: str

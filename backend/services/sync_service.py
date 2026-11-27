@@ -11,6 +11,7 @@ from backend.analytics import parse_iso_dt
 from backend.database import Database, utc_now_iso
 from backend.providers.base import ProviderSyncResult, SessionExpiredError
 from backend.providers.studio_session import StudioSessionProvider
+from backend.providers.tiktok_session import TikTokStudioProvider
 from backend.providers.youtube_api import YouTubeApiProvider
 
 logger = logging.getLogger(__name__)
@@ -51,9 +52,13 @@ class SyncService:
         db: Database,
         *,
         studio_provider: StudioSessionProvider | None = None,
+        tiktok_provider: TikTokStudioProvider | None = None,
     ) -> None:
         self.db = db
         self.studio_provider = studio_provider or StudioSessionProvider()
+        self.tiktok_provider = tiktok_provider or TikTokStudioProvider(
+            data_dir=self.studio_provider.data_dir
+        )
         self._lock = asyncio.Lock()
         self._is_syncing = False
 
@@ -77,6 +82,7 @@ class SyncService:
             self.db.upsert_channel(
                 channel_id,
                 ch.name,
+                platform=ch.platform,
                 handle=ch.handle,
                 avatar_url=ch.avatar_url,
                 add_source_type=result.provider,
@@ -93,6 +99,8 @@ class SyncService:
             self.db.upsert_video(
                 video_id=v.video_id,
                 channel_id=channel_id,
+                platform=v.platform,
+                canonical_clip_id=v.canonical_clip_id,
                 title=v.title,
                 description=v.description,
                 thumbnail_url=v.thumbnail_url,
@@ -105,6 +113,8 @@ class SyncService:
                 likes=v.likes,
                 comments=v.comments,
                 shares=v.shares,
+                saves=v.saves,
+                reach=v.reach,
                 watch_time_hours=v.watch_time_hours,
                 subs_gained=v.subs_gained,
                 subs_lost=v.subs_lost,
@@ -143,12 +153,14 @@ class SyncService:
                 avg_pct_viewed=d.avg_pct_viewed,
             )
 
-        if result.provider == "studio_session" and result.scheduled_videos_fetched:
+        if result.provider in ("studio_session", "tiktok_session") and result.scheduled_videos_fetched:
+            sched_platform = "tiktok" if result.provider == "tiktok_session" else "youtube"
             self.db.replace_scheduled_videos(
                 channel_id,
                 [
                     {
                         "video_id": sv.video_id,
+                        "platform": sched_platform,
                         "title": sv.title,
                         "thumbnail_url": sv.thumbnail_url,
                         "duration_seconds": sv.duration_seconds,
@@ -157,6 +169,7 @@ class SyncService:
                     }
                     for sv in result.scheduled_videos
                 ],
+                platform=sched_platform,
             )
 
         return videos_updated, snapshots_recorded
@@ -179,6 +192,75 @@ class SyncService:
                 "snapshots_recorded": 0,
                 "message": "Channel is disabled; skipping sync.",
             }
+
+        platform = channel.get("platform") or "youtube"
+        now_iso = utc_now_iso()
+
+        # Route TikTok channels directly to TikTokStudioProvider
+        if platform == "tiktok":
+            if not channel.get("studio_session_path"):
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "skipped",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": "No TikTok Studio session attached.",
+                }
+            run_id = self.db.create_sync_run(channel_id, tier, "tiktok_session")
+            try:
+                res = await self.tiktok_provider.fetch_channel_data(channel, tier=tier)
+                updated, snaps = self._persist_provider_result(channel_id, res)
+                self.db.update_channel_sync_meta(
+                    channel_id,
+                    last_synced_at=now_iso,
+                    last_deep_synced_at=now_iso if tier in ("manual", "deep_studio", "historical") else None,
+                    session_status="active",
+                    session_message="TikTok Studio session active.",
+                )
+                msg = "; ".join(res.warnings) if res.warnings else f"Synced {updated} video(s) via TikTok Studio"
+                self.db.finish_sync_run(
+                    run_id,
+                    status="partial" if res.warnings else "success",
+                    videos_updated=updated,
+                    snapshots_recorded=snaps,
+                    message=msg,
+                )
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "success",
+                    "videos_updated": updated,
+                    "snapshots_recorded": snaps,
+                    "message": msg,
+                }
+            except SessionExpiredError as exc:
+                self.db.update_channel_sync_meta(
+                    channel_id,
+                    session_status="expired",
+                    session_message=str(exc),
+                )
+                self.db.finish_sync_run(run_id, status="session_expired", message=str(exc))
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "session_expired",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": str(exc),
+                }
+            except Exception as exc:
+                logger.warning("TikTok Studio sync failed for %s: %s", channel_id, exc)
+                self.db.finish_sync_run(run_id, status="error", message=str(exc))
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "error",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": f"TikTok sync error: {exc}",
+                }
+
         settings = self.db.get_settings()
         api_key = settings.get("youtube_api_key", "").strip()
         channel_videos = self._get_channel_videos(channel_id)
@@ -196,7 +278,6 @@ class SyncService:
         total_snapshots = 0
         messages: list[str] = []
         statuses: list[str] = []
-        now_iso = utc_now_iso()
 
         # 1. YouTube Data API v3 (fast, zero-risk live pulse + metadata discovery)
         can_use_api = bool(api_key or use_api_override) and (

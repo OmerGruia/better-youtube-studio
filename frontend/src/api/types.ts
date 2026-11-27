@@ -1,10 +1,20 @@
+export type PlatformType = 'youtube' | 'tiktok' | 'instagram';
+export type PlatformFilter = 'all' | PlatformType;
 export type ContentFilter = 'all' | 'short' | 'long_form';
 export type DateRangeFilter = '7d' | '28d' | '90d' | 'all';
-export type NavView = 'overview' | 'videos' | 'comments' | 'experiments' | 'queue' | 'settings';
+export type NavView =
+  | 'overview'
+  | 'cross_platform'
+  | 'videos'
+  | 'comments'
+  | 'experiments'
+  | 'queue'
+  | 'settings';
 
 export interface Channel {
   id: string;
   name: string;
+  platform: PlatformType;
   handle: string | null;
   avatar_url: string | null;
   source_types: string[];
@@ -53,6 +63,8 @@ export interface VideoRow {
   video_id: string;
   channel_id: string;
   channel_name: string;
+  platform: PlatformType;
+  canonical_clip_id?: string | null;
   title: string;
   thumbnail_url: string | null;
   published_at: string | null;
@@ -65,6 +77,8 @@ export interface VideoRow {
   likes: number;
   comments: number;
   shares: number;
+  saves?: number;
+  reach?: number | null;
   watch_time_hours: number;
   subs_gained: number;
   impressions: number | null;
@@ -92,12 +106,27 @@ export interface VideoDetail extends VideoRow {
   channel_30d_median_views: number | null;
 }
 
+export interface PlatformSummary {
+  platform: PlatformType;
+  channel_count: number;
+  subscribers: number;
+  video_count: number;
+  total_views: number;
+  total_likes: number;
+  total_comments: number;
+  total_shares: number;
+  total_saves: number;
+  avg_pct_viewed: number | null;
+}
+
 export interface KpiSummary {
   total_views: number;
   total_watch_hours: number;
   total_subs_gained: number;
   total_subscribers: number | null;
   total_comments: number;
+  total_shares?: number;
+  total_saves?: number;
   avg_viewed_pct: number | null;
   avg_pct_viewed: number | null;
   avg_ctr_pct: number | null;
@@ -106,6 +135,46 @@ export interface KpiSummary {
   shorts_count: number;
   long_form_count: number;
   breakout_count: number;
+  platform_breakdown?: PlatformSummary[];
+}
+
+export interface CrossPlatformEntry {
+  platform: PlatformType;
+  video_id: string;
+  channel_id: string;
+  channel_name: string;
+  title: string;
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  avg_pct_viewed: number | null;
+  viewed_pct: number | null;
+  outlier_score: number | null;
+  published_at: string | null;
+}
+
+export interface CrossPlatformClip {
+  clip_key: string;
+  canonical_clip_id: string | null;
+  title: string;
+  thumbnail_url: string | null;
+  total_views: number;
+  total_likes: number;
+  total_comments: number;
+  total_shares: number;
+  total_saves: number;
+  platform_count: number;
+  winning_platform: PlatformType | null;
+  published_at: string | null;
+  platforms: Partial<Record<PlatformType, CrossPlatformEntry>>;
+}
+
+export interface CrossPlatformResponse {
+  platform_totals: PlatformSummary[];
+  clips: CrossPlatformClip[];
+  matched_multi_platform_count: number;
 }
 
 export interface DailyTrendPoint {
@@ -189,6 +258,7 @@ export interface AppSettings {
 export interface QueueItem {
   id: string;
   title: string;
+  platform?: PlatformType;
   channel_name: string | null;
   channel_id: string | null;
   thumbnail_url?: string | null;
@@ -233,6 +303,7 @@ export interface CsvImportResult {
 export interface CommentItem {
   comment_id: string;
   channel_id: string;
+  platform?: PlatformType;
   video_id: string | null;
   video_title: string | null;
   author_name: string;

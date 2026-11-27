@@ -9,6 +9,8 @@ import {
   Grid,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import {
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import type { PlatformType } from '../../api/types';
 
 interface ConnectOnboardingProps {
   onConnected: () => void;
@@ -40,6 +43,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   const [csvSuccess, setCsvSuccess] = useState<string | null>(null);
 
   // Cookie JSON state
+  const [cookiePlatform, setCookiePlatform] = useState<PlatformType>('youtube');
   const [cookieAccount, setCookieAccount] = useState('');
   const [cookieYtId, setCookieYtId] = useState('');
   const [cookieRaw, setCookieRaw] = useState('');
@@ -52,7 +56,10 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   const [apiBusy, setApiBusy] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const cliCommand = '.venv/bin/python -m backend.cli login --account main-channel';
+  const cliCommand =
+    cookiePlatform === 'tiktok'
+      ? '.venv/bin/python -m backend.cli tiktok-login --account sirgru'
+      : '.venv/bin/python -m backend.cli login --account main-channel';
 
   const refreshAll = async () => {
     await qc.invalidateQueries();
@@ -107,7 +114,8 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
       const parsed = JSON.parse(cookieRaw);
       await api.importCookies({
         account_name: cookieAccount.trim(),
-        youtube_channel_id: cookieYtId.trim() || undefined,
+        platform: cookiePlatform,
+        youtube_channel_id: cookiePlatform === 'youtube' ? cookieYtId.trim() || undefined : undefined,
         cookies_json: parsed,
       });
       await refreshAll();
@@ -232,13 +240,26 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
         <Grid item xs={12} md={4}>
           <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Terminal size={18} color="#A78BFA" strokeWidth={1.75} aria-hidden="true" />
-                <Typography variant="h6">YouTube Studio Session</Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Terminal size={18} color="#A78BFA" strokeWidth={1.75} aria-hidden="true" />
+                  <Typography variant="h6">Studio / Platform Session</Typography>
+                </Box>
+                <ToggleButtonGroup
+                  exclusive
+                  size="small"
+                  value={cookiePlatform}
+                  onChange={(_, val) => {
+                    if (val) setCookiePlatform(val as PlatformType);
+                  }}
+                >
+                  <ToggleButton value="youtube" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>YT</ToggleButton>
+                  <ToggleButton value="tiktok" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>TikTok</ToggleButton>
+                  <ToggleButton value="instagram" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>IG</ToggleButton>
+                </ToggleButtonGroup>
               </Box>
               <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
-                Unlocks Studio-only Shorts &amp; Long-form metrics (VVSA, Impressions, CTR, AVD,
-                Realtime). Sign in locally or import exported cookie JSON.
+                Connect YouTube Studio, TikTok Studio, or Instagram sessions via local Chrome login or imported cookie JSON.
               </Typography>
 
               <Box

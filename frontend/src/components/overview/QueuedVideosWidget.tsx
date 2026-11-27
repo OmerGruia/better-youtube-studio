@@ -3,6 +3,7 @@ import { Box, Card, CardContent, Chip, Typography } from '@mui/material';
 import { CalendarClock, Clock } from 'lucide-react';
 import type { QueueFeedResponse, WidgetHeight, WidgetSize } from '../../api/types';
 import { formatCountdown, formatReleaseDateTime } from '../../utils/format';
+import { PlatformBadge } from '../common/PlatformBadge';
 
 interface QueuedVideosWidgetProps {
   queueData?: QueueFeedResponse;
@@ -135,6 +136,7 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
                       {item.title}
                     </Typography>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.2 }}>
+                      <PlatformBadge platform={item.platform} compact />
                       <Typography
                         component="span"
                         sx={{

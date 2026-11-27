@@ -104,3 +104,80 @@ def test_outlier_score_badges_and_velocity_curve(db: Database) -> None:
     assert variants["tight"].avg_views > variants["wide"].avg_views
     assert variants["tight"].avg_viewed_pct is not None
     assert variants["tight"].avg_viewed_pct > variants["wide"].avg_viewed_pct
+
+
+def test_lagging_view_count_never_overwrites_or_sawtooths_velocity_curve(
+    db: Database,
+) -> None:
+    db.upsert_channel("ch_live", "Live Channel")
+    now = datetime(2026, 11, 27, 14, 0, 0, tzinfo=timezone.utc)
+    pub = now - timedelta(hours=2)
+
+    # 1. Earlier lagging externalViewCount snapshot at 86m
+    db.upsert_video(
+        video_id="short_live",
+        channel_id="ch_live",
+        title="Fresh Short",
+        published_at=pub.isoformat(),
+        content_type="short",
+        views=422,
+        source="studio_session",
+        snapshot_time=(pub + timedelta(minutes=86)).isoformat(),
+    )
+    # 2. Realtime hub_overview sync at 90m + backfilled smooth realtime history
+    db.upsert_video(
+        video_id="short_live",
+        channel_id="ch_live",
+        title="Fresh Short",
+        published_at=pub.isoformat(),
+        content_type="short",
+        views=601,
+        source="studio_session",
+        snapshot_time=(pub + timedelta(minutes=90)).isoformat(),
+    )
+    db.upsert_historical_snapshots(
+        "short_live",
+        "ch_live",
+        [
+            ((pub + timedelta(minutes=60)).isoformat(), 192),
+            ((pub + timedelta(minutes=75)).isoformat(), 462),
+            ((pub + timedelta(minutes=85)).isoformat(), 566),
+            ((pub + timedelta(minutes=90)).isoformat(), 601),
+        ],
+        source="studio_session_history",
+    )
+    # 3. Subsequent live lagging externalViewCount (snapshot_time=None) must NOT overwrite 601
+    db.upsert_video(
+        video_id="short_live",
+        channel_id="ch_live",
+        title="Fresh Short",
+        published_at=pub.isoformat(),
+        content_type="short",
+        views=492,
+        source="studio_session",
+    )
+    mid_detail = get_video_detail(db, "short_live", now=now)
+    assert mid_detail is not None
+    assert mid_detail.views == 601
+
+    # 4. Newer realtime pull reaches 926
+    db.upsert_video(
+        video_id="short_live",
+        channel_id="ch_live",
+        title="Fresh Short",
+        published_at=pub.isoformat(),
+        content_type="short",
+        views=926,
+        source="studio_session",
+        snapshot_time=(pub + timedelta(minutes=112)).isoformat(),
+    )
+
+    detail = get_video_detail(db, "short_live", now=now)
+    assert detail is not None
+    assert detail.views == 926
+    curve_views = [p.views for p in detail.velocity_curve]
+    # Strictly non-decreasing — no 566 -> 422 or 601 -> 492 dips
+    assert curve_views == sorted(curve_views)
+    assert 422 not in curve_views
+    assert 492 not in curve_views
+    assert curve_views[-1] == 926

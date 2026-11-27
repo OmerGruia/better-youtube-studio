@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { ContentFilter, DateRangeFilter, VideoDetail, VideoRow } from '../api/types';
+import type { CommentItem, ContentFilter, DateRangeFilter, VideoDetail, VideoRow } from '../api/types';
 
 export function useChannels() {
   return useQuery({
@@ -75,6 +75,41 @@ export function useSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
+  });
+}
+
+export function useComments(filters: { channel_id?: string; video_id?: string; hearted?: boolean }) {
+  return useQuery({
+    queryKey: ['comments', filters],
+    queryFn: () => api.listComments(filters),
+  });
+}
+
+export function useSyncComments() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { channel_id?: string; video_id?: string }) =>
+      api.syncComments(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['comments'] });
+    },
+  });
+}
+
+export function useHeartComment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ commentId, heart }: { commentId: string; heart: boolean }) =>
+      api.heartComment(commentId, heart),
+    onMutate: async ({ commentId, heart }) => {
+      await qc.cancelQueries({ queryKey: ['comments'] });
+      qc.setQueriesData<CommentItem[]>({ queryKey: ['comments'] }, (rows) =>
+        rows?.map((c) => (c.comment_id === commentId ? { ...c, is_hearted: heart } : c)),
+      );
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['comments'] });
+    },
   });
 }
 

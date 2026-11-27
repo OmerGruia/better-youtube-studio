@@ -11,6 +11,7 @@ from backend.database import Database
 from backend.providers.base import ProviderSyncResult, SessionExpiredError
 from backend.providers.studio_session import (
     StudioSessionProvider,
+    extract_studio_comments,
     extract_studio_metrics_from_payloads,
     extract_video_hub_overview,
     resolve_session_path,
@@ -333,3 +334,41 @@ def test_extract_video_hub_overview_cards_and_historical_curve() -> None:
     assert hv.viewed_pct == 56.4
     assert hv.swiped_away_pct == 43.6
     assert len(hv.historical_snapshots) == 13
+
+
+def test_extract_studio_comments_parses_heart_and_video_id() -> None:
+    payload = {
+        "items": [
+            {
+                "commentThreadRenderer": {
+                    "comment": {
+                        "commentRenderer": {
+                            "commentId": "UgyTestComment123",
+                            "authorText": {"simpleText": "@viewer"},
+                            "authorThumbnail": {"thumbnails": [{"url": "https://yt3.ggpht.com/avatar.jpg"}]},
+                            "contentText": {"runs": [{"text": "Great Short!"}]},
+                            "publishedTimeText": {"simpleText": "2 hours ago"},
+                            "voteCount": {"simpleText": "14"},
+                            "videoThumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/OqsOCLwJXZw/hqdefault.jpg"}]},
+                            "actionButtons": {
+                                "commentActionButtonsRenderer": {
+                                    "creatorHeart": {
+                                        "creatorHeartRenderer": {"isHearted": True}
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        ]
+    }
+    parsed = extract_studio_comments([payload], "studio-main")
+    assert len(parsed) == 1
+    c = parsed[0]
+    assert c["comment_id"] == "UgyTestComment123"
+    assert c["video_id"] == "OqsOCLwJXZw"
+    assert c["author_name"] == "@viewer"
+    assert c["text"] == "Great Short!"
+    assert c["like_count"] == 14
+    assert c["is_hearted"] is True

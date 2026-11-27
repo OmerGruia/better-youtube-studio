@@ -1194,6 +1194,268 @@ class StudioSessionProvider(DataProvider):
         hv = extract_video_hub_overview(hub_payloads[-1], video_id, channel["id"])
         return ProviderSyncResult(provider=self.name, videos=[hv])
 
+    async def fetch_comments(
+        self,
+        channel: dict[str, Any],
+        *,
+        video_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch comments from YouTube Studio (channel inbox or specific video)."""
+        session_path_raw = channel.get("studio_session_path")
+        if not session_path_raw:
+            raise SessionExpiredError("No YouTube Studio session configured for this channel.")
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        if not session_path.exists():
+            raise SessionExpiredError(f"Studio session file missing: {session_path.name}.")
+
+        from playwright.async_api import async_playwright
+
+        captured: list[dict[str, Any]] = []
+        uc_cid = channel.get("youtube_channel_id")
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            context = await browser.new_context(
+                storage_state=str(session_path),
+                viewport={"width": 1440, "height": 900},
+                user_agent=MODERN_CHROME_UA,
+            )
+            page = await context.new_page()
+
+            async def _capture(resp: Any) -> None:
+                if "youtubei/v1/comment/get_comments" in resp.url and resp.status == 200:
+                    try:
+                        d = await resp.json()
+                        if isinstance(d, dict):
+                            captured.append(d)
+                    except Exception:
+                        pass
+
+            page.on("response", _capture)
+            try:
+                if video_id:
+                    target_url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
+                elif uc_cid and str(uc_cid).startswith("UC"):
+                    target_url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
+                else:
+                    target_url = "https://studio.youtube.com"
+
+                await page.goto(target_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                await page.wait_for_timeout(5200)
+                await self._dismiss_browser_interstitial_if_present(page)
+                cur = page.url.lower()
+                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                    raise SessionExpiredError("YouTube Studio session expired.")
+
+                if not video_id and not uc_cid:
+                    m = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
+                    if m:
+                        await page.goto(
+                            f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter=%5B%5D",
+                            wait_until="domcontentloaded",
+                            timeout=self.timeout_ms,
+                        )
+                        await page.wait_for_timeout(5200)
+
+                try:
+                    await context.storage_state(path=str(session_path))
+                except Exception:
+                    pass
+            finally:
+                await context.close()
+                await browser.close()
+
+        return extract_studio_comments(captured, channel["id"], default_video_id=video_id)
+
+    async def toggle_heart_comment(
+        self,
+        channel: dict[str, Any],
+        *,
+        comment_id: str,
+        comment_text: str,
+        video_id: str | None = None,
+        heart: bool = True,
+    ) -> bool:
+        """Toggle Creator Heart on a comment inside YouTube Studio using the saved session."""
+        session_path_raw = channel.get("studio_session_path")
+        if not session_path_raw:
+            raise SessionExpiredError("No YouTube Studio session configured for this channel.")
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        if not session_path.exists():
+            raise SessionExpiredError(f"Studio session file missing: {session_path.name}.")
+
+        from playwright.async_api import async_playwright
+
+        uc_cid = channel.get("youtube_channel_id")
+        snippet = comment_text.strip()[:48]
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            context = await browser.new_context(
+                storage_state=str(session_path),
+                viewport={"width": 1440, "height": 900},
+                user_agent=MODERN_CHROME_UA,
+            )
+            page = await context.new_page()
+            action_ok = False
+
+            async def _on_resp(resp: Any) -> None:
+                nonlocal action_ok
+                if "youtubei/v1/comment/perform_comment_action" in resp.url and resp.status == 200:
+                    action_ok = True
+
+            page.on("response", _on_resp)
+            try:
+                if video_id:
+                    url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
+                elif uc_cid and str(uc_cid).startswith("UC"):
+                    url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
+                else:
+                    raise RuntimeError("Missing video_id and youtube_channel_id to locate comment.")
+
+                await page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                await page.wait_for_timeout(5200)
+                await self._dismiss_browser_interstitial_if_present(page)
+                cur = page.url.lower()
+                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                    raise SessionExpiredError("YouTube Studio session expired.")
+
+                threads = page.locator("ytcp-comment-thread")
+                count = await threads.count()
+                matched_thread = None
+                for i in range(min(count, 40)):
+                    t = threads.nth(i)
+                    txt = (await t.inner_text()).strip()
+                    if snippet and snippet in txt:
+                        matched_thread = t
+                        break
+
+                if matched_thread is None:
+                    raise RuntimeError(
+                        f"Could not locate comment ({comment_id}) on the Studio comments page."
+                    )
+
+                heart_btn = matched_thread.locator(
+                    'ytcp-icon-button[aria-label="Heart"], ytcp-icon-button[aria-label="Remove heart"]'
+                ).first
+                if await heart_btn.count() == 0:
+                    raise RuntimeError("Heart button not found on comment thread.")
+
+                current_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
+                currently_hearted = current_label == "remove heart"
+
+                if currently_hearted != heart:
+                    await heart_btn.click()
+                    await page.wait_for_timeout(2200)
+                    new_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
+                    if not action_ok and (new_label == "remove heart") != heart:
+                        raise RuntimeError("YouTube Studio did not confirm the heart action.")
+
+                try:
+                    await context.storage_state(path=str(session_path))
+                except Exception:
+                    pass
+                return heart
+            finally:
+                await context.close()
+                await browser.close()
+
+
+def extract_studio_comments(
+    payloads: list[dict[str, Any]],
+    channel_id: str,
+    *,
+    default_video_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Extract normalized comment dicts from intercepted comment/get_comments JSON payloads."""
+    seen: dict[str, dict[str, Any]] = {}
+
+    def _text_from(obj: Any) -> str:
+        if isinstance(obj, str):
+            return obj
+        if isinstance(obj, dict):
+            if isinstance(obj.get("simpleText"), str):
+                return obj["simpleText"]
+            runs = obj.get("runs")
+            if isinstance(runs, list):
+                return "".join(str(r.get("text", "")) for r in runs if isinstance(r, dict))
+        return ""
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+
+        if "commentRenderer" in node and isinstance(node["commentRenderer"], dict):
+            cr = node["commentRenderer"]
+            cid = str(cr.get("commentId") or "").strip()
+            if cid:
+                author = _text_from(cr.get("authorText")) or "Unknown"
+                thumbs = (cr.get("authorThumbnail") or {}).get("thumbnails") or []
+                avatar = (
+                    thumbs[0].get("url")
+                    if isinstance(thumbs, list) and thumbs and isinstance(thumbs[0], dict)
+                    else None
+                )
+                text = _text_from(cr.get("contentText")).strip()
+                published = _text_from(cr.get("publishedTimeText")).strip() or None
+                likes_str = _text_from(cr.get("voteCount"))
+                likes_num = _parse_compact_number(likes_str)
+
+                # Detect creator heart state
+                cab = (cr.get("actionButtons") or {}).get("commentActionButtonsRenderer") or {}
+                ch_r = (cab.get("creatorHeart") or {}).get("creatorHeartRenderer") or {}
+                is_hearted = bool(ch_r.get("isHearted"))
+
+                # Detect video_id from videoThumbnail URL if not explicitly provided
+                vid = default_video_id
+                if not vid:
+                    v_thumbs = (cr.get("videoThumbnail") or {}).get("thumbnails") or []
+                    if isinstance(v_thumbs, list) and v_thumbs:
+                        t_url = str(v_thumbs[0].get("url") or "")
+                        m = re.search(r"/vi/([a-zA-Z0-9_-]{8,16})/", t_url)
+                        if m:
+                            vid = m.group(1)
+
+                seen[cid] = {
+                    "comment_id": cid,
+                    "channel_id": channel_id,
+                    "video_id": vid,
+                    "author_name": author,
+                    "author_avatar_url": avatar,
+                    "text": text,
+                    "published_text": published,
+                    "like_count": int(round(likes_num)) if likes_num is not None else 0,
+                    "is_hearted": is_hearted,
+                    "author_is_owner": bool(cr.get("authorIsChannelOwner")),
+                }
+
+        for v in node.values():
+            if isinstance(v, (dict, list)):
+                _walk(v)
+
+    for payload in payloads:
+        _walk(payload)
+
+    return list(seen.values())
+
 
 def interactive_studio_login(account_name: str, sessions_dir: Path) -> tuple[Path, str | None]:
     """Launch headed Chrome/Chromium so the creator can sign into YouTube Studio and save storage_state."""

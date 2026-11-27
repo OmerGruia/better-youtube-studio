@@ -1,6 +1,6 @@
 export type ContentFilter = 'all' | 'short' | 'long_form';
 export type DateRangeFilter = '7d' | '28d' | '90d' | 'all';
-export type NavView = 'overview' | 'videos' | 'experiments' | 'queue' | 'settings';
+export type NavView = 'overview' | 'videos' | 'comments' | 'experiments' | 'queue' | 'settings';
 
 export interface Channel {
   id: string;
@@ -95,6 +95,7 @@ export interface KpiSummary {
   total_views: number;
   total_watch_hours: number;
   total_subs_gained: number;
+  total_comments: number;
   avg_viewed_pct: number | null;
   avg_pct_viewed: number | null;
   avg_ctr_pct: number | null;
@@ -224,4 +225,19 @@ export interface CsvImportResult {
   daily_rows_upserted: number;
   snapshots_recorded: number;
   warnings: string[];
+}
+
+export interface CommentItem {
+  comment_id: string;
+  channel_id: string;
+  video_id: string | null;
+  video_title: string | null;
+  author_name: string;
+  author_avatar_url: string | null;
+  text: string;
+  published_text: string | null;
+  like_count: number;
+  is_hearted: boolean;
+  author_is_owner: boolean;
+  updated_at: string;
 }

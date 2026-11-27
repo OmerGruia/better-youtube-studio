@@ -15,6 +15,7 @@ import {
   CalendarClock,
   Film,
   FlaskConical,
+  MessageSquare,
   Settings,
 } from 'lucide-react';
 import type { NavView } from '../../api/types';
@@ -33,6 +34,7 @@ interface AppShellProps {
 const NAV_ITEMS: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} strokeWidth={1.75} /> },
   { id: 'videos', label: 'Videos & Shorts', icon: <Film size={16} strokeWidth={1.75} /> },
+  { id: 'comments', label: 'Comments', icon: <MessageSquare size={16} strokeWidth={1.75} /> },
   { id: 'experiments', label: 'A/B Experiments', icon: <FlaskConical size={16} strokeWidth={1.75} /> },
   { id: 'queue', label: 'Queue Feed', icon: <CalendarClock size={16} strokeWidth={1.75} /> },
   { id: 'settings', label: 'Settings', icon: <Settings size={16} strokeWidth={1.75} /> },
@@ -95,7 +97,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             Better YT Studio
           </Typography>
           <Typography variant="caption" sx={{ color: '#71717A', fontSize: '0.68rem' }}>
-            Self-hosted • Read-only
+            Self-hosted • Local Studio
           </Typography>
         </Box>
       </Box>

@@ -153,6 +153,23 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    video_id TEXT,
+    author_name TEXT NOT NULL,
+    author_avatar_url TEXT,
+    text TEXT NOT NULL,
+    published_text TEXT,
+    like_count INTEGER NOT NULL DEFAULT 0,
+    is_hearted INTEGER NOT NULL DEFAULT 0,
+    author_is_owner INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_channel ON comments(channel_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, updated_at DESC);
 """
 
 
@@ -830,3 +847,107 @@ class Database:
                 "SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [dict(r) for r in rows]
+
+    # ── Comments helpers ──────────────────────────────────────────────
+
+    def upsert_comments(self, items: list[dict[str, Any]]) -> int:
+        if not items:
+            return 0
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            for item in items:
+                conn.execute(
+                    """
+                    INSERT INTO comments (
+                        comment_id, channel_id, video_id, author_name,
+                        author_avatar_url, text, published_text, like_count,
+                        is_hearted, author_is_owner, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(comment_id) DO UPDATE SET
+                        video_id = COALESCE(excluded.video_id, comments.video_id),
+                        author_name = excluded.author_name,
+                        author_avatar_url = COALESCE(excluded.author_avatar_url, comments.author_avatar_url),
+                        text = excluded.text,
+                        published_text = COALESCE(excluded.published_text, comments.published_text),
+                        like_count = excluded.like_count,
+                        is_hearted = excluded.is_hearted,
+                        author_is_owner = excluded.author_is_owner,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        item["comment_id"],
+                        item["channel_id"],
+                        item.get("video_id"),
+                        item["author_name"],
+                        item.get("author_avatar_url"),
+                        item["text"],
+                        item.get("published_text"),
+                        int(item.get("like_count") or 0),
+                        1 if item.get("is_hearted") else 0,
+                        1 if item.get("author_is_owner") else 0,
+                        now,
+                    ),
+                )
+        return len(items)
+
+    def list_comments(
+        self,
+        *,
+        channel_id: str | None = None,
+        video_id: str | None = None,
+        hearted: bool | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if channel_id and channel_id != "all":
+            clauses.append("cm.channel_id = ?")
+            params.append(channel_id)
+        if video_id:
+            clauses.append("cm.video_id = ?")
+            params.append(video_id)
+        if hearted is not None:
+            clauses.append("cm.is_hearted = ?")
+            params.append(1 if hearted else 0)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT cm.*, v.title AS video_title
+                FROM comments cm
+                LEFT JOIN videos v ON v.video_id = cm.video_id
+                {where_sql}
+                ORDER BY cm.updated_at DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_hearted"] = bool(d.get("is_hearted"))
+            d["author_is_owner"] = bool(d.get("author_is_owner"))
+            results.append(d)
+        return results
+
+    def get_comment(self, comment_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM comments WHERE comment_id = ?", (comment_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        d["is_hearted"] = bool(d.get("is_hearted"))
+        d["author_is_owner"] = bool(d.get("author_is_owner"))
+        return d
+
+    def set_comment_hearted(self, comment_id: str, is_hearted: bool) -> bool:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE comments SET is_hearted = ?, updated_at = ? WHERE comment_id = ?",
+                (1 if is_hearted else 0, now, comment_id),
+            )
+            return cur.rowcount > 0

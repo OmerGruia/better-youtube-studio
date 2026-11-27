@@ -139,6 +139,7 @@ class KpiSummary(BaseModel):
     total_views: int = 0
     total_watch_hours: float = 0.0
     total_subs_gained: int = 0
+    total_comments: int = 0
     avg_viewed_pct: float | None = None
     avg_pct_viewed: float | None = None
     avg_ctr_pct: float | None = None
@@ -262,3 +263,27 @@ class QueueFeedResponse(BaseModel):
     fetched_at: str | None = None
     summary: dict[str, Any] = Field(default_factory=dict)
     items: list[QueueItemOut] = Field(default_factory=list)
+
+
+class CommentOut(BaseModel):
+    comment_id: str
+    channel_id: str
+    video_id: str | None = None
+    video_title: str | None = None
+    author_name: str
+    author_avatar_url: str | None = None
+    text: str
+    published_text: str | None = None
+    like_count: int = 0
+    is_hearted: bool = False
+    author_is_owner: bool = False
+    updated_at: str
+
+
+class CommentSyncRequest(BaseModel):
+    channel_id: str | None = None
+    video_id: str | None = None
+
+
+class CommentHeartRequest(BaseModel):
+    heart: bool = True

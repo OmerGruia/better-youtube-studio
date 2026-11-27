@@ -17,6 +17,7 @@ from backend.database import Database
 from backend.routers import (
     analytics,
     channels,
+    comments,
     health,
     imports,
     queue,
@@ -78,6 +79,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(channels.router)
     app.include_router(videos.router)
+    app.include_router(comments.router)
     app.include_router(analytics.router)
     app.include_router(imports.router)
     app.include_router(sync.router)

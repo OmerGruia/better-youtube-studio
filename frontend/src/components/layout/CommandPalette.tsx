@@ -6,6 +6,7 @@ import {
   Film,
   FlaskConical,
   Layers,
+  MessageSquare,
   RefreshCw,
   Settings,
   Tv,
@@ -81,6 +82,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <Film size={14} strokeWidth={1.75} /> Videos &amp; Shorts
             </span>
             <span style={{ fontSize: 11, color: '#71717A' }}>Outliers &amp; Sparklines</span>
+          </Command.Item>
+          <Command.Item
+            value="view comments heart replies inbox"
+            onSelect={() => {
+              onSelectView('comments');
+              onOpenChange(false);
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <MessageSquare size={14} strokeWidth={1.75} /> Comments
+            </span>
+            <span style={{ fontSize: 11, color: '#71717A' }}>View &amp; Heart Comments</span>
           </Command.Item>
           <Command.Item
             value="view ab experiments custom tags"

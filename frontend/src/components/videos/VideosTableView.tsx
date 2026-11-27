@@ -326,6 +326,18 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
 
     const tailCols: GridColDef<VideoRow>[] = [
       {
+        field: 'comments',
+        headerName: 'Comments',
+        description: METRIC_TOOLTIPS.comments,
+        type: 'number',
+        width: 96,
+        renderCell: ({ value }) => (
+          <Typography variant="body2" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+            {formatCompactNumber(value as number)}
+          </Typography>
+        ),
+      },
+      {
         field: 'subs_gained',
         headerName: 'Subs',
         description: METRIC_TOOLTIPS.subs,

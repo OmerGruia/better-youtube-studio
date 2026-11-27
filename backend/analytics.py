@@ -526,6 +526,7 @@ def get_overview(
         total_views=sum(v.views for v in videos),
         total_watch_hours=round(sum(v.watch_time_hours for v in videos), 2),
         total_subs_gained=sum(v.subs_gained for v in videos),
+        total_comments=sum(v.comments for v in videos),
         avg_viewed_pct=_mean_optional([v.viewed_pct for v in videos]),
         avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in videos]),
         avg_ctr_pct=_mean_optional([v.ctr_pct for v in videos]),

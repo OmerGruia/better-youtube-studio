@@ -23,6 +23,7 @@ import {
   Clock,
   Eye,
   Flame,
+  MessageSquare,
   MousePointerClick,
   Percent,
   UserPlus,
@@ -178,6 +179,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             value={String(kpis?.breakout_count ?? 0)}
             sublabel="Above outlier median"
             icon={<Flame size={15} strokeWidth={1.75} color="#22C55E" />}
+          />
+        </Grid>
+        <Grid item xs={6} sm={4} lg={2}>
+          <KpiCard
+            label="Comments"
+            tooltip={METRIC_TOOLTIPS.comments}
+            value={formatCompactNumber(kpis?.total_comments ?? 0)}
+            sublabel="Total viewer comments"
+            icon={<MessageSquare size={15} strokeWidth={1.75} color="#38BDF8" />}
           />
         </Grid>
       </Grid>

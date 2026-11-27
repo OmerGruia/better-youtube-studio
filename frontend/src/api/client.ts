@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   Channel,
+  CommentItem,
   ContentFilter,
   CsvImportResult,
   DateRangeFilter,
@@ -183,6 +184,35 @@ export const api = {
     ),
 
   getQueueFeed: () => requestJson<QueueFeedResponse>('/api/queue'),
+
+  listComments: (filters: { channel_id?: string; video_id?: string; hearted?: boolean }) =>
+    requestJson<CommentItem[]>(
+      `/api/comments${qs({
+        channel_id: filters.channel_id === 'all' ? undefined : filters.channel_id,
+        video_id: filters.video_id,
+        hearted: filters.hearted === undefined ? undefined : String(filters.hearted),
+      })}`,
+    ),
+
+  syncComments: (payload: { channel_id?: string; video_id?: string }) =>
+    requestJson<CommentItem[]>('/api/comments/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel_id: payload.channel_id === 'all' ? undefined : payload.channel_id,
+        video_id: payload.video_id,
+      }),
+    }),
+
+  heartComment: (commentId: string, heart: boolean) =>
+    requestJson<{ comment_id: string; is_hearted: boolean }>(
+      `/api/comments/${encodeURIComponent(commentId)}/heart`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ heart }),
+      },
+    ),
 
   getSettings: () => requestJson<AppSettings>('/api/settings'),
 

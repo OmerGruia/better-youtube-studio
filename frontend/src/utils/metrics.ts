@@ -12,4 +12,5 @@ export const METRIC_TOOLTIPS = {
   subs: 'Subscribers Gained — net new subscribers attributed to this video',
   breakouts: 'Breakout Videos — videos exceeding your outlier threshold vs. 30-day median',
   watchHours: 'Watch Time (Hours) — cumulative hours viewers spent watching',
+  comments: 'Comments — total viewer comments posted on the video',
 } as const;

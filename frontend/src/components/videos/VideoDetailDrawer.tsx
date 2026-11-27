@@ -26,6 +26,8 @@ import {
   Check,
   ExternalLink,
   Flame,
+  Heart,
+  MessageSquare,
   Plus,
   RefreshCw,
   Tag,
@@ -35,7 +37,10 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import {
+  useComments,
   useDeleteVideoTag,
+  useHeartComment,
+  useSyncComments,
   useUpdateVideoNotes,
   useUpdateVideoTags,
   useVideoDetail,
@@ -74,6 +79,10 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
       qc.invalidateQueries({ queryKey: ['overview'] });
     },
   });
+  const commentsQuery = useComments({ video_id: videoId ?? undefined });
+  const syncCommentsMutation = useSyncComments();
+  const heartCommentMutation = useHeartComment();
+  const [heartBusyId, setHeartBusyId] = useState<string | null>(null);
 
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
@@ -385,6 +394,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                   { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },
                   { label: 'AVD', value: formatDuration(video.avd_seconds), tooltip: METRIC_TOOLTIPS.avd },
                   { label: 'Likes', value: formatExactNumber(video.likes) },
+                  { label: 'Comments', value: formatExactNumber(video.comments), tooltip: METRIC_TOOLTIPS.comments },
                   { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct), tooltip: METRIC_TOOLTIPS.likesPerView },
                 ].map((metric) => (
                   <Grid item xs={4} sm={3} key={metric.label}>
@@ -502,6 +512,104 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                   Add
                 </Button>
               </Box>
+            </Box>
+
+            <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />
+
+            {/* Per-Video Comments & Hearting */}
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                  <MessageSquare size={14} color="#38BDF8" aria-hidden="true" />
+                  <Typography variant="subtitle2" sx={{ color: '#E4E4E7' }}>
+                    Comments ({commentsQuery.data?.length ?? 0})
+                  </Typography>
+                </Box>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={syncCommentsMutation.isPending}
+                  onClick={() =>
+                    syncCommentsMutation.mutate({
+                      channel_id: video.channel_id,
+                      video_id: video.video_id,
+                    })
+                  }
+                  startIcon={
+                    <RefreshCw
+                      size={12}
+                      style={{
+                        animation: syncCommentsMutation.isPending ? 'spin 1s linear infinite' : undefined,
+                      }}
+                    />
+                  }
+                >
+                  {syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
+                </Button>
+              </Box>
+
+              {(commentsQuery.data ?? []).length === 0 ? (
+                <Typography variant="caption" sx={{ color: '#71717A' }}>
+                  No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.
+                </Typography>
+              ) : (
+                <Stack spacing={1}>
+                  {(commentsQuery.data ?? []).slice(0, 15).map((c) => {
+                    const toggling = heartBusyId === c.comment_id;
+                    return (
+                      <Box
+                        key={c.comment_id}
+                        sx={{
+                          p: 1.25,
+                          borderRadius: 1.5,
+                          backgroundColor: '#111114',
+                          border: '1px solid rgba(255,255,255,0.07)',
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.4 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 600, color: '#E4E4E7' }}>
+                            {c.author_name}{' '}
+                            {c.published_text && (
+                              <span style={{ fontWeight: 400, color: '#71717A' }}>• {c.published_text}</span>
+                            )}
+                          </Typography>
+                          <Button
+                            size="small"
+                            variant="text"
+                            disabled={toggling}
+                            onClick={() => {
+                              setHeartBusyId(c.comment_id);
+                              heartCommentMutation.mutate(
+                                { commentId: c.comment_id, heart: !c.is_hearted },
+                                { onSettled: () => setHeartBusyId(null) },
+                              );
+                            }}
+                            startIcon={
+                              <Heart
+                                size={12}
+                                fill={c.is_hearted ? '#F43F5E' : 'none'}
+                                color={c.is_hearted ? '#F43F5E' : '#A1A1AA'}
+                              />
+                            }
+                            sx={{
+                              minHeight: 22,
+                              py: 0,
+                              px: 0.75,
+                              fontSize: '0.7rem',
+                              color: c.is_hearted ? '#FB7185' : '#A1A1AA',
+                            }}
+                          >
+                            {toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}
+                          </Button>
+                        </Box>
+                        <Typography variant="body2" sx={{ color: '#D4D4D8', fontSize: '0.8rem', whiteSpace: 'pre-wrap' }}>
+                          {c.text}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              )}
             </Box>
 
             <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />

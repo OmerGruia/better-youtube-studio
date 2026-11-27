@@ -18,6 +18,7 @@ import { ConnectOnboarding } from './components/onboarding/ConnectOnboarding';
 import { OverviewView } from './components/overview/OverviewView';
 import { VideosTableView } from './components/videos/VideosTableView';
 import { VideoDetailDrawer } from './components/videos/VideoDetailDrawer';
+import { CommentsView } from './components/comments/CommentsView';
 import { ExperimentsView } from './components/experiments/ExperimentsView';
 import { QueueView } from './components/queue/QueueView';
 import { SettingsView } from './components/settings/SettingsView';
@@ -119,6 +120,13 @@ export const App: React.FC = () => {
             videos={videosQuery.data ?? []}
             loading={videosQuery.isLoading}
             contentType={contentType}
+            onSelectVideo={setSelectedVideoId}
+          />
+        );
+      case 'comments':
+        return (
+          <CommentsView
+            channelId={effectiveChannelId}
             onSelectVideo={setSelectedVideoId}
           />
         );

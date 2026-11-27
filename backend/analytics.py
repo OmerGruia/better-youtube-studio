@@ -522,10 +522,23 @@ def get_overview(
         now=ref_now,
     )
 
+    channels = db.list_channels()
+    if channel_id and channel_id != "all":
+        matching_channels = [c for c in channels if c["id"] == channel_id]
+    else:
+        matching_channels = channels
+    sub_counts = [
+        int(c["subscriber_count"])
+        for c in matching_channels
+        if c.get("subscriber_count") is not None
+    ]
+    total_subscribers = sum(sub_counts) if sub_counts else None
+
     kpis = KpiSummary(
         total_views=sum(v.views for v in videos),
         total_watch_hours=round(sum(v.watch_time_hours for v in videos), 2),
         total_subs_gained=sum(v.subs_gained for v in videos),
+        total_subscribers=total_subscribers,
         total_comments=sum(v.comments for v in videos),
         avg_viewed_pct=_mean_optional([v.viewed_pct for v in videos]),
         avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in videos]),

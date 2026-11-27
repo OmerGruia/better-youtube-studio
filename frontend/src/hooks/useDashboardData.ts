@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { CommentItem, ContentFilter, DateRangeFilter, VideoDetail, VideoRow } from '../api/types';
+import type {
+  CommentItem,
+  ContentFilter,
+  DateRangeFilter,
+  OverviewLayoutPayload,
+  VideoDetail,
+  VideoRow,
+} from '../api/types';
 
 export function useChannels() {
   return useQuery({
@@ -75,6 +82,35 @@ export function useSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
+  });
+}
+
+export function useOverviewLayout() {
+  return useQuery({
+    queryKey: ['overview-layout'],
+    queryFn: api.getOverviewLayout,
+    staleTime: 60_000,
+  });
+}
+
+export function useSaveOverviewLayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: OverviewLayoutPayload) => api.saveOverviewLayout(payload),
+    onMutate: async (nextPayload) => {
+      await qc.cancelQueries({ queryKey: ['overview-layout'] });
+      const prev = qc.getQueryData<OverviewLayoutPayload>(['overview-layout']);
+      qc.setQueryData(['overview-layout'], nextPayload);
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) {
+        qc.setQueryData(['overview-layout'], ctx.prev);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['overview-layout'] });
+    },
   });
 }
 

@@ -111,6 +111,7 @@ export const App: React.FC = () => {
             data={overviewQuery.data}
             loading={overviewQuery.isLoading}
             contentType={contentType}
+            dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
           />
         );

@@ -63,4 +63,5 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "queue_feed_source": "",
     "outlier_breakout_threshold": "1.8",
     "outlier_flatlined_threshold": "0.5",
+    "overview_layout_json": "",
 }

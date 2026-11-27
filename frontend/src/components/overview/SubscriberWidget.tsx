@@ -1,0 +1,130 @@
+import React from 'react';
+import { Box, Card, CardContent, Chip, LinearProgress, Typography } from '@mui/material';
+import { TrendingUp, Users } from 'lucide-react';
+import type { DateRangeFilter } from '../../api/types';
+import { formatCompactNumber, formatExactNumber } from '../../utils/format';
+
+interface SubscriberWidgetProps {
+  totalSubscribers: number | null | undefined;
+  subsGained: number;
+  dateRange: DateRangeFilter;
+}
+
+const MILESTONES = [
+  100, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000,
+  1_000_000, 2_500_000, 5_000_000, 10_000_000,
+];
+
+function getNextMilestone(count: number): { prev: number; next: number; pct: number; remaining: number } {
+  let prev = 0;
+  for (const m of MILESTONES) {
+    if (count < m) {
+      const span = Math.max(1, m - prev);
+      const pct = Math.min(100, Math.max(0, ((count - prev) / span) * 100));
+      return { prev, next: m, pct, remaining: m - count };
+    }
+    prev = m;
+  }
+  const next = Math.ceil((count + 1) / 10_000_000) * 10_000_000;
+  return { prev, next, pct: 50, remaining: next - count };
+}
+
+export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
+  totalSubscribers,
+  subsGained,
+  dateRange,
+}) => {
+  const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
+  const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
+  const rangeLabel = dateRange === 'all' ? 'all time' : `last ${dateRange}`;
+
+  return (
+    <Card sx={{ height: '100%' }}>
+      <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 }, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <Users size={15} color="#5E6AD2" strokeWidth={2} aria-hidden="true" />
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#A1A1AA',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Total Subscribers
+            </Typography>
+          </Box>
+          <Chip
+            size="small"
+            icon={<TrendingUp size={11} color={subsGained >= 0 ? '#4ADE80' : '#FB7185'} />}
+            label={`${subsGained >= 0 ? '+' : ''}${formatCompactNumber(subsGained)} (${rangeLabel})`}
+            sx={{
+              height: 22,
+              fontSize: '0.7rem',
+              fontFamily: 'JetBrains Mono, monospace',
+              backgroundColor:
+                subsGained >= 0 ? 'rgba(34, 197, 94, 0.12)' : 'rgba(244, 63, 94, 0.12)',
+              color: subsGained >= 0 ? '#4ADE80' : '#FB7185',
+              border: `1px solid ${
+                subsGained >= 0 ? 'rgba(34, 197, 94, 0.28)' : 'rgba(244, 63, 94, 0.28)'
+              }`,
+            }}
+          />
+        </Box>
+
+        <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+          <Typography
+            className="tabular-nums"
+            sx={{
+              fontSize: { xs: '1.75rem', sm: '2rem' },
+              fontWeight: 700,
+              letterSpacing: '-0.03em',
+              color: '#FAFAFA',
+              lineHeight: 1.1,
+            }}
+          >
+            {hasCount ? formatExactNumber(totalSubscribers) : '—'}
+          </Typography>
+          {!hasCount && (
+            <Typography variant="caption" sx={{ color: '#71717A' }}>
+              Click Sync Now to pull live subscriber count
+            </Typography>
+          )}
+        </Box>
+
+        {milestone && (
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.6 }}>
+              <Typography variant="caption" sx={{ color: '#A1A1AA', fontSize: '0.72rem' }}>
+                Next milestone:{' '}
+                <strong className="tabular-nums" style={{ color: '#FAFAFA' }}>
+                  {formatCompactNumber(milestone.next)}
+                </strong>
+              </Typography>
+              <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', fontSize: '0.7rem' }}>
+                {formatExactNumber(milestone.remaining)} to go ({milestone.pct.toFixed(0)}%)
+              </Typography>
+            </Box>
+            <LinearProgress
+              variant="determinate"
+              value={milestone.pct}
+              aria-label={`Progress toward ${formatCompactNumber(milestone.next)} subscribers`}
+              sx={{
+                height: 6,
+                borderRadius: 99,
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                '& .MuiLinearProgress-bar': {
+                  borderRadius: 99,
+                  background: 'linear-gradient(90deg, #5E6AD2 0%, #38BDF8 100%)',
+                },
+              }}
+            />
+          </Box>
+        )}
+      </CardContent>
+    </Card>
+  );
+};

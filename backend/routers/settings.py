@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends
 
 from backend.database import Database
-from backend.models import SettingsOut, SettingsUpdateRequest
+from backend.models import OverviewLayoutPayload, OverviewWidgetConfig, SettingsOut, SettingsUpdateRequest
 from backend.routers.deps import get_db, get_scheduler
 from backend.scheduler import SyncScheduler
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+DEFAULT_OVERVIEW_WIDGETS: list[dict] = [
+    {"id": "subscribers", "size": "half", "visible": True},
+    {"id": "kpi_views", "size": "compact", "visible": True},
+    {"id": "kpi_watch_hours", "size": "compact", "visible": True},
+    {"id": "kpi_subs_gained", "size": "compact", "visible": True},
+    {"id": "kpi_vvsa_ctr", "size": "compact", "visible": True},
+    {"id": "kpi_avg_pct_viewed", "size": "compact", "visible": True},
+    {"id": "kpi_breakouts", "size": "compact", "visible": True},
+    {"id": "kpi_comments", "size": "compact", "visible": True},
+    {"id": "chart_daily_views", "size": "half", "visible": True},
+    {"id": "chart_watch_hours", "size": "half", "visible": True},
+    {"id": "live_watchlist", "size": "half", "visible": True},
+    {"id": "top_performers", "size": "half", "visible": True},
+]
 
 
 def _mask_secret(secret: str) -> str:
@@ -73,3 +90,30 @@ def update_settings(
     ):
         scheduler.reconfigure()
     return _serialize_settings(raw)
+
+
+@router.get("/overview-layout", response_model=OverviewLayoutPayload)
+def read_overview_layout(db: Database = Depends(get_db)) -> OverviewLayoutPayload:
+    raw = db.get_setting("overview_layout_json", "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list) and parsed:
+                return OverviewLayoutPayload(
+                    widgets=[OverviewWidgetConfig(**item) for item in parsed]
+                )
+        except Exception:
+            pass
+    return OverviewLayoutPayload(
+        widgets=[OverviewWidgetConfig(**item) for item in DEFAULT_OVERVIEW_WIDGETS]
+    )
+
+
+@router.put("/overview-layout", response_model=OverviewLayoutPayload)
+def save_overview_layout(
+    payload: OverviewLayoutPayload,
+    db: Database = Depends(get_db),
+) -> OverviewLayoutPayload:
+    serialized = [w.model_dump() for w in payload.widgets]
+    db.update_settings({"overview_layout_json": json.dumps(serialized)})
+    return payload

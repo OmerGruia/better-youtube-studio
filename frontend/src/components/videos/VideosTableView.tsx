@@ -453,7 +453,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       </Box>
 
       {/* Dense MUI X Data Grid */}
-      <Box sx={{ width: '100%', height: 640 }}>
+      <Box sx={{ width: '100%', height: { xs: 'calc(100dvh - 250px)', sm: 640 }, minHeight: 420 }}>
         <DataGrid
           rows={filteredVideos}
           columns={columns}

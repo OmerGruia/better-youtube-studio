@@ -171,7 +171,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: '#09090B' }}>
+    <Box sx={{ display: 'flex', minHeight: '100dvh', backgroundColor: '#09090B', overflowX: 'hidden' }}>
       {/* Desktop sidebar */}
       <Box
         component="nav"
@@ -209,8 +209,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           component="main"
           sx={{
             flex: 1,
-            px: { xs: 2, md: 3 },
-            py: 3,
+            px: { xs: 1.5, sm: 2.5, md: 3 },
+            pt: { xs: 2, md: 3 },
+            pb: 'max(28px, env(safe-area-inset-bottom))',
             maxWidth: 1600,
             width: '100%',
             mx: 'auto',

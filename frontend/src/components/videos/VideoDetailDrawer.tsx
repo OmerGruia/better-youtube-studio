@@ -489,7 +489,12 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
               <Box
                 component="form"
                 onSubmit={handleAddTag}
-                sx={{ display: 'flex', gap: 1, alignItems: 'center' }}
+                sx={{
+                  display: 'flex',
+                  flexDirection: { xs: 'column', sm: 'row' },
+                  gap: 1,
+                  alignItems: { xs: 'stretch', sm: 'center' },
+                }}
               >
                 <TextField
                   placeholder="Key (e.g. cold_open)"

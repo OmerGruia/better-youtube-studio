@@ -541,6 +541,7 @@ def extract_studio_metrics_from_payloads(
                         if isinstance(thumbs, list) and thumbs and isinstance(thumbs[-1], dict)
                         else None
                     )
+                    metric_obj = node.get("metric") if isinstance(node.get("metric"), dict) else {}
                     channel_info = NormalizedChannel(
                         channel_id=channel_id,
                         youtube_channel_id=cid,
@@ -549,8 +550,10 @@ def extract_studio_metrics_from_payloads(
                         if isinstance(node.get("channelHandle"), str)
                         else None,
                         avatar_url=avatar,
-                        subscriber_count=_safe_int(node.get("subscriberCount")),
-                        total_views=_safe_int(node.get("viewCount")),
+                        subscriber_count=_safe_int(
+                            node.get("subscriberCount") or metric_obj.get("subscriberCount")
+                        ),
+                        total_views=_safe_int(node.get("viewCount") or metric_obj.get("viewCount")),
                     )
 
         # Creator video object
@@ -975,6 +978,22 @@ class StudioSessionProvider(DataProvider):
                 if url_match:
                     detected_uc_id = url_match.group(1)
 
+                # Extract live total subscriber count shown on the Studio Dashboard card
+                dom_subscriber_count: int | None = None
+                try:
+                    dash_text = await page.evaluate("() => (document.body && document.body.innerText) || ''")
+                    sub_match = re.search(
+                        r"Current subscribers\s*\n\s*([0-9][0-9.,]*\s*[KMBkmb]?)",
+                        dash_text,
+                        re.IGNORECASE,
+                    )
+                    if sub_match:
+                        parsed_sub = _parse_compact_number(sub_match.group(1))
+                        if parsed_sub is not None:
+                            dom_subscriber_count = int(round(parsed_sub))
+                except Exception:
+                    pass
+
                 # 2. Pull Shorts + Long-form video lists & Studio analytics Explore tables
                 if detected_uc_id:
                     nav_targets = [
@@ -1105,7 +1124,10 @@ class StudioSessionProvider(DataProvider):
                 channel_id=channel["id"],
                 name=channel["name"],
                 youtube_channel_id=detected_uc_id,
+                subscriber_count=dom_subscriber_count,
             )
+        elif resolved_channel is not None and dom_subscriber_count is not None:
+            resolved_channel.subscriber_count = dom_subscriber_count
 
         if not videos:
             warnings.append(

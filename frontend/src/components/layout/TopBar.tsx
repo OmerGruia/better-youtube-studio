@@ -64,23 +64,24 @@ export const TopBar: React.FC<TopBarProps> = ({
         flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 1.5,
-        px: { xs: 2, md: 3 },
-        py: 1.25,
+        gap: { xs: 1, sm: 1.5 },
+        px: { xs: 1.5, sm: 2.5, md: 3 },
+        pt: 'max(10px, env(safe-area-inset-top))',
+        pb: 1.25,
         minHeight: 56,
-        backgroundColor: 'rgba(9, 9, 11, 0.88)',
+        backgroundColor: 'rgba(9, 9, 11, 0.9)',
         backdropFilter: 'blur(12px)',
         borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
       }}
     >
       {/* Left group: mobile menu + channel switcher + cmdk trigger */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap', width: { xs: '100%', md: 'auto' } }}>
         <Button
           variant="outlined"
           size="small"
           aria-label="Open navigation menu"
           onClick={onOpenMobileMenu}
-          sx={{ display: { xs: 'inline-flex', md: 'none' }, minWidth: 36, px: 1 }}
+          sx={{ display: { xs: 'inline-flex', md: 'none' }, minWidth: 38, minHeight: 36, px: 1 }}
         >
           <Menu size={16} strokeWidth={1.75} aria-hidden="true" />
         </Button>
@@ -91,8 +92,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           value={selectedChannelId}
           onChange={(e) => onSelectChannel(e.target.value)}
           sx={{
-            minWidth: 175,
-            height: 32,
+            minWidth: { xs: 0, sm: 175 },
+            flex: { xs: 1, md: 'none' },
+            height: { xs: 36, md: 32 },
             backgroundColor: '#111114',
             fontSize: '0.8125rem',
             fontWeight: 500,
@@ -133,17 +135,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenCommandPalette}
           aria-label="Open command palette"
           sx={{
-            height: 32,
-            px: 1.25,
+            height: { xs: 36, md: 32 },
+            minWidth: { xs: 38, sm: 'auto' },
+            px: { xs: 1, sm: 1.25 },
             gap: 1,
             color: '#A1A1AA',
             borderColor: 'rgba(255,255,255,0.09)',
             backgroundColor: '#0D0D10',
-            display: { xs: 'none', sm: 'inline-flex' },
+            display: 'inline-flex',
           }}
         >
-          <Command size={13} strokeWidth={1.75} aria-hidden="true" />
-          <Typography component="span" sx={{ fontSize: '0.75rem', color: '#71717A' }}>
+          <Command size={14} strokeWidth={1.75} aria-hidden="true" />
+          <Typography
+            component="span"
+            sx={{ fontSize: '0.75rem', color: '#71717A', display: { xs: 'none', sm: 'inline' } }}
+          >
             Jump to…
           </Typography>
           <Box
@@ -157,6 +163,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               fontSize: '0.6875rem',
               fontFamily: 'JetBrains Mono, monospace',
               color: '#A1A1AA',
+              display: { xs: 'none', sm: 'inline' },
             }}
           >
             ⌘K

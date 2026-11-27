@@ -96,6 +96,7 @@ export interface KpiSummary {
   total_views: number;
   total_watch_hours: number;
   total_subs_gained: number;
+  total_subscribers: number | null;
   total_comments: number;
   avg_viewed_pct: number | null;
   avg_pct_viewed: number | null;
@@ -241,4 +242,16 @@ export interface CommentItem {
   is_hearted: boolean;
   author_is_owner: boolean;
   updated_at: string;
+}
+
+export type WidgetSize = 'compact' | 'half' | 'full';
+
+export interface OverviewWidgetConfig {
+  id: string;
+  size: WidgetSize;
+  visible: boolean;
+}
+
+export interface OverviewLayoutPayload {
+  widgets: OverviewWidgetConfig[];
 }

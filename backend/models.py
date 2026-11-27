@@ -144,6 +144,7 @@ class KpiSummary(BaseModel):
     total_views: int = 0
     total_watch_hours: float = 0.0
     total_subs_gained: int = 0
+    total_subscribers: int | None = None
     total_comments: int = 0
     avg_viewed_pct: float | None = None
     avg_pct_viewed: float | None = None
@@ -292,3 +293,16 @@ class CommentSyncRequest(BaseModel):
 
 class CommentHeartRequest(BaseModel):
     heart: bool = True
+
+
+WidgetSize = Literal["compact", "half", "full"]
+
+
+class OverviewWidgetConfig(BaseModel):
+    id: str
+    size: WidgetSize = "compact"
+    visible: bool = True
+
+
+class OverviewLayoutPayload(BaseModel):
+    widgets: list[OverviewWidgetConfig] = Field(default_factory=list)

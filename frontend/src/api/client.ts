@@ -6,6 +6,7 @@ import type {
   CsvImportResult,
   DateRangeFilter,
   ExperimentsResponse,
+  OverviewLayoutPayload,
   OverviewResponse,
   QueueFeedResponse,
   SyncStatus,
@@ -245,5 +246,14 @@ export const api = {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
+    }),
+
+  getOverviewLayout: () => requestJson<OverviewLayoutPayload>('/api/settings/overview-layout'),
+
+  saveOverviewLayout: (payload: OverviewLayoutPayload) =>
+    requestJson<OverviewLayoutPayload>('/api/settings/overview-layout', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 };

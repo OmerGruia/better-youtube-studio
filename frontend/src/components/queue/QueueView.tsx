@@ -1,22 +1,16 @@
-import React from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Grid,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import React, { useMemo } from 'react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Code } from '@astryxdesign/core/Code';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
 import { CalendarClock, Settings } from 'lucide-react';
-import type { QueueFeedResponse } from '../../api/types';
+import type { QueueFeedResponse, QueueItem } from '../../api/types';
 import {
   formatCompactNumber,
   formatCountdown,
@@ -31,36 +25,22 @@ interface QueueViewProps {
   onSelectVideo: (videoId: string) => void;
 }
 
-function statusChipStyle(status: string) {
+type QueueRow = QueueItem & Record<string, unknown>;
+
+function statusDotVariant(status: string): 'success' | 'accent' | 'error' | 'neutral' {
   switch (status) {
     case 'published':
     case 'uploaded':
     case 'live':
-      return {
-        bg: 'rgba(34, 197, 94, 0.14)',
-        color: '#4ADE80',
-        border: 'rgba(34, 197, 94, 0.3)',
-      };
+      return 'success';
     case 'scheduled':
     case 'upcoming':
-      return {
-        bg: 'rgba(56, 189, 248, 0.14)',
-        color: '#38BDF8',
-        border: 'rgba(56, 189, 248, 0.3)',
-      };
+      return 'accent';
     case 'failed':
     case 'error':
-      return {
-        bg: 'rgba(244, 63, 94, 0.14)',
-        color: '#FB7185',
-        border: 'rgba(244, 63, 94, 0.3)',
-      };
+      return 'error';
     default:
-      return {
-        bg: 'rgba(255, 255, 255, 0.06)',
-        color: '#D4D4D8',
-        border: 'rgba(255, 255, 255, 0.12)',
-      };
+      return 'neutral';
   }
 }
 
@@ -69,186 +49,198 @@ export const QueueView: React.FC<QueueViewProps> = ({
   onOpenSettings,
   onSelectVideo,
 }) => {
+  const columns = useMemo<TableColumn<QueueRow>[]>(
+    () => [
+      {
+        key: 'title',
+        header: 'Title',
+        width: proportional(2.2, { minWidth: 220 }),
+        renderCell: (item) => (
+          <VStack gap={0.5} style={{ minWidth: 0 }}>
+            {item.video_id && item.live_views !== null ? (
+              <button
+                type="button"
+                className="bys-table-video-btn"
+                onClick={() => onSelectVideo(item.video_id!)}
+              >
+                <span className="bys-video-title bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+                  {item.title}
+                </span>
+              </button>
+            ) : (
+              <Text size="sm" weight="medium" maxLines={1}>
+                {item.title}
+              </Text>
+            )}
+            {item.notes && (
+              <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
+                {item.notes}
+              </Text>
+            )}
+          </VStack>
+        ),
+      },
+      {
+        key: 'channel_name',
+        header: 'Channel',
+        width: pixel(140),
+        renderCell: (item) => (
+          <Text size="sm" color="secondary" maxLines={1}>
+            {item.channel_name || '—'}
+          </Text>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        width: pixel(120),
+        renderCell: (item) => (
+          <HStack gap={1.5} vAlign="center">
+            <StatusDot variant={statusDotVariant(item.status)} label={item.status} />
+            <Text size="sm" style={{ textTransform: 'capitalize' }}>
+              {item.status}
+            </Text>
+          </HStack>
+        ),
+      },
+      {
+        key: 'scheduled_for',
+        header: 'Scheduled',
+        width: pixel(156),
+        renderCell: (item) =>
+          item.scheduled_for ? (
+            <VStack gap={0.5}>
+              <Text size="sm" weight="semibold" hasTabularNumbers>
+                {formatCountdown(item.scheduled_for)}
+              </Text>
+              <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                {formatReleaseDateTime(item.scheduled_for)}
+              </Text>
+            </VStack>
+          ) : (
+            <Text size="sm" color="disabled">
+              —
+            </Text>
+          ),
+      },
+      {
+        key: 'tags',
+        header: 'Tags',
+        width: pixel(170),
+        renderCell: (item) => {
+          const entries = Object.entries(item.tags);
+          if (entries.length === 0) {
+            return (
+              <Text type="supporting" color="disabled" size="xsm">
+                —
+              </Text>
+            );
+          }
+          return (
+            <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
+              {entries.slice(0, 3).map(([k, v]) => `${k}:${v}`).join(' · ')}
+            </Text>
+          );
+        },
+      },
+      {
+        key: 'live_views',
+        header: 'Live Performance',
+        align: 'end',
+        width: pixel(150),
+        renderCell: (item) =>
+          item.live_views !== null ? (
+            <Text size="sm" hasTabularNumbers>
+              {formatCompactNumber(item.live_views)} views
+              {item.live_outlier_score !== null && (
+                <span className="bys-text-success" style={{ marginLeft: 4 }}>
+                  ({formatOutlier(item.live_outlier_score)})
+                </span>
+              )}
+            </Text>
+          ) : (
+            <Text size="sm" color="disabled">
+              —
+            </Text>
+          ),
+      },
+    ],
+    [onSelectVideo],
+  );
+
   if (!data || data.status === 'unconfigured') {
     return (
-      <Card sx={{ maxWidth: 720, mx: 'auto', mt: 2 }}>
-        <CardContent sx={{ p: 4, textAlign: 'center' }}>
-          <CalendarClock size={28} color="#38BDF8" style={{ marginBottom: 12 }} aria-hidden="true" />
-          <Typography variant="h5" sx={{ mb: 1 }}>
-            External Queue Feed (Optional, Read-Only)
-          </Typography>
-          <Typography variant="body2" sx={{ color: '#A1A1AA', mb: 2.5 }}>
-            Point Better YouTube Studio to a local JSON file (e.g.{' '}
-            <code>queue/feed.json</code> inside <code>./data/</code>) or an HTTP JSON endpoint to
-            monitor upcoming scheduled uploads &amp; queue runway alongside live performance.
-          </Typography>
-          <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 2.5 }}>
-            Need to bridge an existing Shorts pipeline? See the decoupled example adapter at{' '}
-            <code style={{ color: '#D4D4D8' }}>adapters/shorts_queue_adapter.py</code>.
-          </Typography>
-          <Button
-            variant="contained"
-            startIcon={<Settings size={14} />}
-            onClick={onOpenSettings}
-          >
-            Configure Queue Feed in Settings
-          </Button>
-        </CardContent>
+      <Card padding={6} maxWidth={720} style={{ margin: '16px auto' }}>
+        <EmptyState
+          icon={<CalendarClock size={26} />}
+          title="External Queue Feed (Optional, Read-Only)"
+          description="Point Better YouTube Studio to a local JSON file (e.g. queue/feed.json inside ./data/) or an HTTP JSON endpoint to monitor upcoming scheduled uploads and queue runway alongside live performance."
+          actions={
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Settings size={14} />}
+              label="Configure Queue Feed in Settings"
+              onClick={onOpenSettings}
+            />
+          }
+        />
       </Card>
     );
   }
 
   const summary = data.summary ?? {};
+  const rows = data.items as QueueRow[];
+
+  const kpis = [
+    { label: 'Total Items', value: String(summary.total ?? 0) },
+    { label: 'Scheduled', value: String(summary.scheduled ?? 0) },
+    { label: 'Ready / Queued', value: String(summary.ready ?? 0) },
+    { label: 'Published', value: String(summary.published ?? 0) },
+    { label: 'Failed', value: String(summary.failed ?? 0) },
+    { label: 'Runway', value: `${summary.runway_days ?? 0}d` },
+  ];
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-        <Box>
-          <Typography variant="h5">External Queue Feed</Typography>
-          <Typography variant="caption" sx={{ color: '#71717A' }}>
-            Read-only source: <code style={{ color: '#D4D4D8' }}>{data.source}</code>
-          </Typography>
-        </Box>
-        <Button variant="outlined" size="small" onClick={onOpenSettings}>
-          Change Source
-        </Button>
-      </Box>
+    <VStack gap={5}>
+      <div className="bys-page-header">
+        <VStack gap={0.5}>
+          <Heading level={1}>Queue Feed</Heading>
+          <HStack gap={1.5} vAlign="center" wrap="wrap">
+            <Text type="supporting" color="secondary" size="xsm">
+              Read-only source:
+            </Text>
+            <Code>{data.source}</Code>
+          </HStack>
+        </VStack>
+
+        <Button variant="secondary" size="sm" label="Change Source" onClick={onOpenSettings} />
+      </div>
 
       {data.status === 'error' && (
-        <Alert severity="error">{data.error || 'Failed to read queue feed.'}</Alert>
+        <Banner status="error" title={data.error || 'Failed to read queue feed.'} />
       )}
 
-      {/* Queue Health Strip */}
-      <Grid container spacing={1.75}>
-        {[
-          { label: 'Total Items', value: String(summary.total ?? 0) },
-          { label: 'Scheduled', value: String(summary.scheduled ?? 0) },
-          { label: 'Ready / Queued', value: String(summary.ready ?? 0) },
-          { label: 'Published', value: String(summary.published ?? 0) },
-          { label: 'Failed', value: String(summary.failed ?? 0) },
-          { label: 'Runway', value: `${summary.runway_days ?? 0}d` },
-        ].map((kpi) => (
-          <Grid item xs={6} sm={4} md={2} key={kpi.label}>
-            <Card>
-              <CardContent sx={{ p: 1.75, '&:last-child': { pb: 1.75 } }}>
-                <Typography
-                  variant="caption"
-                  sx={{ color: '#A1A1AA', textTransform: 'uppercase', fontSize: '0.68rem' }}
-                >
-                  {kpi.label}
-                </Typography>
-                <Typography className="tabular-nums" sx={{ fontSize: '1.35rem', fontWeight: 600, mt: 0.5 }}>
-                  {kpi.value}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
+      <div className="bys-stat-strip">
+        {kpis.map((kpi) => (
+          <div key={kpi.label} className="bys-stat-cell">
+            <div className="bys-stat-label">{kpi.label}</div>
+            <div className="bys-stat-value">{kpi.value}</div>
+          </div>
         ))}
-      </Grid>
+      </div>
 
-      <Card>
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow sx={{ backgroundColor: '#0D0D10' }}>
-                <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Title</TableCell>
-                <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Channel</TableCell>
-                <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Status</TableCell>
-                <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Scheduled</TableCell>
-                <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Tags</TableCell>
-                <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Live Performance</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {data.items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4, color: '#71717A' }}>
-                    Queue feed is empty.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                data.items.map((item) => {
-                  const st = statusChipStyle(item.status);
-                  return (
-                    <TableRow
-                      key={item.id}
-                      hover
-                      sx={{ cursor: item.video_id && item.live_views !== null ? 'pointer' : 'default' }}
-                      onClick={() => {
-                        if (item.video_id && item.live_views !== null) {
-                          onSelectVideo(item.video_id);
-                        }
-                      }}
-                    >
-                      <TableCell sx={{ fontWeight: 500, color: '#FAFAFA' }}>
-                        {item.title}
-                        {item.notes && (
-                          <Typography variant="caption" sx={{ display: 'block', color: '#71717A' }}>
-                            {item.notes}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell sx={{ color: '#A1A1AA' }}>{item.channel_name || '—'}</TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={item.status}
-                          sx={{
-                            backgroundColor: st.bg,
-                            color: st.color,
-                            border: `1px solid ${st.border}`,
-                            textTransform: 'capitalize',
-                          }}
-                        />
-                      </TableCell>
-                      <TableCell className="tabular-nums" sx={{ color: '#A1A1AA' }}>
-                        {item.scheduled_for ? (
-                          <Box>
-                            <Typography variant="body2" className="tabular-nums" sx={{ color: '#38BDF8', fontWeight: 600, fontSize: '0.78rem' }}>
-                              {formatCountdown(item.scheduled_for)}
-                            </Typography>
-                            <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA', fontSize: '0.7rem' }}>
-                              {formatReleaseDateTime(item.scheduled_for)}
-                            </Typography>
-                          </Box>
-                        ) : (
-                          '—'
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                          {Object.entries(item.tags).slice(0, 3).map(([k, v]) => (
-                            <Chip
-                              key={k}
-                              size="small"
-                              label={`${k}:${v}`}
-                              sx={{ height: 20, fontSize: '0.68rem', backgroundColor: 'rgba(255,255,255,0.06)' }}
-                            />
-                          ))}
-                        </Box>
-                      </TableCell>
-                      <TableCell align="right" className="tabular-nums">
-                        {item.live_views !== null ? (
-                          <span>
-                            {formatCompactNumber(item.live_views)} views{' '}
-                            {item.live_outlier_score !== null && (
-                              <span style={{ color: '#4ADE80' }}>
-                                ({formatOutlier(item.live_outlier_score)})
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#52525B' }}>—</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+      <Card padding={0}>
+        <Table<QueueRow>
+          data={rows}
+          columns={columns}
+          idKey="id"
+          density="balanced"
+          dividers="rows"
+          hasHover
+          emptyState={<EmptyState isCompact title="Queue feed is empty" />}
+        />
       </Card>
-    </Box>
+    </VStack>
   );
 };

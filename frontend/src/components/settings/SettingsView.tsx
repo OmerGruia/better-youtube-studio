@@ -1,42 +1,27 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
-  Collapse,
-  Grid,
-  IconButton,
-  MenuItem,
-  Stack,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  KeyRound,
-  Plus,
-  RefreshCw,
-  Save,
-  ShieldCheck,
-  Trash2,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Code } from '@astryxdesign/core/Code';
+import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { KeyRound, Plus, RefreshCw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { AppSettings, Channel, SyncStatus } from '../../api/types';
+import type { AppSettings, Channel, SyncRun, SyncStatus } from '../../api/types';
 import { formatRelativeTime } from '../../utils/format';
 import { ConnectOnboarding } from '../onboarding/ConnectOnboarding';
 import { PlatformBadge } from '../common/PlatformBadge';
@@ -49,6 +34,8 @@ interface SettingsViewProps {
   onDefaultChannelChanged?: () => void;
 }
 
+type SyncRunRow = SyncRun & Record<string, unknown>;
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   channels,
   settings,
@@ -57,6 +44,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDefaultChannelChanged,
 }) => {
   const qc = useQueryClient();
+  const cookieFileRef = useRef<HTMLInputElement | null>(null);
   const [showAddSource, setShowAddSource] = useState(false);
 
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -73,7 +61,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [refreshingChannelId, setRefreshingChannelId] = useState<string | null>(null);
-  const [sessionNotice, setSessionNotice] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
   const [cookieEditChannelId, setCookieEditChannelId] = useState<string | null>(null);
   const [cookieInput, setCookieInput] = useState('');
   const [cookieSaving, setCookieSaving] = useState(false);
@@ -197,7 +188,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const formatSessionExpiryLabel = (days: number): string => {
-    if (days <= 0) return 'Cookies Expired';
+    if (days <= 0) return 'Cookies expired';
     if (days === 1) return 'Expires in 1d';
     return `Expires in ${days}d`;
   };
@@ -209,53 +200,146 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+  const defaultChannelOptions = useMemo<SelectorOptionData[]>(() => {
+    const opts: SelectorOptionData[] = [
+      { value: '__auto__', label: 'Auto (Primary Channel)' },
+      { value: 'all', label: 'All Channels' },
+    ];
+    for (const ch of channels) {
+      const plat =
+        ch.platform === 'tiktok'
+          ? 'TikTok'
+          : ch.platform === 'instagram'
+            ? 'Instagram'
+            : 'YouTube';
+      opts.push({ value: ch.id, label: `${ch.name} (${plat})` });
+    }
+    return opts;
+  }, [channels]);
+
+  const effectiveDefaultSelectValue =
+    defaultChannelId === ''
+      ? '__auto__'
+      : defaultChannelId === 'all' || channels.some((ch) => ch.id === defaultChannelId)
+        ? defaultChannelId
+        : '__auto__';
+
+  const syncRunColumns = useMemo<TableColumn<SyncRunRow>[]>(
+    () => [
+      {
+        key: 'started_at',
+        header: 'When',
+        width: pixel(118),
+        renderCell: (run) => (
+          <Text size="sm" color="secondary" hasTabularNumbers>
+            {formatRelativeTime(run.started_at)}
+          </Text>
+        ),
+      },
+      {
+        key: 'tier',
+        header: 'Tier',
+        width: pixel(112),
+        renderCell: (run) => <Text size="sm">{run.tier}</Text>,
+      },
+      {
+        key: 'provider',
+        header: 'Provider',
+        width: pixel(120),
+        renderCell: (run) => <Text size="sm" color="secondary">{run.provider}</Text>,
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        width: pixel(136),
+        renderCell: (run) => {
+          const variant =
+            run.status === 'success'
+              ? 'success'
+              : run.status === 'session_expired' || run.status === 'partial'
+                ? 'warning'
+                : 'error';
+          return (
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot variant={variant} label={run.status} />
+              <Text size="sm">{run.status}</Text>
+            </HStack>
+          );
+        },
+      },
+      {
+        key: 'videos_updated',
+        header: 'Videos',
+        align: 'end',
+        width: pixel(84),
+        renderCell: (run) => (
+          <Text size="sm" hasTabularNumbers>
+            {run.videos_updated}
+          </Text>
+        ),
+      },
+      {
+        key: 'message',
+        header: 'Details',
+        width: proportional(2, { minWidth: 200 }),
+        renderCell: (run) => (
+          <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
+            {run.message || '—'}
+          </Text>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const recentRuns = (syncStatus?.recent_runs ?? []) as SyncRunRow[];
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+    <VStack gap={6}>
+      <div className="bys-page-header">
+        <VStack gap={0.5}>
+          <Heading level={1}>Settings &amp; Sources</Heading>
+          <Text type="supporting" color="secondary">
+            Manage connected channels, Studio sessions, tiered sync intervals, and outlier thresholds
+          </Text>
+        </VStack>
+      </div>
+
       {/* Connected Channels */}
-      <Card>
-        <CardContent sx={{ p: 2.5 }}>
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 1,
-              mb: 2,
-            }}
-          >
-            <Box>
-              <Typography variant="h6">Connected Channels &amp; Data Sources</Typography>
-              <Typography variant="caption" sx={{ color: '#71717A' }}>
-                Manage Studio sessions, CSV imports, and YouTube Data API v3 links
-              </Typography>
-            </Box>
+      <Card padding={5}>
+        <VStack gap={4}>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+            <VStack gap={0.5}>
+              <Heading level={3} weight="semibold">
+                Connected Channels
+              </Heading>
+              <Text type="supporting" color="secondary" size="xsm">
+                Studio sessions, CSV imports, and YouTube Data API v3 links
+              </Text>
+            </VStack>
+
             <Button
-              variant="contained"
-              size="small"
-              startIcon={<Plus size={14} />}
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} />}
+              label={showAddSource ? 'Hide Connect Panel' : 'Add Channel / CSV'}
               onClick={() => setShowAddSource((s) => !s)}
-            >
-              {showAddSource ? 'Hide Connect Panel' : 'Add Channel / Import CSV'}
-            </Button>
-          </Box>
+            />
+          </HStack>
 
           {sessionNotice && (
-            <Alert
-              severity={sessionNotice.type}
-              onClose={() => setSessionNotice(null)}
-              sx={{ mb: 2 }}
-            >
-              {sessionNotice.text}
-            </Alert>
+            <Banner
+              status={sessionNotice.type}
+              title={sessionNotice.text}
+              isDismissable
+              onDismiss={() => setSessionNotice(null)}
+            />
           )}
 
           {channels.length === 0 ? (
-            <Typography variant="body2" sx={{ color: '#71717A' }}>
-              No channels connected yet.
-            </Typography>
+            <EmptyState isCompact title="No channels connected yet" />
           ) : (
-            <Stack spacing={1.25}>
+            <div className="bys-list">
               {channels.map((ch) => {
                 const hasSession = Boolean(ch.studio_session_path);
                 const expDays = ch.session_expires_in_days;
@@ -263,497 +347,359 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 const expPast = expDays !== null && expDays !== undefined && expDays <= 0;
                 const isRefreshing = refreshingChannelId === ch.id;
                 const editingCookies = cookieEditChannelId === ch.id;
-                return (
-                <Box
-                  key={ch.id}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: 1.5,
-                    backgroundColor: '#0D0D10',
-                    border: `1px solid ${
-                      ch.session_status === 'expired' || expPast
-                        ? 'rgba(245, 158, 11, 0.35)'
-                        : 'rgba(255,255,255,0.08)'
-                    }`,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 1.25,
-                  }}
-                >
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 1.5,
-                    }}
-                  >
-                    <Box sx={{ minWidth: 0 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                        <PlatformBadge platform={ch.platform} compact />
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                          {ch.name}
-                        </Typography>
-                        {ch.source_types.map((st) => (
-                          <Chip
-                            key={st}
-                            size="small"
-                            label={st.replace('_', ' ')}
-                            sx={{ height: 20, fontSize: '0.68rem', backgroundColor: 'rgba(255,255,255,0.06)' }}
-                          />
-                        ))}
-                        {!ch.enabled && (
-                          <Chip
-                            size="small"
-                            label="Disabled"
-                            sx={{
-                              height: 20,
-                              fontSize: '0.68rem',
-                              backgroundColor: 'rgba(113,113,122,0.18)',
-                              color: '#A1A1AA',
-                            }}
-                          />
-                        )}
-                        {ch.session_status === 'expired' && (
-                          <Chip
-                            size="small"
-                            icon={<AlertTriangle size={12} color="#FBBF24" />}
-                            label="Session Expired"
-                            sx={{
-                              height: 20,
-                              fontSize: '0.68rem',
-                              backgroundColor: 'rgba(245,158,11,0.14)',
-                              color: '#FBBF24',
-                            }}
-                          />
-                        )}
-                        {ch.session_status === 'active' && (
-                          <Chip
-                            size="small"
-                            icon={<CheckCircle2 size={12} color="#4ADE80" />}
-                            label="Studio Active"
-                            sx={{
-                              height: 20,
-                              fontSize: '0.68rem',
-                              backgroundColor: 'rgba(34,197,94,0.12)',
-                              color: '#4ADE80',
-                            }}
-                          />
-                        )}
-                        {hasSession && expDays !== null && expDays !== undefined && (
-                          <Tooltip
-                            arrow
-                            title={
-                              `Earliest auth cookie expires ${formatExpiryDate(ch.session_expires_at)}` +
-                              (ch.session_refreshed_at
-                                ? ` · Cookies rotated ${formatRelativeTime(ch.session_refreshed_at)}`
-                                : '') +
-                              '. Platforms can still revoke sessions early if inactive — click Refresh Session to verify & rotate cookies.'
-                            }
-                          >
-                            <Chip
-                              size="small"
-                              icon={
-                                <Clock
-                                  size={11}
-                                  color={expPast ? '#FB7185' : expSoon ? '#FBBF24' : '#A1A1AA'}
-                                />
-                              }
-                              label={formatSessionExpiryLabel(expDays)}
-                              sx={{
-                                height: 20,
-                                fontSize: '0.68rem',
-                                cursor: 'help',
-                                backgroundColor: expPast
-                                  ? 'rgba(244,63,94,0.14)'
-                                  : expSoon
-                                    ? 'rgba(245,158,11,0.14)'
-                                    : 'rgba(255,255,255,0.06)',
-                                color: expPast ? '#FB7185' : expSoon ? '#FBBF24' : '#A1A1AA',
-                              }}
-                            />
-                          </Tooltip>
-                        )}
-                      </Box>
-                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', display: 'block', mt: 0.4 }}>
-                        {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) • Last synced{' '}
-                        {formatRelativeTime(ch.last_synced_at)}
-                        {hasSession && ch.session_expires_at
-                          ? ` • Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
-                          : ''}
-                      </Typography>
-                      {ch.session_message && (
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            color: ch.session_status === 'expired' ? '#FBBF24' : '#A1A1AA',
-                            display: 'block',
-                            mt: 0.25,
-                          }}
-                        >
-                          {ch.session_message}
-                        </Typography>
-                      )}
-                    </Box>
 
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                      <Tooltip title={ch.enabled ? 'Disable fetching for this channel' : 'Enable fetching for this channel'}>
-                        <Switch
-                          size="small"
-                          checked={ch.enabled}
-                          onChange={(e) => handleToggleChannel(ch.id, e.target.checked)}
-                          inputProps={{ 'aria-label': `Toggle fetching for ${ch.name}` }}
-                        />
-                      </Tooltip>
-                      {hasSession && (
-                        <>
-                          <Tooltip title="Verify login in headless Chromium and rotate auth cookies to keep the session alive">
-                            <span>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                disabled={isRefreshing}
-                                startIcon={
-                                  isRefreshing ? (
-                                    <CircularProgress size={12} color="inherit" />
-                                  ) : (
-                                    <ShieldCheck size={13} />
-                                  )
-                                }
-                                onClick={() => handleRefreshSession(ch)}
+                return (
+                  <div
+                    key={ch.id}
+                    className="bys-list-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}
+                  >
+                    <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                      <VStack gap={1} style={{ minWidth: 0, flex: 1 }}>
+                        <HStack gap={2} vAlign="center" wrap="wrap">
+                          <PlatformBadge platform={ch.platform} compact />
+                          <Text size="sm" weight="semibold">
+                            {ch.name}
+                          </Text>
+                          {ch.source_types.map((st) => (
+                            <Badge key={st} variant="neutral" label={st.replace('_', ' ')} />
+                          ))}
+                          {!ch.enabled && <Badge variant="neutral" label="Disabled" />}
+                          {ch.session_status === 'expired' && (
+                            <HStack gap={1} vAlign="center">
+                              <StatusDot variant="warning" label="Session expired" />
+                              <Text size="xsm" weight="medium" className="bys-text-warning">
+                                Session Expired
+                              </Text>
+                            </HStack>
+                          )}
+                          {ch.session_status === 'active' && (
+                            <HStack gap={1} vAlign="center">
+                              <StatusDot variant="success" label="Studio active" />
+                              <Text size="xsm" color="secondary">
+                                Active
+                              </Text>
+                            </HStack>
+                          )}
+                          {hasSession && expDays !== null && expDays !== undefined && (
+                            <Tooltip
+                              content={
+                                `Earliest auth cookie expires ${formatExpiryDate(ch.session_expires_at)}` +
+                                (ch.session_refreshed_at
+                                  ? ` · Rotated ${formatRelativeTime(ch.session_refreshed_at)}`
+                                  : '') +
+                                '. Click Refresh Session to verify and rotate cookies.'
+                              }
+                            >
+                              <span
+                                className={`bys-help-underline tabular-nums ${
+                                  expPast
+                                    ? 'bys-text-error'
+                                    : expSoon
+                                      ? 'bys-text-warning'
+                                      : 'bys-text-secondary'
+                                }`}
+                                style={{ fontSize: 12 }}
                               >
-                                {isRefreshing ? 'Refreshing…' : 'Refresh Session'}
-                              </Button>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title="Paste or upload fresh cookie JSON for this channel">
+                                {formatSessionExpiryLabel(expDays)}
+                              </span>
+                            </Tooltip>
+                          )}
+                        </HStack>
+
+                        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                          {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) · Last synced{' '}
+                          {formatRelativeTime(ch.last_synced_at)}
+                          {hasSession && ch.session_expires_at
+                            ? ` · Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
+                            : ''}
+                        </Text>
+
+                        {ch.session_message && (
+                          <Text
+                            type="supporting"
+                            size="xsm"
+                            className={ch.session_status === 'expired' ? 'bys-text-warning' : 'bys-text-secondary'}
+                          >
+                            {ch.session_message}
+                          </Text>
+                        )}
+                      </VStack>
+
+                      <HStack gap={2} vAlign="center" wrap="wrap">
+                        <Switch
+                          size="sm"
+                          label={`Toggle fetching for ${ch.name}`}
+                          isLabelHidden
+                          value={ch.enabled}
+                          onChange={(checked) => handleToggleChannel(ch.id, checked)}
+                        />
+
+                        {hasSession && (
+                          <>
                             <Button
-                              size="small"
-                              variant={ch.session_status === 'expired' ? 'contained' : 'text'}
-                              color={ch.session_status === 'expired' ? 'warning' : 'inherit'}
-                              startIcon={<KeyRound size={13} />}
+                              size="sm"
+                              variant="secondary"
+                              isLoading={isRefreshing}
+                              tooltip="Verify login in headless Chromium and rotate auth cookies"
+                              icon={<ShieldCheck size={13} />}
+                              label={isRefreshing ? 'Refreshing…' : 'Refresh Session'}
+                              onClick={() => handleRefreshSession(ch)}
+                            />
+                            <Button
+                              size="sm"
+                              variant={ch.session_status === 'expired' ? 'primary' : 'ghost'}
+                              icon={<KeyRound size={13} />}
+                              label={editingCookies ? 'Cancel' : 'Cookies'}
                               onClick={() => {
                                 setCookieInput('');
                                 setCookieEditChannelId(editingCookies ? null : ch.id);
                               }}
-                              sx={{
-                                color: ch.session_status === 'expired' ? undefined : '#A1A1AA',
-                              }}
-                            >
-                              {editingCookies ? 'Cancel' : 'Cookies'}
-                            </Button>
-                          </Tooltip>
-                        </>
-                      )}
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        disabled={!ch.enabled}
-                        startIcon={<RefreshCw size={13} />}
-                        onClick={() => onSyncChannel(ch.id)}
-                      >
-                        Sync
-                      </Button>
-                      <IconButton
-                        size="small"
-                        aria-label={`Remove channel ${ch.name}`}
-                        onClick={() => handleDeleteChannel(ch.id)}
-                        sx={{ color: '#71717A', '&:hover': { color: '#FB7185' } }}
-                      >
-                        <Trash2 size={15} />
-                      </IconButton>
-                    </Box>
-                  </Box>
+                            />
+                          </>
+                        )}
 
-                  {hasSession && (
-                    <Collapse in={editingCookies}>
-                      <Box
-                        sx={{
-                          pt: 1.25,
-                          borderTop: '1px solid rgba(255,255,255,0.08)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 1,
-                        }}
-                      >
-                        <Typography variant="caption" sx={{ color: '#A1A1AA' }}>
-                          Paste fresh Playwright <code>storage_state.json</code> or exported browser cookie array for{' '}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={!ch.enabled}
+                          icon={<RefreshCw size={13} />}
+                          label="Sync"
+                          onClick={() => onSyncChannel(ch.id)}
+                        />
+
+                        <IconButton
+                          size="sm"
+                          variant="ghost"
+                          label={`Remove channel ${ch.name}`}
+                          tooltip={`Remove ${ch.name}`}
+                          icon={<Trash2 size={14} />}
+                          onClick={() => handleDeleteChannel(ch.id)}
+                        />
+                      </HStack>
+                    </HStack>
+
+                    {hasSession && editingCookies && (
+                      <VStack gap={3} paddingBlockStart={2}>
+                        <Divider />
+                        <Text type="supporting" color="secondary" size="xsm">
+                          Paste fresh Playwright <Code>storage_state.json</Code> or exported browser cookie array for{' '}
                           <strong>{ch.name}</strong>:
-                        </Typography>
-                        <TextField
-                          multiline
-                          minRows={3}
-                          maxRows={7}
-                          fullWidth
-                          size="small"
+                        </Text>
+                        <TextArea
+                          label="Fresh cookie JSON"
+                          isLabelHidden
+                          rows={4}
                           value={cookieInput}
-                          onChange={(e) => setCookieInput(e.target.value)}
+                          onChange={setCookieInput}
                           placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
-                          InputProps={{
-                            sx: { fontFamily: 'JetBrains Mono, monospace', fontSize: '0.74rem' },
+                        />
+                        <input
+                          ref={cookieFileRef}
+                          type="file"
+                          hidden
+                          accept=".json,application/json"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (file) setCookieInput(await file.text());
                           }}
                         />
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                          <Button variant="outlined" size="small" component="label">
-                            Load JSON File
-                            <input
-                              type="file"
-                              hidden
-                              accept=".json,application/json"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  setCookieInput(await file.text());
-                                }
-                              }}
-                            />
-                          </Button>
+                        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
                           <Button
-                            variant="contained"
-                            size="small"
-                            disabled={cookieSaving || !cookieInput.trim()}
+                            variant="secondary"
+                            size="sm"
+                            label="Load JSON File"
+                            onClick={() => cookieFileRef.current?.click()}
+                          />
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={cookieSaving}
+                            isDisabled={!cookieInput.trim()}
+                            label={cookieSaving ? 'Saving…' : 'Save Fresh Cookies'}
                             onClick={() => handleSaveChannelCookies(ch)}
-                          >
-                            {cookieSaving ? 'Saving…' : 'Save Fresh Cookies'}
-                          </Button>
-                        </Box>
-                      </Box>
-                    </Collapse>
-                  )}
-                </Box>
+                          />
+                        </HStack>
+                      </VStack>
+                    )}
+                  </div>
                 );
               })}
-            </Stack>
+            </div>
           )}
-        </CardContent>
+        </VStack>
       </Card>
 
       {showAddSource && (
-        <Box sx={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2, p: 2, backgroundColor: '#0D0D10' }}>
+        <Card padding={5} variant="muted">
           <ConnectOnboarding onConnected={() => setShowAddSource(false)} />
-        </Box>
+        </Card>
       )}
 
-      {/* Sync Tiers, Google API Key, Queue Feed, Outlier Thresholds */}
-      <Card component="form" onSubmit={handleSaveSettings}>
-        <CardContent sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Box>
-              <Typography variant="h6">Sync Schedule, API &amp; Integrations</Typography>
-              <Typography variant="caption" sx={{ color: '#71717A' }}>
-                Smart tiered sync intervals (Studio tiers automatically add jitter to avoid lockouts)
-              </Typography>
-            </Box>
-            <Button type="submit" variant="contained" size="small" disabled={saving} startIcon={<Save size={14} />}>
-              {saving ? 'Saving…' : 'Save Settings'}
-            </Button>
-          </Box>
+      {/* Sync Schedule, API & Thresholds */}
+      <Card padding={5}>
+        <form onSubmit={handleSaveSettings}>
+          <VStack gap={5}>
+            <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+              <VStack gap={0.5}>
+                <Heading level={3} weight="semibold">
+                  Sync Schedule, API &amp; Thresholds
+                </Heading>
+                <Text type="supporting" color="secondary" size="xsm">
+                  Tiered sync intervals automatically add jitter to avoid Studio lockouts
+                </Text>
+              </VStack>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={saving}
+                icon={<Save size={14} />}
+                label={saving ? 'Saving…' : 'Save Settings'}
+              />
+            </HStack>
 
-          {saveNotice && <Alert severity={saveNotice.type}>{saveNotice.text}</Alert>}
+            {saveNotice && (
+              <Banner
+                status={saveNotice.type}
+                title={saveNotice.text}
+                isDismissable
+                onDismiss={() => setSaveNotice(null)}
+              />
+            )}
 
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="YouTube Data API v3 Key (Optional)"
+            <div className="bys-form-grid-2">
+              <TextInput
+                label="YouTube Data API v3 Key"
+                isOptional
                 type="password"
-                fullWidth
+                size="sm"
                 value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
+                onChange={setApiKeyInput}
                 placeholder={
                   settings?.youtube_api_key_configured
                     ? `Configured (${settings.youtube_api_key_masked}) — enter new key to replace`
                     : 'AIzaSy...'
                 }
-                helperText="Enables 1-minute batched videos.list live pulse (1 unit per 50 videos)."
+                description="Enables 1-minute batched videos.list live pulse (1 unit per 50 videos)."
               />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="External Queue Feed Source (Optional, Read-Only)"
-                fullWidth
+
+              <TextInput
+                label="External Queue Feed Source"
+                isOptional
+                size="sm"
                 value={queueSource}
-                onChange={(e) => setQueueSource(e.target.value)}
+                onChange={setQueueSource}
                 placeholder="queue/feed.json or https://example.local/queue.json"
-                helperText="Relative paths resolve inside ./data/. Leave blank to disable."
+                description="Relative paths resolve inside ./data/. Leave blank to disable."
               />
-            </Grid>
+            </div>
 
-            <Grid item xs={6} md={3}>
-              <TextField
+            <div className="bys-form-grid-4">
+              <NumberInput
                 label="Live Pulse (API, sec)"
-                type="number"
-                fullWidth
+                size="sm"
                 value={apiInterval}
-                onChange={(e) => setApiInterval(Number(e.target.value))}
-                inputProps={{ min: 30, max: 3600 }}
-                helperText="Videos ≤ 24h old"
+                onChange={setApiInterval}
+                min={30}
+                max={3600}
+                description="Videos ≤ 24h old"
               />
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <TextField
+              <NumberInput
                 label="Live Pulse (Studio, sec)"
-                type="number"
-                fullWidth
+                size="sm"
                 value={studioInterval}
-                onChange={(e) => setStudioInterval(Number(e.target.value))}
-                inputProps={{ min: 60, max: 3600 }}
-                helperText="Default 150s (+jitter), min 60s"
+                onChange={setStudioInterval}
+                min={60}
+                max={3600}
+                description="Default 150s (+jitter)"
               />
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <TextField
+              <NumberInput
                 label="Deep Studio (min)"
-                type="number"
-                fullWidth
+                size="sm"
                 value={deepInterval}
-                onChange={(e) => setDeepInterval(Number(e.target.value))}
-                inputProps={{ min: 5, max: 720 }}
-                helperText="Videos ≤ 48h (VVSA/CTR/AVD)"
+                onChange={setDeepInterval}
+                min={5}
+                max={720}
+                description="Videos ≤ 48h (VVSA/CTR)"
               />
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <TextField
+              <NumberInput
                 label="Historical Sync (min)"
-                type="number"
-                fullWidth
+                size="sm"
                 value={histInterval}
-                onChange={(e) => setHistInterval(Number(e.target.value))}
-                inputProps={{ min: 30, max: 2880 }}
-                helperText="Videos > 48h (default 360m)"
+                onChange={setHistInterval}
+                min={30}
+                max={2880}
+                description="Videos > 48h (default 360m)"
               />
-            </Grid>
+            </div>
 
-            <Grid item xs={6} md={3}>
-              <TextField
-                label="Breakout Threshold (x median)"
-                type="number"
-                fullWidth
+            <div className="bys-form-grid-4">
+              <NumberInput
+                label="Breakout Threshold (× median)"
+                size="sm"
                 value={breakoutTh}
-                onChange={(e) => setBreakoutTh(Number(e.target.value))}
-                inputProps={{ min: 1.1, max: 10, step: 0.1 }}
+                onChange={setBreakoutTh}
+                min={1.1}
+                max={10}
+                step={0.1}
               />
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <TextField
-                label="Flatlined Threshold (x median)"
-                type="number"
-                fullWidth
+              <NumberInput
+                label="Flatlined Threshold (× median)"
+                size="sm"
                 value={flatlinedTh}
-                onChange={(e) => setFlatlinedTh(Number(e.target.value))}
-                inputProps={{ min: 0.05, max: 0.95, step: 0.05 }}
+                onChange={setFlatlinedTh}
+                min={0.05}
+                max={0.95}
+                step={0.05}
               />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
+              <NumberInput
                 label="Min Views for Rate Metrics"
-                type="number"
-                fullWidth
+                size="sm"
                 value={minRateViews}
-                onChange={(e) => setMinRateViews(Number(e.target.value))}
-                inputProps={{ min: 0, max: 100000, step: 25 }}
-                helperText="Exclude low-view videos below this count from Retention, VVSA, CTR, AVD & Top leaderboards (0 = include all)."
+                onChange={setMinRateViews}
+                min={0}
+                max={100000}
+                step={25}
+                description="Exclude below count from averages (0 = all)"
               />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                select
+              <Selector
                 label="Default Channel on Load"
-                fullWidth
-                value={
-                  defaultChannelId === '' ||
-                  defaultChannelId === 'all' ||
-                  channels.some((ch) => ch.id === defaultChannelId)
-                    ? defaultChannelId
-                    : ''
-                }
-                onChange={(e) => setDefaultChannelId(e.target.value)}
-                helperText="Channel selected automatically when opening the dashboard."
-              >
-                <MenuItem value="">Auto (Primary Channel)</MenuItem>
-                <MenuItem value="all">All Channels</MenuItem>
-                {channels.map((ch) => (
-                  <MenuItem key={ch.id} value={ch.id}>
-                    {ch.name} ({ch.platform === 'tiktok' ? 'TikTok' : ch.platform === 'instagram' ? 'Instagram' : 'YouTube'})
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-          </Grid>
-        </CardContent>
+                size="sm"
+                value={effectiveDefaultSelectValue}
+                onChange={(val) => {
+                  if (!val || val === '__auto__') {
+                    setDefaultChannelId('');
+                  } else {
+                    setDefaultChannelId(val);
+                  }
+                }}
+                options={defaultChannelOptions}
+                description="Selected automatically on dashboard load"
+              />
+            </div>
+          </VStack>
+        </form>
       </Card>
 
-      {/* Sync History */}
-      <Card>
-        <CardContent sx={{ p: 2.5 }}>
-          <Typography variant="h6" sx={{ mb: 1.5 }}>
-            Recent Sync Activity
-          </Typography>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow sx={{ backgroundColor: '#0D0D10' }}>
-                  <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>When</TableCell>
-                  <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Tier</TableCell>
-                  <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Provider</TableCell>
-                  <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Status</TableCell>
-                  <TableCell align="right" sx={{ color: '#A1A1AA', fontWeight: 600 }}>Videos</TableCell>
-                  <TableCell sx={{ color: '#A1A1AA', fontWeight: 600 }}>Details</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(syncStatus?.recent_runs ?? []).length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} align="center" sx={{ py: 3, color: '#71717A' }}>
-                      No sync runs recorded yet.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  (syncStatus?.recent_runs ?? []).map((run) => (
-                    <TableRow key={run.id}>
-                      <TableCell className="tabular-nums" sx={{ color: '#A1A1AA' }}>
-                        {formatRelativeTime(run.started_at)}
-                      </TableCell>
-                      <TableCell>{run.tier}</TableCell>
-                      <TableCell>{run.provider}</TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={run.status}
-                          sx={{
-                            height: 20,
-                            fontSize: '0.68rem',
-                            backgroundColor:
-                              run.status === 'success'
-                                ? 'rgba(34,197,94,0.14)'
-                                : run.status === 'session_expired' || run.status === 'partial'
-                                  ? 'rgba(245,158,11,0.14)'
-                                  : 'rgba(244,63,94,0.14)',
-                            color:
-                              run.status === 'success'
-                                ? '#4ADE80'
-                                : run.status === 'session_expired' || run.status === 'partial'
-                                  ? '#FBBF24'
-                                  : '#FB7185',
-                          }}
-                        />
-                      </TableCell>
-                      <TableCell align="right" className="tabular-nums">
-                        {run.videos_updated}
-                      </TableCell>
-                      <TableCell sx={{ color: '#A1A1AA', maxWidth: 360 }}>
-                        <Typography variant="caption" noWrap sx={{ display: 'block' }}>
-                          {run.message || '—'}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </CardContent>
+      {/* Recent Sync Activity */}
+      <Card padding={0}>
+        <VStack gap={0}>
+          <div style={{ padding: '18px 20px 12px' }}>
+            <Heading level={3} weight="semibold">
+              Recent Sync Activity
+            </Heading>
+          </div>
+          <Table<SyncRunRow>
+            data={recentRuns}
+            columns={syncRunColumns}
+            idKey="id"
+            density="balanced"
+            dividers="rows"
+            emptyState={<EmptyState isCompact title="No sync runs recorded yet" />}
+          />
+        </VStack>
       </Card>
-    </Box>
+    </VStack>
   );
 };

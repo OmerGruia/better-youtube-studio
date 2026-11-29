@@ -1,26 +1,17 @@
 import React, { useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Divider,
-  Grid,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from '@mui/material';
-import {
-  Check,
-  Copy,
-  FileSpreadsheet,
-  KeyRound,
-  Terminal,
-  Upload,
-} from 'lucide-react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Code } from '@astryxdesign/core/Code';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Check, Copy, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { PlatformType } from '../../api/types';
@@ -32,6 +23,7 @@ interface ConnectOnboardingProps {
 export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnected }) => {
   const qc = useQueryClient();
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const cookieFileRef = useRef<HTMLInputElement | null>(null);
 
   const [copiedCli, setCopiedCli] = useState(false);
 
@@ -147,50 +139,51 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   };
 
   return (
-    <Box sx={{ maxWidth: 1120, mx: 'auto', py: { xs: 1, md: 3 } }}>
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h4" sx={{ mb: 1 }}>
-          Connect your first YouTube channel
-        </Typography>
-        <Typography variant="body1" sx={{ color: '#A1A1AA', maxWidth: 680 }}>
+    <VStack gap={6} maxWidth={1120} style={{ margin: '0 auto', width: '100%' }}>
+      <VStack gap={1}>
+        <Heading level={1}>Connect a Channel</Heading>
+        <Text type="supporting" color="secondary">
           Choose any data source below to populate your workspace. All SQLite snapshots, Studio
-          sessions, and CSV imports remain strictly in your local <code style={{ color: '#E4E4E7' }}>./data/</code>{' '}
-          volume.
-        </Typography>
-      </Box>
+          sessions, and CSV imports stay strictly inside your local <Code>./data/</Code> directory.
+        </Text>
+      </VStack>
 
-      <Grid container spacing={2.5}>
-        {/* Option 1: Zero-Auth CSV Drag-and-Drop */}
-        <Grid item xs={12} md={4}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <FileSpreadsheet size={18} color="#38BDF8" strokeWidth={1.75} aria-hidden="true" />
-                <Typography variant="h6">Studio CSV / ZIP Import</Typography>
-              </Box>
-              <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
-                Fastest way to start with zero auth. Export from YouTube Studio Analytics (ZIP or{' '}
-                <code style={{ color: '#D4D4D8' }}>Table data.csv</code>,{' '}
-                <code style={{ color: '#D4D4D8' }}>Totals.csv</code>,{' '}
-                <code style={{ color: '#D4D4D8' }}>Chart data.csv</code>).
-              </Typography>
+      <div className="bys-grid-3">
+        {/* Option 1: CSV / ZIP */}
+        <Card padding={5} height="100%">
+          <VStack gap={4} height="100%">
+            <VStack gap={1}>
+              <Heading level={3} weight="semibold">
+                Studio CSV / ZIP Import
+              </Heading>
+              <Text type="supporting" color="secondary" size="sm">
+                Fastest zero-auth start. Export from YouTube Studio Analytics (ZIP or{' '}
+                <Code>Table data.csv</Code>, <Code>Totals.csv</Code>, <Code>Chart data.csv</Code>).
+              </Text>
+            </VStack>
 
-              <TextField
-                label="Channel Name"
-                placeholder="e.g. Main Shorts Channel"
-                value={csvChannelName}
-                onChange={(e) => setCsvChannelName(e.target.value)}
-                fullWidth
+            <TextInput
+              label="Channel Name"
+              size="sm"
+              placeholder="e.g. Main Shorts Channel"
+              value={csvChannelName}
+              onChange={setCsvChannelName}
+            />
+
+            <div style={{ marginTop: 'auto' }}>
+              <input
+                ref={csvInputRef}
+                type="file"
+                multiple
+                accept=".csv,.zip"
+                hidden
+                onChange={(e) => handleCsvFiles(e.target.files)}
               />
-
-              <Box
-                role="button"
-                tabIndex={0}
-                aria-label="Drop YouTube Studio CSV or ZIP files here"
+              <button
+                type="button"
+                className="bys-dropzone"
+                data-active={csvDragActive}
                 onClick={() => csvInputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') csvInputRef.current?.click();
-                }}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setCsvDragActive(true);
@@ -201,205 +194,157 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
                   setCsvDragActive(false);
                   handleCsvFiles(e.dataTransfer.files);
                 }}
-                sx={{
-                  mt: 'auto',
-                  p: 3,
-                  borderRadius: 2,
-                  border: `1px dashed ${csvDragActive ? '#38BDF8' : 'rgba(255,255,255,0.16)'}`,
-                  backgroundColor: csvDragActive ? 'rgba(56,189,248,0.07)' : '#0D0D10',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  transition: 'border-color 140ms ease, background-color 140ms ease',
-                  '&:hover': { borderColor: 'rgba(255,255,255,0.32)' },
-                }}
               >
-                <input
-                  ref={csvInputRef}
-                  type="file"
-                  multiple
-                  accept=".csv,.zip"
-                  hidden
-                  onChange={(e) => handleCsvFiles(e.target.files)}
-                />
-                <Upload size={20} color="#A1A1AA" style={{ marginBottom: 8 }} aria-hidden="true" />
-                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                <Upload size={18} color="var(--color-icon-secondary)" />
+                <Text size="sm" weight="medium">
                   {csvBusy ? 'Importing Studio files…' : 'Drop CSV / ZIP or click to browse'}
-                </Typography>
-                <Typography variant="caption" sx={{ color: '#71717A' }}>
-                  Deduplicated upserts • Instant KPIs &amp; VVSA
-                </Typography>
-              </Box>
+                </Text>
+                <Text type="supporting" color="secondary" size="xsm">
+                  Deduplicated upserts · Instant KPIs &amp; VVSA
+                </Text>
+              </button>
+            </div>
 
-              {csvError && <Alert severity="error">{csvError}</Alert>}
-              {csvSuccess && <Alert severity="success">{csvSuccess}</Alert>}
-            </CardContent>
-          </Card>
-        </Grid>
+            {csvError && <Banner status="error" title={csvError} />}
+            {csvSuccess && <Banner status="success" title={csvSuccess} />}
+          </VStack>
+        </Card>
 
-        {/* Option 2: Studio Session (CLI + Cookie JSON) */}
-        <Grid item xs={12} md={4}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Terminal size={18} color="#A78BFA" strokeWidth={1.75} aria-hidden="true" />
-                  <Typography variant="h6">Studio / Platform Session</Typography>
-                </Box>
-                <ToggleButtonGroup
-                  exclusive
-                  size="small"
-                  value={cookiePlatform}
-                  onChange={(_, val) => {
-                    if (val) setCookiePlatform(val as PlatformType);
-                  }}
-                >
-                  <ToggleButton value="youtube" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>YT</ToggleButton>
-                  <ToggleButton value="tiktok" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>TikTok</ToggleButton>
-                  <ToggleButton value="instagram" sx={{ px: 1, py: 0.25, fontSize: '0.7rem' }}>IG</ToggleButton>
-                </ToggleButtonGroup>
-              </Box>
-              <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
-                Connect YouTube Studio, TikTok Studio, or Instagram sessions via local Chrome login or imported cookie JSON.
-              </Typography>
-
-              <Box
-                sx={{
-                  p: 1.25,
-                  borderRadius: 1.5,
-                  backgroundColor: '#09090B',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 1,
-                }}
+        {/* Option 2: Studio Session */}
+        <Card padding={5} height="100%">
+          <VStack gap={3} height="100%">
+            <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+              <Heading level={3} weight="semibold">
+                Studio Session
+              </Heading>
+              <SegmentedControl
+                label="Select platform for session"
+                size="sm"
+                value={cookiePlatform}
+                onChange={(val) => setCookiePlatform(val as PlatformType)}
               >
-                <Typography
-                  component="code"
-                  sx={{
-                    fontFamily: 'JetBrains Mono, monospace',
-                    fontSize: '0.72rem',
-                    color: '#E4E4E7',
-                    overflowX: 'auto',
-                  }}
-                >
-                  {cliCommand}
-                </Typography>
-                <Button
-                  size="small"
-                  variant="text"
-                  onClick={handleCopyCli}
-                  aria-label="Copy login CLI command"
-                  sx={{ minWidth: 28, px: 0.75 }}
-                >
-                  {copiedCli ? <Check size={14} color="#22C55E" /> : <Copy size={14} />}
-                </Button>
-              </Box>
+                <SegmentedControlItem value="youtube" label="YT" />
+                <SegmentedControlItem value="tiktok" label="TikTok" />
+                <SegmentedControlItem value="instagram" label="IG" />
+              </SegmentedControl>
+            </HStack>
 
-              <Divider sx={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <Typography variant="caption" sx={{ color: '#71717A' }}>
-                  or import cookie JSON
-                </Typography>
-              </Divider>
+            <Text type="supporting" color="secondary" size="sm">
+              Connect YouTube Studio, TikTok Studio, or Instagram sessions via local Chrome login or imported cookie JSON.
+            </Text>
 
-              <Stack spacing={1.25}>
-                <TextField
-                  label="Account / Channel Label"
-                  placeholder="e.g. Main Channel"
-                  value={cookieAccount}
-                  onChange={(e) => setCookieAccount(e.target.value)}
-                  fullWidth
-                />
-                <TextField
-                  label="YouTube Channel ID (optional)"
+            <div className="bys-code-block">
+              <span style={{ overflowX: 'auto', whiteSpace: 'nowrap' }}>{cliCommand}</span>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label="Copy login CLI command"
+                icon={copiedCli ? <Check size={14} color="var(--color-icon-success)" /> : <Copy size={14} />}
+                onClick={handleCopyCli}
+              />
+            </div>
+
+            <Divider />
+
+            <VStack gap={3}>
+              <TextInput
+                label="Account / Channel Label"
+                size="sm"
+                placeholder="e.g. Main Channel"
+                value={cookieAccount}
+                onChange={setCookieAccount}
+              />
+              {cookiePlatform === 'youtube' && (
+                <TextInput
+                  label="YouTube Channel ID"
+                  isOptional
+                  size="sm"
                   placeholder="UC..."
                   value={cookieYtId}
-                  onChange={(e) => setCookieYtId(e.target.value)}
-                  fullWidth
+                  onChange={setCookieYtId}
                 />
-                <TextField
-                  label="storage_state.json or Cookie Array"
-                  placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com"}]'
-                  value={cookieRaw}
-                  onChange={(e) => setCookieRaw(e.target.value)}
-                  multiline
-                  minRows={3}
-                  maxRows={5}
-                  fullWidth
-                />
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <Button variant="outlined" component="label" size="small" sx={{ flex: 1 }}>
-                    Load JSON File
-                    <input
-                      type="file"
-                      accept=".json"
-                      hidden
-                      onChange={(e) => handleCookieFileRead(e.target.files?.[0])}
-                    />
-                  </Button>
-                  <Button
-                    variant="contained"
-                    size="small"
-                    disabled={cookieBusy}
-                    onClick={handleImportCookies}
-                    sx={{ flex: 1 }}
-                  >
-                    {cookieBusy ? 'Saving…' : 'Save Session'}
-                  </Button>
-                </Box>
-              </Stack>
-
-              {cookieError && <Alert severity="error">{cookieError}</Alert>}
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Option 3: Optional YouTube Data API v3 */}
-        <Grid item xs={12} md={4}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <KeyRound size={18} color="#22C55E" strokeWidth={1.75} aria-hidden="true" />
-                <Typography variant="h6">YouTube Data API v3</Typography>
-              </Box>
-              <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
-                Optional zero-risk polling every 1 minute for live views, likes, and comments using
-                batched <code style={{ color: '#D4D4D8' }}>videos.list</code> (1 quota unit per 50
-                videos).
-              </Typography>
-
-              <Stack spacing={1.5} sx={{ mt: 0.5 }}>
-                <TextField
-                  label="YouTube Channel ID or @handle"
-                  placeholder="@yourchannel or UC..."
-                  value={apiChannelId}
-                  onChange={(e) => setApiChannelId(e.target.value)}
-                  fullWidth
-                />
-                <TextField
-                  label="Google Cloud API Key"
-                  type="password"
-                  placeholder="AIzaSy..."
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  helperText="Stored locally in SQLite. Never committed or shared."
-                  fullWidth
+              )}
+              <TextArea
+                label="storage_state.json or Cookie Array"
+                rows={3}
+                placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com"}]'
+                value={cookieRaw}
+                onChange={setCookieRaw}
+              />
+              <input
+                ref={cookieFileRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => handleCookieFileRead(e.target.files?.[0])}
+              />
+              <HStack gap={2}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  width="50%"
+                  label="Load JSON"
+                  onClick={() => cookieFileRef.current?.click()}
                 />
                 <Button
-                  variant="contained"
-                  disabled={apiBusy}
-                  onClick={handleConnectApi}
-                  fullWidth
-                >
-                  {apiBusy ? 'Connecting…' : 'Connect via API'}
-                </Button>
-              </Stack>
+                  variant="primary"
+                  size="sm"
+                  width="50%"
+                  label={cookieBusy ? 'Saving…' : 'Save Session'}
+                  isLoading={cookieBusy}
+                  onClick={handleImportCookies}
+                />
+              </HStack>
+            </VStack>
 
-              {apiError && <Alert severity="error">{apiError}</Alert>}
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
-    </Box>
+            {cookieError && <Banner status="error" title={cookieError} />}
+          </VStack>
+        </Card>
+
+        {/* Option 3: YouTube Data API v3 */}
+        <Card padding={5} height="100%">
+          <VStack gap={4} height="100%">
+            <VStack gap={1}>
+              <Heading level={3} weight="semibold">
+                YouTube Data API v3
+              </Heading>
+              <Text type="supporting" color="secondary" size="sm">
+                Optional zero-risk polling every minute for live views, likes, and comments using
+                batched <Code>videos.list</Code> (1 quota unit per 50 videos).
+              </Text>
+            </VStack>
+
+            <VStack gap={3}>
+              <TextInput
+                label="YouTube Channel ID or @handle"
+                size="sm"
+                placeholder="@yourchannel or UC..."
+                value={apiChannelId}
+                onChange={setApiChannelId}
+              />
+              <TextInput
+                label="Google Cloud API Key"
+                type="password"
+                size="sm"
+                placeholder="AIzaSy..."
+                description="Stored locally in SQLite. Never committed or shared."
+                value={apiKey}
+                onChange={setApiKey}
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                width="100%"
+                label={apiBusy ? 'Connecting…' : 'Connect via API'}
+                isLoading={apiBusy}
+                onClick={handleConnectApi}
+              />
+            </VStack>
+
+            {apiError && <Banner status="error" title={apiError} />}
+          </VStack>
+        </Card>
+      </div>
+    </VStack>
   );
 };

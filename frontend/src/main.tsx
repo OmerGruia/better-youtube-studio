@@ -1,8 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { studioTheme } from './theme';
+import { Theme } from '@astryxdesign/core/theme';
+import { LayerProvider } from '@astryxdesign/core/Layer';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { useThemeMode } from './theme';
 import { App } from './App';
 import './index.css';
 
@@ -16,13 +18,22 @@ const queryClient = new QueryClient({
   },
 });
 
+function Root() {
+  const { mode, setMode } = useThemeMode();
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Theme theme={neutralTheme} mode={mode}>
+        <LayerProvider>
+          <App themeMode={mode} onChangeThemeMode={setMode} />
+        </LayerProvider>
+      </Theme>
+    </QueryClientProvider>
+  );
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={studioTheme}>
-        <CssBaseline />
-        <App />
-      </ThemeProvider>
-    </QueryClientProvider>
+    <Root />
   </React.StrictMode>,
 );

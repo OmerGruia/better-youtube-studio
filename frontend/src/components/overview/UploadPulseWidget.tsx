@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Box,
-  Card,
-  CardContent,
-  Chip,
-  Skeleton,
-  Typography,
-} from '@mui/material';
+import { Card } from '@astryxdesign/core/Card';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
 import {
   Bar,
   BarChart,
@@ -18,13 +18,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, AlertTriangle } from 'lucide-react';
-import type { VideoRow, WidgetHeight } from '../../api/types';
+import type { VideoRow } from '../../api/types';
+import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
 import { formatCompactNumber, formatOutlier } from '../../utils/format';
 
 interface UploadPulseWidgetProps {
   videos: VideoRow[];
-  height?: WidgetHeight;
   loading?: boolean;
   onSelectVideo: (videoId: string) => void;
 }
@@ -63,7 +62,6 @@ function formatFullTimestamp(iso: string | null): string {
 
 export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
   videos,
-  height = 'md',
   loading = false,
   onSelectVideo,
 }) => {
@@ -129,191 +127,151 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
 
   if (loading && videos.length === 0) {
     return (
-      <Card sx={{ height: '100%' }}>
-        <CardContent sx={{ p: 2 }}>
-          <Skeleton variant="text" width={200} height={22} />
-          <Skeleton variant="rounded" height={220} sx={{ mt: 1.5 }} />
-        </CardContent>
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Skeleton width={220} height={20} />
+          <Skeleton height={220} />
+        </VStack>
       </Card>
     );
   }
 
-  const chartMinHeight = height === 'lg' ? 320 : height === 'md' ? 230 : 170;
-
   return (
-    <Card sx={{ height: '100%' }}>
-      <CardContent
-        sx={{
-          p: 2,
-          height: '100%',
-          '&:last-child': { pb: 2 },
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1.25,
-        }}
-      >
-        {/* Header */}
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 1,
-          }}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-            <Activity size={15} color="#5E6AD2" aria-hidden="true" />
-            <Typography
-              variant="caption"
-              sx={{
-                color: '#A1A1AA',
-                fontWeight: 600,
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                fontSize: '0.68rem',
-              }}
+    <Card padding={5}>
+      <VStack gap={4}>
+        <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+          <VStack gap={0.5}>
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <Heading level={3} weight="semibold">
+                Upload Pulse
+              </Heading>
+              {throttleCliffKey && (
+                <HStack gap={1.5} vAlign="center">
+                  <StatusDot variant="error" label="Throttle cliff detected" />
+                  <Text size="xsm" weight="medium" className="bys-text-error">
+                    Throttle cliff ({throttledCount})
+                  </Text>
+                </HStack>
+              )}
+            </HStack>
+            <Text type="supporting" color="secondary" size="xsm">
+              Chronological views per upload · click any bar to inspect
+            </Text>
+          </VStack>
+
+          <HStack gap={4} vAlign="center" wrap="wrap">
+            <HStack gap={3} vAlign="center">
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="neutral" label="Normal" />
+                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                  Normal ({formatCompactNumber(normalAvg)} avg)
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="success" label="Breakout" />
+                <Text type="supporting" color="secondary" size="xsm">
+                  Breakout
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="error" label="Flatlined" />
+                <Text type="supporting" color="secondary" size="xsm">
+                  Flatlined
+                </Text>
+              </HStack>
+            </HStack>
+
+            <SegmentedControl
+              label="Number of recent uploads"
+              size="sm"
+              value={String(limit)}
+              onChange={(val) => setLimit(Number(val))}
             >
-              Upload Views (Chronological)
-            </Typography>
-            {throttleCliffKey && (
-              <Chip
-                size="small"
-                icon={<AlertTriangle size={11} />}
-                label={`Throttle cliff (${throttledCount})`}
-                sx={{
-                  height: 20,
-                  fontSize: '0.65rem',
-                  fontWeight: 600,
-                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
-                  color: '#FCA5A5',
-                  border: '1px solid rgba(239, 68, 68, 0.35)',
-                  '& .MuiChip-icon': { color: '#EF4444', ml: 0.5 },
-                }}
-              />
-            )}
-          </Box>
+              <SegmentedControlItem value="16" label="16" />
+              <SegmentedControlItem value="20" label="20" />
+              <SegmentedControlItem value="30" label="30" />
+            </SegmentedControl>
+          </HStack>
+        </HStack>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            {[16, 20, 30].map((n) => {
-              const active = limit === n;
-              return (
-                <Chip
-                  key={n}
-                  size="small"
-                  label={`Last ${n}`}
-                  onClick={() => setLimit(n)}
-                  sx={{
-                    height: 21,
-                    fontSize: '0.65rem',
-                    cursor: 'pointer',
-                    backgroundColor: active ? 'rgba(94, 106, 210, 0.22)' : '#141418',
-                    color: active ? '#C7D2FE' : '#71717A',
-                    border: `1px solid ${active ? 'rgba(94, 106, 210, 0.45)' : 'rgba(255,255,255,0.06)'}`,
-                  }}
-                />
-              );
-            })}
-          </Box>
-        </Box>
-
-        {/* Simple Legend */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, flexWrap: 'wrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
-            <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: '#5E6AD2' }} />
-            <Typography variant="caption" sx={{ color: '#A1A1AA', fontSize: '0.7rem' }}>
-              Normal ({formatCompactNumber(normalAvg)} avg)
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
-            <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: '#22C55E' }} />
-            <Typography variant="caption" sx={{ color: '#A1A1AA', fontSize: '0.7rem' }}>
-              Breakout
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
-            <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: '#EF4444' }} />
-            <Typography variant="caption" sx={{ color: '#A1A1AA', fontSize: '0.7rem' }}>
-              Flatlined
-            </Typography>
-          </Box>
-        </Box>
-
-        {/* Views Bar Chart */}
         {points.length === 0 ? (
-          <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 160 }}>
-            <Typography variant="body2" sx={{ color: '#71717A' }}>
-              No published uploads in the selected filter window.
-            </Typography>
-          </Box>
+          <EmptyState
+            isCompact
+            title="No published uploads in this window"
+            description="Adjust your channel or date range filter to see chronological upload views."
+          />
         ) : (
-          <Box sx={{ flex: 1, minHeight: chartMinHeight, width: '100%' }}>
+          <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={points}
-                margin={{ top: 10, right: 12, left: 0, bottom: 2 }}
+                margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
                 onClick={(state) => {
                   const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
                   if (vid) onSelectVideo(vid);
                 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
                 <XAxis
                   dataKey="video_id"
                   tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
-                  tick={{ fill: '#A1A1AA', fontSize: 10 }}
-                  axisLine={{ stroke: 'rgba(255,255,255,0.08)' }}
+                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
                   tickLine={false}
-                  minTickGap={16}
+                  minTickGap={18}
                 />
                 <YAxis
                   tickFormatter={(v) => formatCompactNumber(Number(v))}
-                  tick={{ fill: '#A1A1AA', fontSize: 10 }}
+                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                   width={44}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                  cursor={{ fill: CHART_TOKENS.cursorFill }}
                   content={({ active, payload }) => {
                     if (!active || !payload || payload.length === 0) return null;
                     const p = payload[0].payload as ChartPoint;
                     return (
-                      <Box
-                        sx={{
-                          backgroundColor: '#18181D',
-                          border: '1px solid rgba(255,255,255,0.14)',
-                          borderRadius: 1.5,
-                          p: 1.25,
+                      <div
+                        style={{
+                          ...RECHARTS_TOOLTIP_STYLE,
+                          padding: '10px 12px',
                           maxWidth: 260,
-                          boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
                         }}
                       >
-                        <Typography variant="caption" sx={{ color: '#FAFAFA', fontWeight: 600, display: 'block', mb: 0.35 }}>
-                          {p.title}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 0.6, fontSize: '0.67rem' }}>
+                        <div style={{ fontWeight: 600, marginBottom: 2 }}>{p.title}</div>
+                        <div
+                          style={{
+                            color: 'var(--color-text-secondary)',
+                            fontSize: 11,
+                            marginBottom: 8,
+                          }}
+                        >
                           {formatFullTimestamp(p.published_at)}
-                        </Typography>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, fontSize: '0.75rem' }}>
-                          <span style={{ color: '#A1A1AA' }}>Views</span>
-                          <span className="tabular-nums" style={{ color: p.isThrottled ? '#FCA5A5' : '#FAFAFA', fontWeight: 600 }}>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+                          <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
+                          <span
+                            className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
+                            style={{ fontWeight: 600 }}
+                          >
                             {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
                           </span>
-                        </Box>
-                      </Box>
+                        </div>
+                      </div>
                     );
                   }}
                 />
                 {throttleCliffKey && (
                   <ReferenceLine
                     x={throttleCliffKey}
-                    stroke="#EF4444"
+                    stroke={CHART_TOKENS.error}
                     strokeWidth={1.5}
                     strokeDasharray="4 3"
                     label={{
                       value: 'Throttle cliff',
-                      fill: '#F87171',
+                      fill: CHART_TOKENS.errorText,
                       fontSize: 10,
                       position: 'insideTopRight',
                     }}
@@ -321,8 +279,8 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 )}
                 <Bar
                   dataKey="views"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={26}
                   style={{ cursor: 'pointer' }}
                 >
                   {points.map((entry) => (
@@ -330,20 +288,20 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                       key={entry.video_id}
                       fill={
                         entry.isThrottled
-                          ? '#EF4444'
+                          ? CHART_TOKENS.error
                           : entry.isBreakout
-                            ? '#22C55E'
-                            : '#5E6AD2'
+                            ? CHART_TOKENS.success
+                            : CHART_TOKENS.mutedBar
                       }
-                      fillOpacity={entry.isThrottled ? 0.95 : 0.86}
+                      fillOpacity={entry.isThrottled || entry.isBreakout ? 0.9 : 0.85}
                     />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </Box>
+          </div>
         )}
-      </CardContent>
+      </VStack>
     </Card>
   );
 };

@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Box, Snackbar } from '@mui/material';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { useToast } from '@astryxdesign/core/Toast';
+import type { ThemeMode } from '@astryxdesign/core/theme';
 import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
 import {
   useChannels,
@@ -27,7 +30,13 @@ import { ExperimentsView } from './components/experiments/ExperimentsView';
 import { QueueView } from './components/queue/QueueView';
 import { SettingsView } from './components/settings/SettingsView';
 
-export const App: React.FC = () => {
+interface AppProps {
+  themeMode: ThemeMode;
+  onChangeThemeMode: (mode: ThemeMode) => void;
+}
+
+export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
+  const showToast = useToast();
   const [activeView, setActiveView] = useState<NavView>('overview');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
@@ -36,8 +45,6 @@ export const App: React.FC = () => {
   const [selectedTagKey, setSelectedTagKey] = useState<string | undefined>(undefined);
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState<{ severity: 'success' | 'warning' | 'error'; message: string } | null>(null);
 
   const channelsQuery = useChannels();
   const settingsQuery = useSettings();
@@ -134,21 +141,24 @@ export const App: React.FC = () => {
         onSuccess: (res) => {
           const expired = res.results.some((r) => r.status === 'session_expired');
           if (expired) {
-            setToast({
-              severity: 'warning',
-              message: 'One or more Studio sessions expired. Refresh session in Settings.',
+            showToast({
+              type: 'error',
+              body: 'One or more Studio sessions expired. Refresh session in Settings.',
+              autoHideDuration: 5000,
             });
           } else {
-            setToast({
-              severity: 'success',
-              message: `Sync complete (${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked).`,
+            showToast({
+              type: 'info',
+              body: `Sync complete (${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked).`,
+              autoHideDuration: 4000,
             });
           }
         },
         onError: (err) => {
-          setToast({
-            severity: 'error',
-            message: err instanceof Error ? err.message : 'Sync failed',
+          showToast({
+            type: 'error',
+            body: err instanceof Error ? err.message : 'Sync failed',
+            autoHideDuration: 5000,
           });
         },
       },
@@ -156,7 +166,6 @@ export const App: React.FC = () => {
   };
 
   const renderMainContent = () => {
-    // Zero-demo-data first-run onboarding when no channels exist (except Settings/Queue which remain accessible)
     if (!channelsQuery.isLoading && !hasChannels && activeView !== 'settings' && activeView !== 'queue') {
       return <ConnectOnboarding onConnected={() => setActiveView('overview')} />;
     }
@@ -190,7 +199,7 @@ export const App: React.FC = () => {
           <VideosTableView
             videos={videosQuery.data ?? []}
             loading={videosQuery.isLoading}
-            contentType={contentType}
+            contentType={effectiveContentType}
             minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
             onSelectVideo={setSelectedVideoId}
           />
@@ -199,7 +208,7 @@ export const App: React.FC = () => {
         return (
           <CommentsView
             channelId={effectiveChannelId}
-            contentType={contentType}
+            contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
           />
@@ -211,7 +220,7 @@ export const App: React.FC = () => {
             loading={experimentsQuery.isLoading}
             selectedKey={selectedTagKey}
             onSelectKey={setSelectedTagKey}
-            contentType={contentType}
+            contentType={effectiveContentType}
           />
         );
       case 'queue':
@@ -236,16 +245,34 @@ export const App: React.FC = () => {
     }
   };
 
+  const expiredBanner =
+    syncStatusQuery.data?.has_expired_sessions && activeView !== 'settings' ? (
+      <Banner
+        status="warning"
+        container="section"
+        title={`Studio session expired for ${syncStatusQuery.data.expired_channels.join(', ')}`}
+        description="Re-run the local login CLI or import fresh cookies in Settings."
+        endContent={
+          <Button
+            size="sm"
+            variant="secondary"
+            label="Fix in Settings"
+            onClick={() => setActiveView('settings')}
+          />
+        }
+      />
+    ) : undefined;
+
   return (
     <>
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
       <AppShell
         activeView={activeView}
         onSelectView={setActiveView}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
         channelCount={channels.length}
         hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
+        themeMode={themeMode}
+        onChangeThemeMode={onChangeThemeMode}
+        banner={expiredBanner}
         topBar={
           <TopBar
             channels={platformChannels}
@@ -261,39 +288,10 @@ export const App: React.FC = () => {
             isSyncing={syncMutation.isPending}
             onSyncNow={() => handleSyncNow()}
             onOpenCommandPalette={() => setCmdOpen(true)}
-            onOpenMobileMenu={() => setMobileMenuOpen(true)}
             onNavigateSettings={() => setActiveView('settings')}
           />
         }
       >
-        {syncStatusQuery.data?.has_expired_sessions && activeView !== 'settings' && (
-          <Box sx={{ mb: 2 }}>
-            <Alert
-              severity="warning"
-              action={
-                <Box
-                  component="button"
-                  onClick={() => setActiveView('settings')}
-                  sx={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#FBBF24',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                  }}
-                >
-                  Fix in Settings
-                </Box>
-              }
-            >
-              YouTube Studio session expired for{' '}
-              <strong>{syncStatusQuery.data.expired_channels.join(', ')}</strong>. Re-run the local
-              login CLI or import fresh cookies.
-            </Alert>
-          </Box>
-        )}
-
         {renderMainContent()}
       </AppShell>
 
@@ -312,19 +310,6 @@ export const App: React.FC = () => {
         onSelectVideo={(vid) => setSelectedVideoId(vid)}
         onSyncNow={() => handleSyncNow()}
       />
-
-      <Snackbar
-        open={Boolean(toast)}
-        autoHideDuration={4500}
-        onClose={() => setToast(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-      >
-        {toast ? (
-          <Alert severity={toast.severity} onClose={() => setToast(null)} variant="filled">
-            {toast.message}
-          </Alert>
-        ) : undefined}
-      </Snackbar>
     </>
   );
 };

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Line, LineChart, ResponsiveContainer } from 'recharts';
-import { Box, Typography } from '@mui/material';
+import { Text } from '@astryxdesign/core/Text';
 import type { SparklinePoint } from '../../api/types';
+import { CHART_TOKENS } from '../../theme';
 
 interface InlineSparklineProps {
   points: SparklinePoint[];
@@ -13,34 +14,38 @@ interface InlineSparklineProps {
 export const InlineSparkline: React.FC<InlineSparklineProps> = ({
   points,
   status = 'normal',
-  width = 88,
-  height = 28,
+  width = 84,
+  height = 26,
 }) => {
   if (!points || points.length < 2) {
     return (
-      <Typography variant="caption" sx={{ color: '#52525B', fontSize: '0.7rem' }}>
-        1 pt
-      </Typography>
+      <Text type="supporting" color="disabled" size="xsm" hasTabularNumbers>
+        —
+      </Text>
     );
   }
 
   const stroke =
-    status === 'breakout' ? '#22C55E' : status === 'flatlined' ? '#F43F5E' : '#38BDF8';
+    status === 'breakout'
+      ? CHART_TOKENS.success
+      : status === 'flatlined'
+        ? CHART_TOKENS.error
+        : CHART_TOKENS.secondaryStroke;
 
   return (
-    <Box sx={{ width, height }} aria-label="24-hour velocity trend">
+    <div style={{ width, height }} aria-label="24-hour velocity trend">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 3, right: 2, bottom: 3, left: 2 }}>
           <Line
             type="monotone"
             dataKey="views"
             stroke={stroke}
-            strokeWidth={1.75}
+            strokeWidth={1.6}
             dot={false}
             isAnimationActive={false}
           />
         </LineChart>
       </ResponsiveContainer>
-    </Box>
+    </div>
   );
 };

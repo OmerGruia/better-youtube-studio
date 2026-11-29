@@ -1,20 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Alert,
-  Avatar,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  InputAdornment,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import type { ContentFilter, DateRangeFilter } from '../../api/types';
@@ -84,202 +78,156 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   };
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-      {/* Header & Controls */}
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1.5,
-        }}
-      >
-        <Box>
-          <Typography variant="h5">Comments</Typography>
-          <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
-            View comments from YouTube Studio and toggle Creator Hearts directly.
-          </Typography>
-        </Box>
+    <VStack gap={5}>
+      <div className="bys-page-header">
+        <VStack gap={0.5}>
+          <Heading level={1}>Comments</Heading>
+          <Text type="supporting" color="secondary">
+            View comments from YouTube Studio and toggle Creator Hearts directly
+          </Text>
+        </VStack>
 
         <Button
-          variant="contained"
-          size="small"
-          disabled={syncMutation.isPending}
+          variant="primary"
+          size="sm"
+          label={syncMutation.isPending ? 'Fetching…' : 'Sync Comments'}
+          isLoading={syncMutation.isPending}
+          icon={<RefreshCw size={14} />}
           onClick={handleSync}
-          startIcon={
-            <RefreshCw
-              size={14}
-              style={{ animation: syncMutation.isPending ? 'spin 1s linear infinite' : undefined }}
-            />
-          }
-        >
-          {syncMutation.isPending ? 'Fetching from Studio…' : 'Sync Comments'}
-        </Button>
-      </Box>
+        />
+      </div>
 
-      {errorMsg && <Alert severity="error">{errorMsg}</Alert>}
+      {errorMsg && (
+        <Banner
+          status="error"
+          title={errorMsg}
+          isDismissable
+          onDismiss={() => setErrorMsg(null)}
+        />
+      )}
 
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1.5,
-        }}
-      >
-        <TextField
+      <div className="bys-toolbar">
+        <TextInput
+          label="Search comments"
+          isLabelHidden
+          size="sm"
+          width={340}
+          hasClear
+          startIcon={<Search size={14} strokeWidth={1.75} />}
           placeholder="Search comment text, author, or video title…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{ width: { xs: '100%', sm: 340 } }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={15} color="#71717A" aria-hidden="true" />
-              </InputAdornment>
-            ),
-          }}
+          onChange={setSearch}
         />
 
-        <ToggleButtonGroup
-          exclusive
-          size="small"
+        <SegmentedControl
+          label="Filter comments by heart status"
+          size="sm"
           value={filterMode}
-          onChange={(_, val) => {
-            if (val) setFilterMode(val);
-          }}
-          aria-label="Filter comments by heart status"
+          onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
         >
-          <ToggleButton value="all">All ({comments.length})</ToggleButton>
-          <ToggleButton value="unhearted">Not Hearted</ToggleButton>
-          <ToggleButton value="hearted">Hearted</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
+          <SegmentedControlItem value="all" label={`All (${comments.length})`} />
+          <SegmentedControlItem value="unhearted" label="Not Hearted" />
+          <SegmentedControlItem value="hearted" label="Hearted" />
+        </SegmentedControl>
+      </div>
 
       {filtered.length === 0 ? (
-        <Card>
-          <CardContent sx={{ py: 6, textAlign: 'center' }}>
-            <MessageSquare size={26} color="#71717A" style={{ marginBottom: 10 }} aria-hidden="true" />
-            <Typography variant="h6" sx={{ mb: 0.75 }}>
-              {comments.length === 0 ? 'No comments cached yet' : 'No comments match your filter'}
-            </Typography>
-            <Typography variant="body2" sx={{ color: '#A1A1AA', mb: 2 }}>
-              {comments.length === 0
+        <Card padding={6}>
+          <EmptyState
+            icon={<MessageSquare size={24} />}
+            title={comments.length === 0 ? 'No comments cached yet' : 'No comments match your filter'}
+            description={
+              comments.length === 0
                 ? 'Click Sync Comments to pull your latest comments directly from YouTube Studio.'
-                : 'Try switching the filter or clearing your search query.'}
-            </Typography>
-            {comments.length === 0 && (
-              <Button variant="outlined" size="small" onClick={handleSync} disabled={syncMutation.isPending}>
-                Sync Comments Now
-              </Button>
-            )}
-          </CardContent>
+                : 'Try switching the filter or clearing your search query.'
+            }
+            actions={
+              comments.length === 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Sync Comments Now"
+                  isLoading={syncMutation.isPending}
+                  onClick={handleSync}
+                />
+              ) : undefined
+            }
+          />
         </Card>
       ) : (
-        <Stack spacing={1.25}>
-          {filtered.map((c) => {
-            const isToggling = busyCommentId === c.comment_id;
-            return (
-              <Card key={c.comment_id}>
-                <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
+        <Card padding={5}>
+          <div className="bys-list">
+            {filtered.map((c) => {
+              const isToggling = busyCommentId === c.comment_id;
+              return (
+                <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
+                  <HStack gap={3} vAlign="start" style={{ flex: 1, minWidth: 0 }}>
                     <Avatar
                       src={c.author_avatar_url ?? undefined}
-                      alt={c.author_name}
-                      sx={{ width: 34, height: 34, fontSize: '0.8rem', bgcolor: '#1E1E24' }}
-                    >
-                      {c.author_name.slice(0, 2).toUpperCase()}
-                    </Avatar>
-
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: '#FAFAFA' }}>
+                      name={c.author_name}
+                      size="md"
+                    />
+                    <VStack gap={1.5} style={{ flex: 1, minWidth: 0 }}>
+                      <HStack gap={2} vAlign="center" wrap="wrap">
+                        <Text size="sm" weight="semibold">
                           {c.author_name}
-                        </Typography>
+                        </Text>
                         {c.published_text && (
-                          <Typography variant="caption" sx={{ color: '#71717A' }}>
+                          <Text type="supporting" color="secondary" size="xsm">
                             {c.published_text}
-                          </Typography>
+                          </Text>
                         )}
                         {c.video_id && (
-                          <Chip
-                            size="small"
+                          <Button
+                            size="sm"
+                            variant="ghost"
                             label={c.video_title || c.video_id}
                             onClick={() => onSelectVideo(c.video_id!)}
-                            sx={{
-                              height: 20,
-                              maxWidth: 280,
-                              fontSize: '0.68rem',
-                              backgroundColor: 'rgba(255,255,255,0.06)',
-                              color: '#A1A1AA',
-                              cursor: 'pointer',
-                              '&:hover': { color: '#FAFAFA', backgroundColor: 'rgba(255,255,255,0.1)' },
-                            }}
                           />
                         )}
-                      </Box>
+                      </HStack>
 
-                      <Typography
-                        variant="body2"
-                        sx={{ color: '#E4E4E7', whiteSpace: 'pre-wrap', mb: 1.25 }}
-                      >
+                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
                         {c.text}
-                      </Typography>
+                      </Text>
 
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: '#A1A1AA' }}>
-                          <ThumbsUp size={13} strokeWidth={1.75} aria-hidden="true" />
-                          <Typography variant="caption" className="tabular-nums">
+                      <HStack gap={3} vAlign="center">
+                        <HStack gap={1} vAlign="center">
+                          <ThumbsUp size={13} color="var(--color-icon-secondary)" />
+                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
                             {formatCompactNumber(c.like_count)}
-                          </Typography>
-                        </Box>
+                          </Text>
+                        </HStack>
 
-                        <Tooltip
-                          title={c.is_hearted ? 'Remove Creator Heart on YouTube' : 'Give Creator Heart on YouTube'}
-                          arrow
-                        >
-                          <Button
-                            size="small"
-                            variant={c.is_hearted ? 'contained' : 'outlined'}
-                            disabled={isToggling}
-                            onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
-                            startIcon={
-                              <Heart
-                                size={13}
-                                strokeWidth={2}
-                                fill={c.is_hearted ? '#F43F5E' : 'none'}
-                                color={c.is_hearted ? '#F43F5E' : '#A1A1AA'}
-                              />
-                            }
-                            sx={{
-                              minHeight: 26,
-                              py: 0.25,
-                              px: 1.1,
-                              fontSize: '0.72rem',
-                              ...(c.is_hearted
-                                ? {
-                                    backgroundColor: 'rgba(244, 63, 94, 0.16)',
-                                    color: '#FB7185',
-                                    border: '1px solid rgba(244, 63, 94, 0.35)',
-                                    '&:hover': { backgroundColor: 'rgba(244, 63, 94, 0.24)' },
-                                  }
-                                : {}),
-                            }}
-                          >
-                            {isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                          </Button>
-                        </Tooltip>
-                      </Box>
-                    </Box>
-                  </Box>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </Stack>
+                        <Button
+                          size="sm"
+                          variant={c.is_hearted ? 'secondary' : 'ghost'}
+                          isDisabled={isToggling}
+                          label={isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
+                          tooltip={
+                            c.is_hearted
+                              ? 'Remove Creator Heart on YouTube'
+                              : 'Give Creator Heart on YouTube'
+                          }
+                          icon={
+                            <Heart
+                              size={13}
+                              strokeWidth={2}
+                              fill={c.is_hearted ? 'var(--color-error)' : 'none'}
+                              color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                            />
+                          }
+                          onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
+                        />
+                      </HStack>
+                    </VStack>
+                  </HStack>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
       )}
-    </Box>
+    </VStack>
   );
 };

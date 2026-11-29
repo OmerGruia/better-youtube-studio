@@ -17,10 +17,17 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          mui: ['@mui/material', '@mui/x-data-grid', '@mui/icons-material'],
-          charts: ['recharts'],
-          query: ['@tanstack/react-query'],
+        manualChunks(id) {
+          if (id.includes('@astryxdesign/') || id.includes('@stylexjs/')) {
+            return 'astryx';
+          }
+          if (id.includes('recharts') || id.includes('d3-')) {
+            return 'charts';
+          }
+          if (id.includes('@tanstack/react-query')) {
+            return 'query';
+          }
+          return undefined;
         },
       },
     },

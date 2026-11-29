@@ -1,8 +1,13 @@
 import React from 'react';
-import { Box, Card, CardContent, Chip, LinearProgress, Typography } from '@mui/material';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
 import { Bar, BarChart, ResponsiveContainer, Tooltip } from 'recharts';
-import { TrendingUp, Users } from 'lucide-react';
-import type { DailyTrendPoint, DateRangeFilter, WidgetHeight, WidgetSize } from '../../api/types';
+import type { DailyTrendPoint, DateRangeFilter } from '../../api/types';
+import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
 import { formatCompactNumber, formatExactNumber } from '../../utils/format';
 
 interface SubscriberWidgetProps {
@@ -10,8 +15,6 @@ interface SubscriberWidgetProps {
   subsGained: number;
   dateRange: DateRangeFilter;
   trends?: DailyTrendPoint[];
-  size?: WidgetSize;
-  height?: WidgetHeight;
 }
 
 const MILESTONES = [
@@ -41,152 +44,107 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
   subsGained,
   dateRange,
   trends = [],
-  size = 'half',
-  height = 'sm',
 }) => {
   const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
   const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
-  const rangeLabel = dateRange === 'all' ? 'all time' : `last ${dateRange}`;
-  const isExpanded = height !== 'sm';
-  const daysInRange: number | null =
-    dateRange === '7d'
-      ? 7
-      : dateRange === '28d'
-        ? 28
-        : dateRange === '90d'
-          ? 90
-          : null;
+  const rangeLabel = dateRange === 'all' ? 'all time' : dateRange;
+  const daysInRange =
+    dateRange === '7d' ? 7 : dateRange === '28d' ? 28 : dateRange === '90d' ? 90 : null;
   const avgPerDay = daysInRange !== null ? subsGained / daysInRange : null;
+  const hasTrendBars = trends.some((t) => t.subs_gained !== 0);
 
   return (
-    <Card sx={{ height: '100%' }}>
-      <CardContent
-        sx={{
-          p: 2.25,
-          height: '100%',
-          '&:last-child': { pb: 2.25 },
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          gap: 1.25,
-        }}
-      >
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              <Users size={15} color="#5E6AD2" strokeWidth={2} aria-hidden="true" />
-              <Typography
-                variant="caption"
-                sx={{
-                  color: '#A1A1AA',
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  fontSize: '0.68rem',
-                }}
+    <Card padding={5} height="100%">
+      <VStack gap={4} height="100%" justify="between">
+        <VStack gap={3}>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+            <Heading level={3} weight="semibold">
+              Subscribers
+            </Heading>
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot
+                variant={subsGained >= 0 ? 'success' : 'error'}
+                label={subsGained >= 0 ? 'Subscriber gain' : 'Subscriber loss'}
+              />
+              <Text
+                size="sm"
+                weight="medium"
+                hasTabularNumbers
+                className={subsGained >= 0 ? 'bys-text-success' : 'bys-text-error'}
               >
-                Total Subscribers
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<TrendingUp size={11} color={subsGained >= 0 ? '#4ADE80' : '#FB7185'} />}
-              label={`${subsGained >= 0 ? '+' : ''}${formatCompactNumber(subsGained)} (${rangeLabel})`}
-              sx={{
-                height: 22,
-                fontSize: '0.7rem',
-                fontFamily: 'JetBrains Mono, monospace',
-                backgroundColor:
-                  subsGained >= 0 ? 'rgba(34, 197, 94, 0.12)' : 'rgba(244, 63, 94, 0.12)',
-                color: subsGained >= 0 ? '#4ADE80' : '#FB7185',
-                border: `1px solid ${
-                  subsGained >= 0 ? 'rgba(34, 197, 94, 0.28)' : 'rgba(244, 63, 94, 0.28)'
-                }`,
-              }}
-            />
-          </Box>
+                {subsGained >= 0 ? '+' : ''}
+                {formatCompactNumber(subsGained)} ({rangeLabel})
+              </Text>
+            </HStack>
+          </HStack>
 
-          <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-            <Typography
+          <HStack hAlign="between" vAlign="end" gap={2} wrap="wrap">
+            <span
               className="tabular-nums"
-              sx={{
-                fontSize: { xs: '1.75rem', sm: size === 'compact' ? '1.65rem' : '2rem' },
-                fontWeight: 700,
+              style={{
+                fontSize: 32,
+                fontWeight: 600,
                 letterSpacing: '-0.03em',
-                color: '#FAFAFA',
                 lineHeight: 1.1,
+                color: 'var(--color-text-primary)',
               }}
             >
               {hasCount ? formatExactNumber(totalSubscribers) : '—'}
-            </Typography>
-            {isExpanded && avgPerDay !== null && (
-              <Typography variant="caption" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+            </span>
+            {avgPerDay !== null && hasCount && (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
                 {avgPerDay >= 0 ? '+' : ''}
-                {avgPerDay.toFixed(1)}/day avg
-              </Typography>
+                {avgPerDay.toFixed(1)} / day
+              </Text>
             )}
             {!hasCount && (
-              <Typography variant="caption" sx={{ color: '#71717A' }}>
-                Click Sync Now to pull live count
-              </Typography>
+              <Text type="supporting" color="secondary">
+                Run Sync to fetch live subscriber count
+              </Text>
             )}
-          </Box>
+          </HStack>
 
           {milestone && (
-            <Box>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.6 }}>
-                <Typography variant="caption" sx={{ color: '#A1A1AA', fontSize: '0.72rem' }}>
-                  Next milestone:{' '}
-                  <strong className="tabular-nums" style={{ color: '#FAFAFA' }}>
-                    {formatCompactNumber(milestone.next)}
-                  </strong>
-                </Typography>
-                <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', fontSize: '0.7rem' }}>
-                  {formatExactNumber(milestone.remaining)} to go ({milestone.pct.toFixed(0)}%)
-                </Typography>
-              </Box>
-              <LinearProgress
-                variant="determinate"
+            <VStack gap={1.5}>
+              <HStack hAlign="between" vAlign="center" gap={2}>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  Next milestone: <strong style={{ color: 'var(--color-text-primary)' }}>{formatCompactNumber(milestone.next)}</strong>
+                </Text>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {formatExactNumber(milestone.remaining)} left ({milestone.pct.toFixed(0)}%)
+                </Text>
+              </HStack>
+              <ProgressBar
+                label={`Progress toward ${formatCompactNumber(milestone.next)} subscribers`}
+                isLabelHidden
                 value={milestone.pct}
-                aria-label={`Progress toward ${formatCompactNumber(milestone.next)} subscribers`}
-                sx={{
-                  height: 6,
-                  borderRadius: 99,
-                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                  '& .MuiLinearProgress-bar': {
-                    borderRadius: 99,
-                    background: 'linear-gradient(90deg, #5E6AD2 0%, #38BDF8 100%)',
-                  },
-                }}
+                max={100}
+                variant="neutral"
               />
-            </Box>
+            </VStack>
           )}
-        </Box>
+        </VStack>
 
-        {isExpanded && trends.some((t) => t.subs_gained !== 0) && (
-          <Box sx={{ mt: 'auto', pt: 1 }}>
-            <Typography variant="caption" sx={{ color: '#71717A', display: 'block', mb: 0.5, fontSize: '0.68rem' }}>
-              Daily subscriber gains
-            </Typography>
-            <Box sx={{ width: '100%', height: height === 'lg' ? 140 : 72 }}>
+        {hasTrendBars && (
+          <VStack gap={1.5}>
+            <Text type="supporting" color="secondary" size="xsm">
+              Daily net subscribers (last 28 points)
+            </Text>
+            <div style={{ width: '100%', height: 64 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
+                <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#18181D',
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: 6,
-                      fontSize: 11,
-                    }}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    cursor={{ fill: CHART_TOKENS.cursorFill }}
                     formatter={(val: number) => [val >= 0 ? `+${val}` : String(val), 'Subs']}
                   />
-                  <Bar dataKey="subs_gained" fill="#5E6AD2" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="subs_gained" fill={CHART_TOKENS.mutedBar} radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
-            </Box>
-          </Box>
+            </div>
+          </VStack>
         )}
-      </CardContent>
+      </VStack>
     </Card>
   );
 };

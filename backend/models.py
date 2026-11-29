@@ -151,6 +151,7 @@ class MetadataBulkItem(BaseModel):
     video_id: str
     tags: dict[str, str] = Field(default_factory=dict)
     notes: str | None = None
+    replace_tags: bool = False
 
 
 class MetadataBulkRequest(BaseModel):
@@ -307,7 +308,7 @@ class CompilationCandidateOut(BaseModel):
     channel_name: str
     title: str
     published_at: str | None = None
-    duration_seconds: int = 0
+    duration_seconds: int | None = None
     views: int = 0
     likes: int = 0
     viewed_pct: float | None = None

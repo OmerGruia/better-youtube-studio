@@ -96,14 +96,25 @@ async def sync_comments(
     if target_channel_id and target_channel_id != "all":
         ch = db.get_channel(target_channel_id)
         channels = [ch] if ch else []
+        channels_with_studio = [
+            c
+            for c in channels
+            if c.get("studio_session_path") and (c.get("platform") or "youtube") == "youtube"
+        ]
     else:
         channels = db.list_channels()
+        channels_with_studio = [
+            c
+            for c in channels
+            if c.get("studio_session_path")
+            and (c.get("platform") or "youtube") == "youtube"
+            and c.get("enabled", True)
+        ]
 
-    channels_with_studio = [c for c in channels if c.get("studio_session_path")]
     if not channels_with_studio:
         raise HTTPException(
             status_code=400,
-            detail="No channel with an active YouTube Studio session found to fetch comments.",
+            detail="No enabled YouTube channel with an active YouTube Studio session found to fetch comments.",
         )
 
     for ch in channels_with_studio:
@@ -117,6 +128,11 @@ async def sync_comments(
                 ch["id"], session_status="expired", session_message=str(exc)
             )
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Failed to sync comments from YouTube Studio: {exc}",
+            ) from exc
 
     rows = db.list_comments(
         channel_id=target_channel_id,
@@ -138,7 +154,14 @@ async def heart_comment(
         raise HTTPException(status_code=404, detail="Comment not found")
 
     channel = db.get_channel(comment["channel_id"])
-    if channel is None or not channel.get("studio_session_path"):
+    if channel is None:
+        raise HTTPException(status_code=404, detail="Channel not found for comment.")
+    if (channel.get("platform") or "youtube") != "youtube":
+        raise HTTPException(
+            status_code=400,
+            detail="Creator Heart is only supported for YouTube comments.",
+        )
+    if not channel.get("studio_session_path"):
         raise HTTPException(
             status_code=400,
             detail="Channel does not have an active YouTube Studio session.",
@@ -158,7 +181,10 @@ async def heart_comment(
         )
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not update Creator Heart in YouTube Studio: {exc}",
+        ) from exc
 
     db.set_comment_hearted(comment_id, new_state)
     return {"comment_id": comment_id, "is_hearted": new_state}

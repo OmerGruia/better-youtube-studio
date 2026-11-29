@@ -1,7 +1,8 @@
 export function formatCompactNumber(val: number | null | undefined): string {
   if (val === null || val === undefined || Number.isNaN(val)) return '—';
   const abs = Math.abs(val);
-  if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(2).replace(/\.00$/, '')}M`;
+  if (abs >= 1_000_000)
+    return `${(val / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`;
   if (abs >= 10_000) return `${(val / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
   if (abs >= 1_000) return `${(val / 1_000).toFixed(2).replace(/0$/, '').replace(/\.$/, '')}K`;
   return Math.round(val).toLocaleString();
@@ -10,6 +11,19 @@ export function formatCompactNumber(val: number | null | undefined): string {
 export function formatExactNumber(val: number | null | undefined): string {
   if (val === null || val === undefined || Number.isNaN(val)) return '—';
   return Math.round(val).toLocaleString();
+}
+
+export function formatSignedCompact(val: number | null | undefined): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return '—';
+  if (val > 0) return `+${formatCompactNumber(val)}`;
+  return formatCompactNumber(val);
+}
+
+export function formatSignedExact(val: number | null | undefined): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return '—';
+  const rounded = Math.round(val);
+  if (rounded > 0) return `+${rounded.toLocaleString()}`;
+  return rounded.toLocaleString();
 }
 
 export function formatPercent(val: number | null | undefined, digits = 1): string {

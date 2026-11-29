@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from backend.config import AppConfig
 from backend.database import Database
 from backend.models import OverviewLayoutPayload, OverviewWidgetConfig, SettingsOut, SettingsUpdateRequest
-from backend.routers.deps import get_db, get_scheduler
+from backend.routers.deps import get_config, get_db, get_scheduler
 from backend.scheduler import SyncScheduler
+from backend.services.queue_feed import validate_queue_feed_source
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -79,12 +81,23 @@ def read_settings(db: Database = Depends(get_db)) -> SettingsOut:
 def update_settings(
     payload: SettingsUpdateRequest,
     db: Database = Depends(get_db),
+    config: AppConfig = Depends(get_config),
     scheduler: SyncScheduler = Depends(get_scheduler),
 ) -> SettingsOut:
     updates: dict[str, str] = {}
     data = payload.model_dump(exclude_none=True)
     for key, val in data.items():
         updates[key] = str(val).strip() if isinstance(val, str) else str(val)
+
+    if "queue_feed_source" in updates and updates["queue_feed_source"]:
+        try:
+            validate_queue_feed_source(
+                updates["queue_feed_source"],
+                config.queue_dir,
+                config.queue_feed_allowed_hosts,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     raw = db.update_settings(updates) if updates else db.get_settings()
     if any(

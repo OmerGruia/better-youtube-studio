@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
+import os
 import re
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterator
 from urllib.parse import urlencode
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
 
 from backend.providers.base import (
     DataProvider,
@@ -109,8 +118,11 @@ def normalize_cookies_to_storage_state(
         if not name or not domain:
             continue
 
-        domain_low = domain.lower()
-        if not any(allowed in domain_low for allowed in allowed_domains):
+        domain_clean = domain.lower().lstrip(".")
+        if not any(
+            domain_clean == allowed or domain_clean.endswith(f".{allowed}")
+            for allowed in allowed_domains
+        ):
             continue
 
         if name in required_names:
@@ -149,6 +161,57 @@ def normalize_cookies_to_storage_state(
     return {"cookies": normalized_cookies, "origins": origins}
 
 
+_IN_PROCESS_SESSION_LOCKS: dict[Path, asyncio.Lock] = {}
+
+
+def write_session_file_atomic(path: Path, storage_state: dict[str, Any]) -> None:
+    """Atomically persist a Playwright storage_state JSON file with mode 0o600."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    tmp_path = path.parent / f".{path.name}.{secrets.token_hex(6)}.tmp"
+    payload = json.dumps(storage_state, indent=2).encode("utf-8")
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+@asynccontextmanager
+async def session_lock(session_path: Path) -> AsyncIterator[None]:
+    """Serialize Playwright reads/writes for a given session file in-process and across processes."""
+    key = session_path.resolve()
+    lock = _IN_PROCESS_SESSION_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        lock_file = None
+        if fcntl is not None:
+            lock_path = key.parent / f"{key.name}.lock"
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o600)
+            lock_file = os.fdopen(fd, "a+")
+            await asyncio.to_thread(fcntl.flock, lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if lock_file is not None:
+                try:
+                    await asyncio.to_thread(fcntl.flock, lock_file.fileno(), fcntl.LOCK_UN)
+                finally:
+                    lock_file.close()
+
+
 def save_session_storage_state(
     sessions_dir: Path,
     account_name: str,
@@ -156,29 +219,41 @@ def save_session_storage_state(
     *,
     platform: str = "youtube",
 ) -> tuple[Path, int]:
-    """Validate, normalize, and write storage_state.json to ./data/sessions/."""
+    """Validate, normalize, and atomically write storage_state.json to ./data/sessions/."""
     storage_state = normalize_cookies_to_storage_state(raw_payload, platform=platform)
     sessions_dir.mkdir(parents=True, exist_ok=True)
     slug = _slugify(account_name)
     out_path = sessions_dir / f"{slug}.json"
-    out_path.write_text(json.dumps(storage_state, indent=2), encoding="utf-8")
+    write_session_file_atomic(out_path, storage_state)
     return out_path, len(storage_state["cookies"])
 
 
 def resolve_session_path(raw_path: str, data_dir: Path | None = None) -> Path:
-    """Resolve a stored session path across host CLI and Docker (/app/data) environments."""
-    candidate = Path(raw_path)
+    """Resolve a stored session path strictly within `<data_dir>/sessions/`."""
+    cleaned = str(raw_path or "").strip()
+    if not cleaned:
+        raise ValueError("Session path is empty.")
+    candidate = Path(cleaned)
+
+    if data_dir is None:
+        return candidate.resolve()
+
+    sessions_root = (data_dir / "sessions").resolve()
     if candidate.is_absolute():
-        if candidate.exists():
-            return candidate
-        if data_dir is not None:
-            fallback = data_dir / "sessions" / candidate.name
-            if fallback.exists():
+        resolved = candidate.resolve()
+        if resolved.is_relative_to(sessions_root) and resolved.suffix.lower() == ".json":
+            return resolved
+        # Portable fallback across host CLI and Docker (/app/data/sessions/<name>.json)
+        if candidate.parent.name == "sessions" and candidate.suffix.lower() == ".json":
+            fallback = (sessions_root / candidate.name).resolve()
+            if fallback.is_relative_to(sessions_root):
                 return fallback
-        return candidate
-    if data_dir is not None:
-        return (data_dir / candidate).resolve()
-    return candidate.resolve()
+        raise ValueError("Session path must stay inside the sessions directory.")
+
+    resolved = (data_dir / candidate).resolve()
+    if not resolved.is_relative_to(sessions_root) or resolved.suffix.lower() != ".json":
+        raise ValueError("Session path must stay inside the sessions directory.")
+    return resolved
 
 
 SESSION_EXPIRY_COOKIE_NAMES: dict[str, set[str]] = {
@@ -233,7 +308,10 @@ def inspect_session_expiry(
     }
     if not raw_session_path:
         return empty
-    session_path = resolve_session_path(raw_session_path, data_dir)
+    try:
+        session_path = resolve_session_path(raw_session_path, data_dir)
+    except ValueError:
+        return empty
     if not session_path.is_file():
         return empty
 
@@ -317,54 +395,56 @@ async def refresh_studio_session(
     except ImportError as exc:
         return False, f"Playwright is not available in this environment: {exc}"
 
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            headless=True,
-            args=[
-                "--disable-blink-features=AutomationControlled",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-            ],
-        )
-        context = await browser.new_context(
-            storage_state=str(session_path),
-            viewport={"width": 1440, "height": 900},
-            user_agent=MODERN_CHROME_UA,
-        )
-        page = await context.new_page()
-        try:
-            if platform == "tiktok":
-                target_url = "https://www.tiktok.com/tiktokstudio"
-                login_markers = ("/login", "tiktok.com/signup")
-            elif platform == "instagram":
-                target_url = "https://www.instagram.com/"
-                login_markers = ("/accounts/login",)
-            else:
-                target_url = (
-                    f"https://studio.youtube.com/channel/{youtube_channel_id}"
-                    if youtube_channel_id and str(youtube_channel_id).startswith("UC")
-                    else "https://studio.youtube.com"
-                )
-                login_markers = ("accounts.google.com", "servicelogin", "/signin")
+    async with session_lock(session_path):
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            context = await browser.new_context(
+                storage_state=str(session_path),
+                viewport={"width": 1440, "height": 900},
+                user_agent=MODERN_CHROME_UA,
+            )
+            page = await context.new_page()
+            try:
+                if platform == "tiktok":
+                    target_url = "https://www.tiktok.com/tiktokstudio"
+                    login_markers = ("/login", "tiktok.com/signup")
+                elif platform == "instagram":
+                    target_url = "https://www.instagram.com/"
+                    login_markers = ("/accounts/login",)
+                else:
+                    target_url = (
+                        f"https://studio.youtube.com/channel/{youtube_channel_id}"
+                        if youtube_channel_id and str(youtube_channel_id).startswith("UC")
+                        else "https://studio.youtube.com"
+                    )
+                    login_markers = ("accounts.google.com", "servicelogin", "/signin")
 
-            await page.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
-            await page.wait_for_timeout(4000)
+                await page.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
+                await page.wait_for_timeout(4000)
 
-            current_url = page.url.lower()
-            if any(marker in current_url for marker in login_markers):
-                return (
-                    False,
-                    "Session has expired server-side and redirected to sign-in. "
-                    "Use Update Cookies below or re-run the local login CLI.",
-                )
+                current_url = page.url.lower()
+                if any(marker in current_url for marker in login_markers):
+                    return (
+                        False,
+                        "Session has expired server-side and redirected to sign-in. "
+                        "Use Update Cookies below or re-run the local login CLI.",
+                    )
 
-            await context.storage_state(path=str(session_path))
-            return True, "Session verified and auth cookies rotated successfully."
-        except Exception as exc:
-            return False, f"Session refresh failed: {exc}"
-        finally:
-            await context.close()
-            await browser.close()
+                rotated_state = await context.storage_state()
+                write_session_file_atomic(session_path, rotated_state)
+                return True, "Session verified and auth cookies rotated successfully."
+            except Exception as exc:
+                return False, f"Session refresh failed: {exc}"
+            finally:
+                await context.close()
+                await browser.close()
 
 
 def _safe_float(val: Any) -> float | None:
@@ -1200,189 +1280,204 @@ class StudioSessionProvider(DataProvider):
 
         captured_payloads: list[dict[str, Any]] = []
         list_videos_captured = False
+        video_list_nav_errors = 0
         warnings: list[str] = []
         detected_uc_id: str | None = channel.get("youtube_channel_id")
 
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
-            context = await browser.new_context(
-                storage_state=str(session_path),
-                viewport={"width": 1440, "height": 900},
-                user_agent=MODERN_CHROME_UA,
-            )
-            page = await context.new_page()
-
-            async def _handle_response(response: Any) -> None:
-                nonlocal list_videos_captured
-                url = response.url
-                if "youtubei/v1/" not in url:
-                    return
-                if not any(
-                    marker in url
-                    for marker in (
-                        "creator/list_creator_videos",
-                        "creator/get_creator_videos",
-                        "creator/get_channel_dashboard",
-                        "yta_web/join",
-                        "ytcreator",
-                    )
-                ):
-                    return
-                try:
-                    if response.status == 200:
-                        data = await response.json()
-                        if isinstance(data, dict):
-                            captured_payloads.append(data)
-                            if "creator/list_creator_videos" in url or "creator/get_creator_videos" in url:
-                                list_videos_captured = True
-                except Exception:
-                    pass
-
-            page.on("response", _handle_response)
-
-            try:
-                # 1. Open Studio root (or known channel) to verify auth and detect UC... channel ID
-                entry_url = (
-                    f"https://studio.youtube.com/channel/{detected_uc_id}"
-                    if detected_uc_id and str(detected_uc_id).startswith("UC")
-                    else "https://studio.youtube.com"
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
                 )
-                await page.goto(
-                    entry_url, wait_until="domcontentloaded", timeout=self.timeout_ms
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
                 )
-                await page.wait_for_timeout(4500)
-                await self._dismiss_browser_interstitial_if_present(page)
+                page = await context.new_page()
 
-                current_url = page.url.lower()
-                if (
-                    "accounts.google.com" in current_url
-                    or "servicelogin" in current_url
-                    or "/signin" in current_url
-                ):
-                    raise SessionExpiredError(
-                        "YouTube Studio session has expired and redirected to Google Sign-In. "
-                        "Re-run `.venv/bin/python -m backend.cli login --account <name>` or import fresh cookies."
-                    )
-
-                url_match = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
-                if url_match:
-                    detected_uc_id = url_match.group(1)
-
-                # Extract live total subscriber count shown on the Studio Dashboard card
-                dom_subscriber_count: int | None = None
-                try:
-                    dash_text = await page.evaluate("() => (document.body && document.body.innerText) || ''")
-                    sub_match = re.search(
-                        r"Current subscribers\s*\n\s*([0-9][0-9.,]*\s*[KMBkmb]?)",
-                        dash_text,
-                        re.IGNORECASE,
-                    )
-                    if sub_match:
-                        parsed_sub = _parse_compact_number(sub_match.group(1))
-                        if parsed_sub is not None:
-                            dom_subscriber_count = int(round(parsed_sub))
-                except Exception:
-                    pass
-
-                # 2. Pull Shorts + Long-form video lists & Studio analytics Explore tables
-                if detected_uc_id:
-                    nav_targets = [
-                        f"https://studio.youtube.com/channel/{detected_uc_id}/videos/short",
-                        f"https://studio.youtube.com/channel/{detected_uc_id}/videos/upload",
-                    ]
-                    if tier in ("manual", "deep_studio", "historical"):
-                        # Fetch 4_weeks first for granular daily timeline, then lifetime for full video totals
-                        nav_targets.append(_build_explore_url(detected_uc_id, "4_weeks"))
-                        nav_targets.append(_build_explore_url(detected_uc_id, "lifetime"))
-
-                    for sub_url in nav_targets:
-                        try:
-                            await page.goto(
-                                sub_url,
-                                wait_until="domcontentloaded",
-                                timeout=self.timeout_ms,
-                            )
-                            await page.wait_for_timeout(4800)
-                        except Exception as nav_exc:
-                            warnings.append(f"Partial Studio navigation warning: {nav_exc}")
-
-                # 3. Deep per-video hub_overview pull for recent videos (realtime views, watch hours, VVSA, 60m realtime, historical velocity curve)
-                # live_pulse covers active <=24h uploads (up to 4) so realtime views match Studio Insights instead of lagging externalViewCount.
-                hub_videos: dict[str, NormalizedVideo] = {}
-                if detected_uc_id and tier in ("manual", "deep_studio", "live_pulse"):
-                    max_age_h = 24.0 if tier == "live_pulse" else 48.0
-                    max_hub_videos = 4 if tier == "live_pulse" else 12
-                    _, prelim_videos, _ = extract_studio_metrics_from_payloads(
-                        captured_payloads,
-                        channel["id"],
-                        expected_youtube_channel_id=detected_uc_id,
-                    )
-                    now_utc = datetime.now(timezone.utc)
-                    recent_ids: list[str] = []
-                    for pv in sorted(
-                        prelim_videos,
-                        key=lambda x: x.published_at or "",
-                        reverse=True,
+                async def _handle_response(response: Any) -> None:
+                    nonlocal list_videos_captured
+                    url = response.url
+                    if "youtubei/v1/" not in url:
+                        return
+                    if not any(
+                        marker in url
+                        for marker in (
+                            "creator/list_creator_videos",
+                            "creator/get_creator_videos",
+                            "creator/get_channel_dashboard",
+                            "yta_web/join",
+                            "ytcreator",
+                        )
                     ):
-                        if pv.published_at:
-                            try:
-                                dt = datetime.fromisoformat(pv.published_at.replace("Z", "+00:00"))
-                                age_h = (now_utc - dt).total_seconds() / 3600.0
-                                if age_h <= max_age_h:
-                                    recent_ids.append(pv.video_id)
-                            except ValueError:
-                                pass
-                    if target_video_ids:
-                        for tid in target_video_ids:
-                            if tid not in recent_ids:
-                                recent_ids.append(tid)
+                        return
+                    try:
+                        if response.status == 200:
+                            data = await response.json()
+                            if isinstance(data, dict):
+                                captured_payloads.append(data)
+                                if "creator/list_creator_videos" in url:
+                                    list_videos_captured = True
+                    except Exception:
+                        pass
 
-                    # Cap per sync to keep Studio pulls fast & gentle
-                    for vid in recent_ids[:max_hub_videos]:
-                        hub_payloads: list[dict[str, Any]] = []
+                page.on("response", _handle_response)
 
-                        async def _capture_hub(resp: Any, bucket: list[dict[str, Any]] = hub_payloads) -> None:
-                            if "youtubei/v1/browse" in resp.url and resp.status == 200:
-                                try:
-                                    d = await resp.json()
-                                    if isinstance(d, dict):
-                                        bucket.append(d)
-                                except Exception:
-                                    pass
-
-                        page.on("response", _capture_hub)
-                        try:
-                            await page.goto(
-                                f"https://studio.youtube.com/video/{vid}/analytics/hub_overview",
-                                wait_until="domcontentloaded",
-                                timeout=self.timeout_ms,
-                            )
-                            await page.wait_for_timeout(3200)
-                        except Exception as hub_exc:
-                            warnings.append(f"Deep video fetch warning ({vid}): {hub_exc}")
-                        finally:
-                            page.remove_listener("response", _capture_hub)
-
-                        if hub_payloads:
-                            hub_videos[vid] = extract_video_hub_overview(
-                                hub_payloads[-1], vid, channel["id"]
-                            )
-
-                # Persist refreshed cookies back to storage_state
                 try:
-                    await context.storage_state(path=str(session_path))
-                except Exception:
-                    pass
-            finally:
-                await context.close()
-                await browser.close()
+                    # 1. Open Studio root (or known channel) to verify auth and detect UC... channel ID
+                    entry_url = (
+                        f"https://studio.youtube.com/channel/{detected_uc_id}"
+                        if detected_uc_id and str(detected_uc_id).startswith("UC")
+                        else "https://studio.youtube.com"
+                    )
+                    await page.goto(
+                        entry_url, wait_until="domcontentloaded", timeout=self.timeout_ms
+                    )
+                    await page.wait_for_timeout(4500)
+                    await self._dismiss_browser_interstitial_if_present(page)
+
+                    current_url = page.url.lower()
+                    if (
+                        "accounts.google.com" in current_url
+                        or "servicelogin" in current_url
+                        or "/signin" in current_url
+                    ):
+                        raise SessionExpiredError(
+                            "YouTube Studio session has expired and redirected to Google Sign-In. "
+                            "Re-run `.venv/bin/python -m backend.cli login --account <name>` or import fresh cookies."
+                        )
+
+                    url_match = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
+                    if url_match:
+                        detected_uc_id = url_match.group(1)
+
+                    # Extract live total subscriber count shown on the Studio Dashboard card
+                    dom_subscriber_count: int | None = None
+                    try:
+                        dash_text = await page.evaluate("() => (document.body && document.body.innerText) || ''")
+                        sub_match = re.search(
+                            r"Current subscribers\s*\n\s*([0-9][0-9.,]*\s*[KMBkmb]?)",
+                            dash_text,
+                            re.IGNORECASE,
+                        )
+                        if sub_match:
+                            parsed_sub = _parse_compact_number(sub_match.group(1))
+                            if parsed_sub is not None:
+                                dom_subscriber_count = int(round(parsed_sub))
+                    except Exception:
+                        pass
+
+                    # 2. Pull Shorts + Long-form video lists & Studio analytics Explore tables
+                    if detected_uc_id:
+                        list_targets = {
+                            f"https://studio.youtube.com/channel/{detected_uc_id}/videos/short",
+                            f"https://studio.youtube.com/channel/{detected_uc_id}/videos/upload",
+                        }
+                        nav_targets = [
+                            f"https://studio.youtube.com/channel/{detected_uc_id}/videos/short",
+                            f"https://studio.youtube.com/channel/{detected_uc_id}/videos/upload",
+                        ]
+                        if tier in ("manual", "deep_studio", "historical"):
+                            # Fetch 4_weeks first for granular daily timeline, then lifetime for full video totals
+                            nav_targets.append(_build_explore_url(detected_uc_id, "4_weeks"))
+                            nav_targets.append(_build_explore_url(detected_uc_id, "lifetime"))
+
+                        for sub_url in nav_targets:
+                            try:
+                                await page.goto(
+                                    sub_url,
+                                    wait_until="domcontentloaded",
+                                    timeout=self.timeout_ms,
+                                )
+                                await page.wait_for_timeout(4800)
+                            except Exception as nav_exc:
+                                if sub_url in list_targets:
+                                    video_list_nav_errors += 1
+                                warnings.append(f"Partial Studio navigation warning: {nav_exc}")
+
+                    # 3. Deep per-video hub_overview pull for recent videos (realtime views, watch hours, VVSA, 60m realtime, historical velocity curve)
+                    # live_pulse covers active <=24h uploads (up to 4) so realtime views match Studio Insights instead of lagging externalViewCount.
+                    hub_videos: dict[str, NormalizedVideo] = {}
+                    if detected_uc_id and tier in ("manual", "deep_studio", "live_pulse"):
+                        max_age_h = 24.0 if tier == "live_pulse" else 48.0
+                        max_hub_videos = 4 if tier == "live_pulse" else 12
+                        _, prelim_videos, _ = extract_studio_metrics_from_payloads(
+                            captured_payloads,
+                            channel["id"],
+                            expected_youtube_channel_id=detected_uc_id,
+                        )
+                        now_utc = datetime.now(timezone.utc)
+                        recent_ids: list[str] = []
+                        for pv in sorted(
+                            prelim_videos,
+                            key=lambda x: x.published_at or "",
+                            reverse=True,
+                        ):
+                            if pv.published_at:
+                                try:
+                                    dt = datetime.fromisoformat(pv.published_at.replace("Z", "+00:00"))
+                                    age_h = (now_utc - dt).total_seconds() / 3600.0
+                                    if age_h <= max_age_h:
+                                        recent_ids.append(pv.video_id)
+                                except ValueError:
+                                    pass
+                        if target_video_ids:
+                            for tid in target_video_ids:
+                                if tid not in recent_ids:
+                                    recent_ids.append(tid)
+
+                        # Cap per sync to keep Studio pulls fast & gentle
+                        for vid in recent_ids[:max_hub_videos]:
+                            hub_payloads: list[dict[str, Any]] = []
+
+                            async def _capture_hub(resp: Any, bucket: list[dict[str, Any]] = hub_payloads) -> None:
+                                if "youtubei/v1/browse" in resp.url and resp.status == 200:
+                                    try:
+                                        d = await resp.json()
+                                        if isinstance(d, dict):
+                                            bucket.append(d)
+                                    except Exception:
+                                        pass
+
+                            page.on("response", _capture_hub)
+                            try:
+                                await page.goto(
+                                    f"https://studio.youtube.com/video/{vid}/analytics/hub_overview",
+                                    wait_until="domcontentloaded",
+                                    timeout=self.timeout_ms,
+                                )
+                                await page.wait_for_timeout(3200)
+                            except Exception as hub_exc:
+                                warnings.append(f"Deep video fetch warning ({vid}): {hub_exc}")
+                            finally:
+                                page.remove_listener("response", _capture_hub)
+
+                            if hub_payloads:
+                                hub_videos[vid] = extract_video_hub_overview(
+                                    hub_payloads[-1], vid, channel["id"]
+                                )
+
+                    # Persist refreshed cookies atomically if still authenticated
+                    try:
+                        final_url = page.url.lower()
+                        if not (
+                            "accounts.google.com" in final_url
+                            or "servicelogin" in final_url
+                            or "/signin" in final_url
+                        ):
+                            rotated_state = await context.storage_state()
+                            write_session_file_atomic(session_path, rotated_state)
+                    except Exception:
+                        pass
+                finally:
+                    await context.close()
+                    await browser.close()
 
         resolved_channel, videos, daily_metrics = extract_studio_metrics_from_payloads(
             captured_payloads,
@@ -1442,7 +1537,7 @@ class StudioSessionProvider(DataProvider):
             channel=resolved_channel,
             videos=videos,
             scheduled_videos=scheduled_videos,
-            scheduled_videos_fetched=list_videos_captured,
+            scheduled_videos_fetched=list_videos_captured and video_list_nav_errors == 0,
             daily_metrics=daily_metrics,
             warnings=warnings,
         )
@@ -1465,52 +1560,54 @@ class StudioSessionProvider(DataProvider):
         from playwright.async_api import async_playwright
 
         hub_payloads: list[dict[str, Any]] = []
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
-            context = await browser.new_context(
-                storage_state=str(session_path),
-                viewport={"width": 1440, "height": 900},
-                user_agent=MODERN_CHROME_UA,
-            )
-            page = await context.new_page()
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
+                )
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
+                )
+                page = await context.new_page()
 
-            async def _capture(resp: Any) -> None:
-                if "youtubei/v1/browse" in resp.url and resp.status == 200:
+                async def _capture(resp: Any) -> None:
+                    if "youtubei/v1/browse" in resp.url and resp.status == 200:
+                        try:
+                            d = await resp.json()
+                            if isinstance(d, dict):
+                                hub_payloads.append(d)
+                        except Exception:
+                            pass
+
+                page.on("response", _capture)
+                try:
+                    await page.goto(
+                        f"https://studio.youtube.com/video/{video_id}/analytics/hub_overview",
+                        wait_until="domcontentloaded",
+                        timeout=self.timeout_ms,
+                    )
+                    await page.wait_for_timeout(4200)
+                    await self._dismiss_browser_interstitial_if_present(page)
+                    cur = page.url.lower()
+                    if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                        raise SessionExpiredError(
+                            "YouTube Studio session expired. Re-run login CLI or import fresh cookies."
+                        )
                     try:
-                        d = await resp.json()
-                        if isinstance(d, dict):
-                            hub_payloads.append(d)
+                        rotated_state = await context.storage_state()
+                        write_session_file_atomic(session_path, rotated_state)
                     except Exception:
                         pass
-
-            page.on("response", _capture)
-            try:
-                await page.goto(
-                    f"https://studio.youtube.com/video/{video_id}/analytics/hub_overview",
-                    wait_until="domcontentloaded",
-                    timeout=self.timeout_ms,
-                )
-                await page.wait_for_timeout(4200)
-                await self._dismiss_browser_interstitial_if_present(page)
-                cur = page.url.lower()
-                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
-                    raise SessionExpiredError(
-                        "YouTube Studio session expired. Re-run login CLI or import fresh cookies."
-                    )
-                try:
-                    await context.storage_state(path=str(session_path))
-                except Exception:
-                    pass
-            finally:
-                await context.close()
-                await browser.close()
+                finally:
+                    await context.close()
+                    await browser.close()
 
         if not hub_payloads:
             return ProviderSyncResult(
@@ -1540,64 +1637,72 @@ class StudioSessionProvider(DataProvider):
         captured: list[dict[str, Any]] = []
         uc_cid = channel.get("youtube_channel_id")
 
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
-            context = await browser.new_context(
-                storage_state=str(session_path),
-                viewport={"width": 1440, "height": 900},
-                user_agent=MODERN_CHROME_UA,
-            )
-            page = await context.new_page()
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
+                )
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
+                )
+                page = await context.new_page()
 
-            async def _capture(resp: Any) -> None:
-                if "youtubei/v1/comment/get_comments" in resp.url and resp.status == 200:
+                async def _capture(resp: Any) -> None:
+                    if "youtubei/v1/comment/get_comments" in resp.url and resp.status == 200:
+                        try:
+                            d = await resp.json()
+                            if isinstance(d, dict):
+                                captured.append(d)
+                        except Exception:
+                            pass
+
+                page.on("response", _capture)
+                try:
+                    if video_id:
+                        target_url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
+                    elif uc_cid and str(uc_cid).startswith("UC"):
+                        target_url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
+                    else:
+                        target_url = "https://studio.youtube.com"
+
+                    await page.goto(target_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                    await page.wait_for_timeout(5200)
+                    await self._dismiss_browser_interstitial_if_present(page)
+                    cur = page.url.lower()
+                    if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                        raise SessionExpiredError("YouTube Studio session expired.")
+
+                    if not video_id and not uc_cid:
+                        m = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
+                        if m:
+                            await page.goto(
+                                f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter=%5B%5D",
+                                wait_until="domcontentloaded",
+                                timeout=self.timeout_ms,
+                            )
+                            await page.wait_for_timeout(5200)
+
                     try:
-                        d = await resp.json()
-                        if isinstance(d, dict):
-                            captured.append(d)
+                        final_url = page.url.lower()
+                        if not (
+                            "accounts.google.com" in final_url
+                            or "servicelogin" in final_url
+                            or "/signin" in final_url
+                        ):
+                            rotated_state = await context.storage_state()
+                            write_session_file_atomic(session_path, rotated_state)
                     except Exception:
                         pass
-
-            page.on("response", _capture)
-            try:
-                if video_id:
-                    target_url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
-                elif uc_cid and str(uc_cid).startswith("UC"):
-                    target_url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
-                else:
-                    target_url = "https://studio.youtube.com"
-
-                await page.goto(target_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-                await page.wait_for_timeout(5200)
-                await self._dismiss_browser_interstitial_if_present(page)
-                cur = page.url.lower()
-                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
-                    raise SessionExpiredError("YouTube Studio session expired.")
-
-                if not video_id and not uc_cid:
-                    m = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
-                    if m:
-                        await page.goto(
-                            f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter=%5B%5D",
-                            wait_until="domcontentloaded",
-                            timeout=self.timeout_ms,
-                        )
-                        await page.wait_for_timeout(5200)
-
-                try:
-                    await context.storage_state(path=str(session_path))
-                except Exception:
-                    pass
-            finally:
-                await context.close()
-                await browser.close()
+                finally:
+                    await context.close()
+                    await browser.close()
 
         return extract_studio_comments(captured, channel["id"], default_video_id=video_id)
 
@@ -1623,83 +1728,85 @@ class StudioSessionProvider(DataProvider):
         uc_cid = channel.get("youtube_channel_id")
         snippet = comment_text.strip()[:48]
 
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
-            context = await browser.new_context(
-                storage_state=str(session_path),
-                viewport={"width": 1440, "height": 900},
-                user_agent=MODERN_CHROME_UA,
-            )
-            page = await context.new_page()
-            action_ok = False
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
+                )
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
+                )
+                page = await context.new_page()
+                action_ok = False
 
-            async def _on_resp(resp: Any) -> None:
-                nonlocal action_ok
-                if "youtubei/v1/comment/perform_comment_action" in resp.url and resp.status == 200:
-                    action_ok = True
+                async def _on_resp(resp: Any) -> None:
+                    nonlocal action_ok
+                    if "youtubei/v1/comment/perform_comment_action" in resp.url and resp.status == 200:
+                        action_ok = True
 
-            page.on("response", _on_resp)
-            try:
-                if video_id:
-                    url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
-                elif uc_cid and str(uc_cid).startswith("UC"):
-                    url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
-                else:
-                    raise RuntimeError("Missing video_id and youtube_channel_id to locate comment.")
-
-                await page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-                await page.wait_for_timeout(5200)
-                await self._dismiss_browser_interstitial_if_present(page)
-                cur = page.url.lower()
-                if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
-                    raise SessionExpiredError("YouTube Studio session expired.")
-
-                threads = page.locator("ytcp-comment-thread")
-                count = await threads.count()
-                matched_thread = None
-                for i in range(min(count, 40)):
-                    t = threads.nth(i)
-                    txt = (await t.inner_text()).strip()
-                    if snippet and snippet in txt:
-                        matched_thread = t
-                        break
-
-                if matched_thread is None:
-                    raise RuntimeError(
-                        f"Could not locate comment ({comment_id}) on the Studio comments page."
-                    )
-
-                heart_btn = matched_thread.locator(
-                    'ytcp-icon-button[aria-label="Heart"], ytcp-icon-button[aria-label="Remove heart"]'
-                ).first
-                if await heart_btn.count() == 0:
-                    raise RuntimeError("Heart button not found on comment thread.")
-
-                current_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
-                currently_hearted = current_label == "remove heart"
-
-                if currently_hearted != heart:
-                    await heart_btn.click()
-                    await page.wait_for_timeout(2200)
-                    new_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
-                    if not action_ok and (new_label == "remove heart") != heart:
-                        raise RuntimeError("YouTube Studio did not confirm the heart action.")
-
+                page.on("response", _on_resp)
                 try:
-                    await context.storage_state(path=str(session_path))
-                except Exception:
-                    pass
-                return heart
-            finally:
-                await context.close()
-                await browser.close()
+                    if video_id:
+                        url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
+                    elif uc_cid and str(uc_cid).startswith("UC"):
+                        url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
+                    else:
+                        raise RuntimeError("Missing video_id and youtube_channel_id to locate comment.")
+
+                    await page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                    await page.wait_for_timeout(5200)
+                    await self._dismiss_browser_interstitial_if_present(page)
+                    cur = page.url.lower()
+                    if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                        raise SessionExpiredError("YouTube Studio session expired.")
+
+                    threads = page.locator("ytcp-comment-thread")
+                    count = await threads.count()
+                    matched_thread = None
+                    for i in range(min(count, 40)):
+                        t = threads.nth(i)
+                        txt = (await t.inner_text()).strip()
+                        if snippet and snippet in txt:
+                            matched_thread = t
+                            break
+
+                    if matched_thread is None:
+                        raise RuntimeError(
+                            f"Could not locate comment ({comment_id}) on the Studio comments page."
+                        )
+
+                    heart_btn = matched_thread.locator(
+                        'ytcp-icon-button[aria-label="Heart"], ytcp-icon-button[aria-label="Remove heart"]'
+                    ).first
+                    if await heart_btn.count() == 0:
+                        raise RuntimeError("Heart button not found on comment thread.")
+
+                    current_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
+                    currently_hearted = current_label == "remove heart"
+
+                    if currently_hearted != heart:
+                        await heart_btn.click()
+                        await page.wait_for_timeout(2200)
+                        new_label = (await heart_btn.get_attribute("aria-label") or "").strip().lower()
+                        if not action_ok and (new_label == "remove heart") != heart:
+                            raise RuntimeError("YouTube Studio did not confirm the heart action.")
+
+                    try:
+                        rotated_state = await context.storage_state()
+                        write_session_file_atomic(session_path, rotated_state)
+                    except Exception:
+                        pass
+                    return heart
+                finally:
+                    await context.close()
+                    await browser.close()
 
 
 def extract_studio_comments(
@@ -1814,7 +1921,8 @@ def interactive_studio_login(account_name: str, sessions_dir: Path) -> tuple[Pat
         url_match = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
         if url_match:
             detected_channel_id = url_match.group(1)
-        context.storage_state(path=str(out_path))
+        state = context.storage_state()
+        write_session_file_atomic(out_path, state)
         browser.close()
 
     return out_path, detected_channel_id

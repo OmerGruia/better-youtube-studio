@@ -152,27 +152,60 @@ def _load_snapshots_for_videos(
 ) -> dict[str, list[dict[str, Any]]]:
     if not video_ids:
         return {}
-    placeholders = ",".join("?" for _ in video_ids)
-    params: list[Any] = list(video_ids)
-    where_clause = f"video_id IN ({placeholders})"
-    if since_iso:
-        where_clause += " AND captured_at >= ?"
-        params.append(since_iso)
-
-    with db.connection() as conn:
-        rows = conn.execute(
-            f"""
-            SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
-            FROM metric_snapshots
-            WHERE {where_clause}
-            ORDER BY captured_at ASC
-            """,
-            params,
-        ).fetchall()
-
     grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in rows:
-        grouped.setdefault(row["video_id"], []).append(dict(row))
+    chunk_size = 500
+    with db.connection() as conn:
+        for start in range(0, len(video_ids), chunk_size):
+            chunk = video_ids[start : start + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            params: list[Any] = list(chunk)
+            where_clause = f"video_id IN ({placeholders})"
+            if since_iso:
+                where_clause += " AND captured_at >= ?"
+                params.append(since_iso)
+            rows = conn.execute(
+                f"""
+                SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
+                FROM video_snapshots
+                WHERE {where_clause}
+                ORDER BY captured_at ASC
+                """,
+                params,
+            ).fetchall()
+            for row in rows:
+                grouped.setdefault(row["video_id"], []).append(dict(row))
+    return {vid: _clean_snapshot_series(items) for vid, items in grouped.items()}
+
+
+def _load_recent_snapshots_for_videos(
+    db: Database, video_ids: list[str], per_video_limit: int = 48
+) -> dict[str, list[dict[str, Any]]]:
+    """Load only the most recent N snapshots per video using a SQLite window function."""
+    if not video_ids:
+        return {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    chunk_size = 500
+    with db.connection() as conn:
+        for start in range(0, len(video_ids), chunk_size):
+            chunk = video_ids[start : start + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"""
+                SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
+                FROM (
+                    SELECT
+                        video_id, captured_at, source, views, likes, comments, realtime_views_60m,
+                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at DESC, id DESC) AS rn
+                    FROM video_snapshots
+                    WHERE video_id IN ({placeholders})
+                )
+                WHERE rn <= ?
+                ORDER BY captured_at ASC
+                """,
+                [*chunk, per_video_limit],
+            ).fetchall()
+            for row in rows:
+                grouped.setdefault(row["video_id"], []).append(dict(row))
     return {vid: _clean_snapshot_series(items) for vid, items in grouped.items()}
 
 
@@ -435,7 +468,7 @@ def get_enriched_videos(
     # Fallback to all recent snapshots for videos without 24h snapshots so sparkline shows available curve
     missing_ids = [vid for vid in video_ids if vid not in snaps_24h]
     if missing_ids:
-        fallback_snaps = _load_snapshots_for_videos(db, missing_ids)
+        fallback_snaps = _load_recent_snapshots_for_videos(db, missing_ids, per_video_limit=48)
         for vid, items in fallback_snaps.items():
             snaps_24h[vid] = items[-24:]
 
@@ -547,7 +580,7 @@ def get_video_detail(
                 for r in conn.execute(
                     """
                     SELECT captured_at, source, views, likes, comments, realtime_views_60m
-                    FROM metric_snapshots
+                    FROM video_snapshots
                     WHERE video_id = ?
                     ORDER BY captured_at ASC
                     """,

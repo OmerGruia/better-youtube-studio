@@ -20,7 +20,7 @@ interface CrossPlatformViewProps {
 
 type ClipRow = CrossPlatformClip & Record<string, unknown>;
 
-const PLATFORMS: PlatformType[] = ['youtube', 'tiktok', 'instagram'];
+const PLATFORMS: PlatformType[] = ['youtube', 'tiktok'];
 
 export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
   data,
@@ -137,7 +137,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
         <VStack gap={0.5}>
           <Heading level={1}>Cross-Platform Comparison</Heading>
           <Text type="supporting" color="secondary">
-            Compare the same Short side-by-side across YouTube Shorts, TikTok, and Instagram Reels
+            Compare the same Short side-by-side across YouTube Shorts and TikTok
           </Text>
         </VStack>
         <Badge
@@ -146,7 +146,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
         />
       </div>
 
-      <div className="bys-grid-3">
+      <div className="bys-grid-2">
         {PLATFORMS.map((plat) => {
           const item = totals.find((t) => t.platform === plat);
           const meta = platformMeta(plat);
@@ -189,7 +189,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
             <EmptyState
               isCompact
               title="No short-form clips in this date range"
-              description="Upload clips across YouTube Shorts, TikTok, or Instagram Reels to compare performance side-by-side."
+              description="Upload clips across YouTube Shorts and TikTok to compare performance side-by-side."
             />
           }
         />

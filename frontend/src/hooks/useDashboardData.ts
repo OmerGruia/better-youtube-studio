@@ -217,6 +217,8 @@ export function useTriggerSync() {
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['overview'] });
       qc.invalidateQueries({ queryKey: ['cross-platform'] });
+      qc.invalidateQueries({ queryKey: ['monetization'] });
+      qc.invalidateQueries({ queryKey: ['experiments'] });
       qc.invalidateQueries({ queryKey: ['videos'] });
       qc.invalidateQueries({ queryKey: ['video-detail'] });
       qc.invalidateQueries({ queryKey: ['queue-feed'] });
@@ -230,7 +232,9 @@ export function useUpdateVideoNotes(videoId: string) {
     mutationFn: (notes: string) => api.updateVideoNotes(videoId, notes),
     onMutate: async (newNotes) => {
       await qc.cancelQueries({ queryKey: ['video-detail', videoId] });
+      await qc.cancelQueries({ queryKey: ['videos'] });
       const prevDetail = qc.getQueryData<VideoDetail>(['video-detail', videoId]);
+      const prevVideos = qc.getQueriesData<VideoRow[]>({ queryKey: ['videos'] });
       if (prevDetail) {
         qc.setQueryData<VideoDetail>(['video-detail', videoId], {
           ...prevDetail,
@@ -240,11 +244,16 @@ export function useUpdateVideoNotes(videoId: string) {
       qc.setQueriesData<VideoRow[]>({ queryKey: ['videos'] }, (rows) =>
         rows?.map((r) => (r.video_id === videoId ? { ...r, notes: newNotes } : r)),
       );
-      return { prevDetail };
+      return { prevDetail, prevVideos };
     },
     onError: (_err, _vars, ctx) => {
       if (ctx?.prevDetail) {
         qc.setQueryData(['video-detail', videoId], ctx.prevDetail);
+      }
+      if (ctx?.prevVideos) {
+        for (const [key, data] of ctx.prevVideos) {
+          qc.setQueryData(key, data);
+        }
       }
     },
     onSettled: () => {

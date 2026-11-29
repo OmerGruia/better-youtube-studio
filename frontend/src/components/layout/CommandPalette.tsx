@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { CommandPalette as AstryxCommandPalette } from '@astryxdesign/core/CommandPalette';
 import { createStaticSource, type SearchableItem } from '@astryxdesign/core/Typeahead';
 import { HStack } from '@astryxdesign/core/Stack';
@@ -47,6 +47,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectVideo,
   onSyncNow,
 }) => {
+  const handlersRef = useRef({
+    onSelectView,
+    onSelectChannel,
+    onSelectVideo,
+    onSyncNow,
+  });
+  handlersRef.current = {
+    onSelectView,
+    onSelectChannel,
+    onSelectVideo,
+    onSyncNow,
+  };
+
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
@@ -77,43 +90,43 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       'view:overview',
       'Overview',
       { group: 'Views', subtitle: 'KPIs & Live Watchlist', icon: <BarChart3 size={15} strokeWidth={1.75} /> },
-      () => onSelectView('overview'),
+      () => handlersRef.current.onSelectView('overview'),
     );
     add(
       'view:videos',
       'Videos & Shorts',
       { group: 'Views', subtitle: 'Outliers & Sparklines', icon: <Film size={15} strokeWidth={1.75} /> },
-      () => onSelectView('videos'),
+      () => handlersRef.current.onSelectView('videos'),
     );
     add(
       'view:comments',
       'Comments',
       { group: 'Views', subtitle: 'View & Heart Comments', icon: <MessageSquare size={15} strokeWidth={1.75} /> },
-      () => onSelectView('comments'),
+      () => handlersRef.current.onSelectView('comments'),
     );
     add(
       'view:experiments',
       'A/B Experiments & Tags',
       { group: 'Views', subtitle: 'Dimension Comparison', icon: <FlaskConical size={15} strokeWidth={1.75} /> },
-      () => onSelectView('experiments'),
+      () => handlersRef.current.onSelectView('experiments'),
     );
     add(
       'view:queue',
       'Queue Feed',
       { group: 'Views', subtitle: 'Read-only Schedule', icon: <CalendarClock size={15} strokeWidth={1.75} /> },
-      () => onSelectView('queue'),
+      () => handlersRef.current.onSelectView('queue'),
     );
     add(
       'view:cross_platform',
       'Cross-Platform',
-      { group: 'Views', subtitle: 'YouTube vs TikTok vs IG', icon: <Layers size={15} strokeWidth={1.75} /> },
-      () => onSelectView('cross_platform'),
+      { group: 'Views', subtitle: 'YouTube vs TikTok', icon: <Layers size={15} strokeWidth={1.75} /> },
+      () => handlersRef.current.onSelectView('cross_platform'),
     );
     add(
       'view:settings',
       'Settings & Sources',
       { group: 'Views', subtitle: 'Sync Tiers & Imports', icon: <Settings size={15} strokeWidth={1.75} /> },
-      () => onSelectView('settings'),
+      () => handlersRef.current.onSelectView('settings'),
     );
 
     // Channels
@@ -125,7 +138,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         subtitle: `${channels.length} connected`,
         icon: <Layers size={15} strokeWidth={1.75} />,
       },
-      () => onSelectChannel('all'),
+      () => handlersRef.current.onSelectChannel('all'),
     );
     for (const ch of channels) {
       add(
@@ -137,7 +150,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           keywords: ch.handle ?? undefined,
           icon: <Tv size={15} strokeWidth={1.75} />,
         },
-        () => onSelectChannel(ch.id),
+        () => handlersRef.current.onSelectChannel(ch.id),
       );
     }
 
@@ -152,7 +165,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           keywords: `${v.video_id} ${v.channel_name}`,
           icon: <Film size={14} strokeWidth={1.75} />,
         },
-        () => onSelectVideo(v.video_id),
+        () => handlersRef.current.onSelectVideo(v.video_id),
       );
     }
 
@@ -165,11 +178,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         subtitle: 'Trigger manual sync',
         icon: <RefreshCw size={15} strokeWidth={1.75} />,
       },
-      () => onSyncNow(),
+      () => handlersRef.current.onSyncNow(),
     );
 
     return { items: list, actions: map };
-  }, [channels, videos, onSelectView, onSelectChannel, onSelectVideo, onSyncNow]);
+  }, [channels, videos]);
 
   const searchSource = useMemo(
     () =>

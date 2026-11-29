@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -41,12 +41,18 @@ import {
   useOverviewLayout,
   useSaveOverviewLayout,
 } from '../../hooks/useDashboardData';
-import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
+import {
+  CHART_TOKENS,
+  RECHARTS_TOOLTIP_ITEM_STYLE,
+  RECHARTS_TOOLTIP_LABEL_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from '../../theme';
 import {
   formatCompactNumber,
   formatDuration,
   formatOutlier,
   formatPercent,
+  formatSignedCompact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
@@ -62,6 +68,8 @@ interface OverviewViewProps {
   videos: VideoRow[];
   comments: CommentItem[];
   loading: boolean;
+  videosLoading?: boolean;
+  monetizationLoading?: boolean;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
@@ -94,12 +102,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   videos,
   comments,
   loading,
+  videosLoading,
+  monetizationLoading,
   contentType,
   dateRange,
   onSelectVideo,
   onNavigateComments,
   onNavigateQueue,
 }) => {
+  const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const heartMutation = useHeartComment();
@@ -209,7 +220,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     },
     {
       label: 'Subs Gained',
-      value: `+${formatCompactNumber(kpis?.total_subs_gained ?? 0)}`,
+      value: formatSignedCompact(kpis?.total_subs_gained ?? 0),
       sub: 'Net new subscribers',
       tooltip: METRIC_TOOLTIPS.subs,
     },
@@ -331,7 +342,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {isVisible('chart_upload_pulse') && (
         <UploadPulseWidget
           videos={videos}
-          loading={loading}
+          loading={videosLoading ?? loading}
           onSelectVideo={onSelectVideo}
         />
       )}
@@ -348,7 +359,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             />
           )}
           {isVisible('ypp_progress') && (
-            <YppProgressWidget data={monetizationData} loading={loading} />
+            <YppProgressWidget data={monetizationData} loading={monetizationLoading ?? loading} />
           )}
         </div>
       )}
@@ -378,13 +389,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {trends.length === 0 ? (
                   <EmptyState isCompact title="No daily time-series yet" />
                 ) : (
-                  <div style={{ width: '100%', height: 215, marginTop: 'auto' }}>
+                  <div style={{ width: '100%', height: 215, marginTop: 'auto', color: CHART_TOKENS.primaryFill }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                         <defs>
-                          <linearGradient id="bysViewsFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor={CHART_TOKENS.primaryFill} stopOpacity={0.14} />
-                            <stop offset="100%" stopColor={CHART_TOKENS.primaryFill} stopOpacity={0.0} />
+                          <linearGradient id={viewsGradId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
+                            <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
                           </linearGradient>
                         </defs>
                         <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
@@ -403,6 +414,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         />
                         <RechartsTooltip
                           contentStyle={RECHARTS_TOOLTIP_STYLE}
+                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                           formatter={(value: number) => [formatCompactNumber(value), 'Views']}
                         />
                         <Area
@@ -410,7 +423,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           dataKey="views"
                           stroke={CHART_TOKENS.primaryStroke}
                           strokeWidth={1.75}
-                          fill="url(#bysViewsFill)"
+                          fill={`url(#${viewsGradId})`}
                         />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -454,7 +467,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         />
                         <RechartsTooltip
                           contentStyle={RECHARTS_TOOLTIP_STYLE}
+                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                           cursor={{ fill: CHART_TOKENS.cursorFill }}
+                          formatter={(value: number) => [`${Number(value).toFixed(1)}h`, 'Watch Hours']}
                         />
                         <Bar
                           dataKey="watch_time_hours"
@@ -565,6 +581,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {heartError && (
                   <Banner
                     status="error"
+                    role="alert"
                     title={heartError}
                     isDismissable
                     onDismiss={() => setHeartError(null)}

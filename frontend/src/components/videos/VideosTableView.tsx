@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -14,11 +14,12 @@ import {
   useTableSortable,
   useTableSortableState,
   type TableColumn,
+  type TableSortState,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Search } from 'lucide-react';
-import type { ContentFilter, VideoRow } from '../../api/types';
+import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
 import {
   formatCompactNumber,
   formatDuration,
@@ -26,13 +27,17 @@ import {
   formatPercent,
   formatShortDate,
   formatShortTime,
+  formatSignedCompact,
 } from '../../utils/format';
 import { InlineSparkline } from './InlineSparkline';
 
 interface VideosTableViewProps {
   videos: VideoRow[];
   loading: boolean;
+  channelId: string;
+  platform: PlatformFilter;
   contentType: ContentFilter;
+  dateRange: DateRangeFilter;
   minViewsForRates?: number;
   onSelectVideo: (videoId: string) => void;
 }
@@ -48,7 +53,10 @@ function numCompare(a: number | null | undefined, b: number | null | undefined):
 export const VideosTableView: React.FC<VideosTableViewProps> = ({
   videos,
   loading,
+  channelId,
+  platform,
   contentType,
+  dateRange,
   minViewsForRates = 100,
   onSelectVideo,
 }) => {
@@ -56,6 +64,9 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'breakout' | 'flatlined'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [sortState, setSortState] = useState<TableSortState<string>>([
+    { sortKey: 'views', direction: 'descending' },
+  ]);
 
   const filteredVideos = useMemo<VideoTableRow[]>(() => {
     const q = searchText.trim().toLowerCase();
@@ -77,7 +88,11 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
 
   const { sortedData, sortConfig } = useTableSortableState<VideoTableRow>({
     data: filteredVideos,
-    defaultSort: [{ sortKey: 'views', direction: 'descending' }],
+    sort: sortState,
+    onSortChange: (nextSort) => {
+      setSortState(nextSort);
+      setPage(1);
+    },
     comparators: {
       title: (a, b) => a.title.localeCompare(b.title),
       published_at: (a, b) =>
@@ -96,6 +111,10 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       subs_gained: (a, b) => a.subs_gained - b.subs_gained,
     },
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [channelId, platform, contentType, dateRange]);
 
   const safePage = Math.min(page, Math.max(1, Math.ceil(sortedData.length / pageSize)));
   const pageRows = useMemo(
@@ -129,28 +148,34 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         header: 'Video',
         sortable: true,
         width: proportional(2.4, { minWidth: 260 }),
-        renderCell: (row) => (
-          <button
-            type="button"
-            className="bys-table-video-btn"
-            onClick={() => onSelectVideo(row.video_id)}
-          >
-            <img
-              src={row.thumbnail_url || `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`}
-              alt=""
-              loading="lazy"
-              className="bys-thumb"
-            />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="bys-video-title bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                {row.title}
+        renderCell: (row) => {
+          const thumbSrc =
+            row.thumbnail_url ||
+            ((row.platform ?? 'youtube') === 'youtube'
+              ? `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`
+              : '');
+          return (
+            <button
+              type="button"
+              className="bys-table-video-btn"
+              onClick={() => onSelectVideo(row.video_id)}
+            >
+              {thumbSrc ? (
+                <img src={thumbSrc} alt="" loading="lazy" className="bys-thumb" />
+              ) : (
+                <div className="bys-thumb" aria-hidden="true" />
+              )}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="bys-video-title bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+                  {row.title}
+                </div>
+                <Text type="supporting" color="secondary" size="xsm">
+                  {row.channel_name} · {row.content_type === 'short' ? 'Short' : 'Long'}
+                </Text>
               </div>
-              <Text type="supporting" color="secondary" size="xsm">
-                {row.channel_name} · {row.content_type === 'short' ? 'Short' : 'Long'}
-              </Text>
-            </div>
-          </button>
-        ),
+            </button>
+          );
+        },
       },
       {
         key: 'published_at',
@@ -391,7 +416,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         width: pixel(76),
         renderCell: (row) => (
           <Text size="sm" color="secondary" hasTabularNumbers>
-            {row.subs_gained ? `+${formatCompactNumber(row.subs_gained)}` : '0'}
+            {row.subs_gained ? formatSignedCompact(row.subs_gained) : '0'}
           </Text>
         ),
       },
@@ -433,6 +458,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
     ];
   }, [contentType, minViewsForRates, onSelectVideo]);
 
+  useEffect(() => {
+    const activeKey = sortState[0]?.sortKey;
+    if (activeKey && !columns.some((c) => c.key === activeKey)) {
+      setSortState([{ sortKey: 'views', direction: 'descending' }]);
+    }
+  }, [columns, sortState]);
+
   const breakoutCount = videos.filter((v) => v.status_badge === 'breakout').length;
   const flatlinedCount = videos.filter((v) => v.status_badge === 'flatlined').length;
 
@@ -448,20 +480,22 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       </div>
 
       <div className="bys-toolbar">
-        <TextInput
-          label="Search videos"
-          isLabelHidden
-          size="sm"
-          width={340}
-          hasClear
-          startIcon={<Search size={14} strokeWidth={1.75} />}
-          placeholder="Search title, ID, channel, or tag (e.g. framing:tight)…"
-          value={searchText}
-          onChange={(val) => {
-            setSearchText(val);
-            setPage(1);
-          }}
-        />
+        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
+          <TextInput
+            label="Search videos"
+            isLabelHidden
+            size="sm"
+            width="100%"
+            hasClear
+            startIcon={<Search size={14} strokeWidth={1.75} />}
+            placeholder="Search title, ID, channel, or tag (e.g. framing:tight)…"
+            value={searchText}
+            onChange={(val) => {
+              setSearchText(val);
+              setPage(1);
+            }}
+          />
+        </div>
 
         <SegmentedControl
           label="Filter by performance status"

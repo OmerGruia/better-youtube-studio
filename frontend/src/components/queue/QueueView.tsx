@@ -5,12 +5,14 @@ import { Card } from '@astryxdesign/core/Card';
 import { Code } from '@astryxdesign/core/Code';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { CalendarClock, Settings } from 'lucide-react';
 import type { QueueFeedResponse, QueueItem } from '../../api/types';
+import { QueueTimeline } from './QueueTimeline';
 import {
   formatCompactNumber,
   formatCountdown,
@@ -46,6 +48,7 @@ function statusDotVariant(status: string): 'success' | 'accent' | 'error' | 'neu
 
 export const QueueView: React.FC<QueueViewProps> = ({
   data,
+  loading,
   onOpenSettings,
   onSelectVideo,
 }) => {
@@ -54,31 +57,52 @@ export const QueueView: React.FC<QueueViewProps> = ({
       {
         key: 'title',
         header: 'Title',
-        width: proportional(2.2, { minWidth: 220 }),
-        renderCell: (item) => (
-          <VStack gap={0.5} style={{ minWidth: 0 }}>
-            {item.video_id && item.live_views !== null ? (
+        width: proportional(2.4, { minWidth: 260 }),
+        renderCell: (item) => {
+          const thumbSrc =
+            item.thumbnail_url ||
+            (item.video_id && (item.platform ?? 'youtube') === 'youtube'
+              ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg`
+              : null);
+          const thumb = thumbSrc ? (
+            <img src={thumbSrc} alt="" loading="lazy" className="bys-thumb" />
+          ) : null;
+          const textBlock = (
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                className="bys-video-title bys-truncate"
+                style={{ fontSize: 13.5, fontWeight: 500 }}
+              >
+                {item.title}
+              </div>
+              {item.notes && (
+                <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
+                  {item.notes}
+                </Text>
+              )}
+            </div>
+          );
+
+          if (item.video_id && item.live_views !== null) {
+            return (
               <button
                 type="button"
                 className="bys-table-video-btn"
                 onClick={() => onSelectVideo(item.video_id!)}
               >
-                <span className="bys-video-title bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                  {item.title}
-                </span>
+                {thumb}
+                {textBlock}
               </button>
-            ) : (
-              <Text size="sm" weight="medium" maxLines={1}>
-                {item.title}
-              </Text>
-            )}
-            {item.notes && (
-              <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
-                {item.notes}
-              </Text>
-            )}
-          </VStack>
-        ),
+            );
+          }
+
+          return (
+            <HStack gap={3} vAlign="center" style={{ minWidth: 0, paddingBlock: 4 }}>
+              {thumb}
+              {textBlock}
+            </HStack>
+          );
+        },
       },
       {
         key: 'channel_name',
@@ -168,6 +192,42 @@ export const QueueView: React.FC<QueueViewProps> = ({
     [onSelectVideo],
   );
 
+  const items = data?.items ?? [];
+  const visibleColumns = useMemo(() => {
+    const mixedStatus = new Set(items.map((i) => i.status)).size > 1;
+    const hasTags = items.some((i) => Object.keys(i.tags ?? {}).length > 0);
+    const hasLive = items.some((i) => i.live_views !== null);
+    const formatCol: TableColumn<QueueRow> = {
+      key: 'content_type',
+      header: 'Format',
+      width: pixel(100),
+      renderCell: (item) => (
+        <Text size="sm" color="secondary">
+          {item.content_type === 'short' ? 'Short' : 'Long'}
+        </Text>
+      ),
+    };
+    const filtered = columns.filter(
+      (c) =>
+        (c.key !== 'status' || mixedStatus) &&
+        (c.key !== 'tags' || hasTags) &&
+        (c.key !== 'live_views' || hasLive),
+    );
+    const idx = filtered.findIndex((c) => c.key === 'channel_name');
+    filtered.splice(idx + 1, 0, formatCol);
+    return filtered;
+  }, [columns, items]);
+
+  if (loading && !data) {
+    return (
+      <VStack gap={5}>
+        <Skeleton height={44} width={240} />
+        <Skeleton height={84} />
+        <Skeleton height={320} />
+      </VStack>
+    );
+  }
+
   if (!data || data.status === 'unconfigured') {
     return (
       <Card padding={6} maxWidth={720} style={{ margin: '16px auto' }}>
@@ -230,10 +290,12 @@ export const QueueView: React.FC<QueueViewProps> = ({
         ))}
       </div>
 
+      <QueueTimeline items={data.items} />
+
       <Card padding={0}>
         <Table<QueueRow>
           data={rows}
-          columns={columns}
+          columns={visibleColumns}
           idKey="id"
           density="balanced"
           dividers="rows"

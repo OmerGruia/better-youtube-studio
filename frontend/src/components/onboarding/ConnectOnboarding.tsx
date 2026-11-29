@@ -11,6 +11,7 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { useToast } from '@astryxdesign/core/Toast';
 import { Check, Copy, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -22,6 +23,7 @@ interface ConnectOnboardingProps {
 
 export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnected }) => {
   const qc = useQueryClient();
+  const showToast = useToast();
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const cookieFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -50,7 +52,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
 
   const cliCommand =
     cookiePlatform === 'tiktok'
-      ? '.venv/bin/python -m backend.cli tiktok-login --account sirgru'
+      ? '.venv/bin/python -m backend.cli tiktok-login --account my-tiktok'
       : '.venv/bin/python -m backend.cli login --account main-channel';
 
   const refreshAll = async () => {
@@ -74,9 +76,14 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
         Array.from(fileList),
         csvChannelName.trim() || 'My YouTube Channel',
       );
-      setCsvSuccess(
-        `Imported ${res.videos_upserted} video(s) and ${res.daily_rows_upserted} daily row(s) from ${res.files_processed.join(', ')}.`,
-      );
+      const summary = `Imported ${res.videos_upserted} video(s) and ${res.daily_rows_upserted} daily row(s) from ${res.files_processed.join(', ')}.`;
+      const warnSuffix = res.warnings.length > 0 ? ` Warnings: ${res.warnings.join(' · ')}` : '';
+      setCsvSuccess(`${summary}${warnSuffix}`);
+      showToast({
+        type: 'info',
+        body: `${summary}${warnSuffix}`,
+        autoHideDuration: 6000,
+      });
       await refreshAll();
     } catch (err) {
       setCsvError(err instanceof Error ? err.message : 'Failed to import CSV');
@@ -177,7 +184,10 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
                 multiple
                 accept=".csv,.zip"
                 hidden
-                onChange={(e) => handleCsvFiles(e.target.files)}
+                onChange={(e) => {
+                  handleCsvFiles(e.target.files);
+                  e.target.value = '';
+                }}
               />
               <button
                 type="button"
@@ -205,7 +215,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               </button>
             </div>
 
-            {csvError && <Banner status="error" title={csvError} />}
+            {csvError && <Banner status="error" role="alert" title={csvError} />}
             {csvSuccess && <Banner status="success" title={csvSuccess} />}
           </VStack>
         </Card>
@@ -225,12 +235,11 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               >
                 <SegmentedControlItem value="youtube" label="YT" />
                 <SegmentedControlItem value="tiktok" label="TikTok" />
-                <SegmentedControlItem value="instagram" label="IG" />
               </SegmentedControl>
             </HStack>
 
             <Text type="supporting" color="secondary" size="sm">
-              Connect YouTube Studio, TikTok Studio, or Instagram sessions via local Chrome login or imported cookie JSON.
+              Connect YouTube Studio or TikTok Studio sessions via local Chrome login or imported cookie JSON.
             </Text>
 
             <div className="bys-code-block">
@@ -276,7 +285,10 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
                 type="file"
                 accept=".json,application/json"
                 hidden
-                onChange={(e) => handleCookieFileRead(e.target.files?.[0])}
+                onChange={(e) => {
+                  handleCookieFileRead(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
               />
               <HStack gap={2}>
                 <Button
@@ -297,7 +309,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               </HStack>
             </VStack>
 
-            {cookieError && <Banner status="error" title={cookieError} />}
+            {cookieError && <Banner status="error" role="alert" title={cookieError} />}
           </VStack>
         </Card>
 
@@ -341,7 +353,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               />
             </VStack>
 
-            {apiError && <Banner status="error" title={apiError} />}
+            {apiError && <Banner status="error" role="alert" title={apiError} />}
           </VStack>
         </Card>
       </div>

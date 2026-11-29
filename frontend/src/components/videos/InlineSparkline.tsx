@@ -1,5 +1,4 @@
 import React from 'react';
-import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import { Text } from '@astryxdesign/core/Text';
 import type { SparklinePoint } from '../../api/types';
 import { CHART_TOKENS } from '../../theme';
@@ -32,20 +31,42 @@ export const InlineSparkline: React.FC<InlineSparklineProps> = ({
         ? CHART_TOKENS.error
         : CHART_TOKENS.secondaryStroke;
 
+  const padX = 2;
+  const padY = 3;
+  const innerW = Math.max(1, width - padX * 2);
+  const innerH = Math.max(1, height - padY * 2);
+
+  const values = points.map((p) => p.views);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = maxVal - minVal;
+
+  const coords = values
+    .map((v, idx) => {
+      const x = padX + (idx / (values.length - 1)) * innerW;
+      const ratio = span > 0 ? (v - minVal) / span : 0.5;
+      const y = padY + (1 - ratio) * innerH;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
   return (
-    <div style={{ width, height }} aria-label="24-hour velocity trend">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={points} margin={{ top: 3, right: 2, bottom: 3, left: 2 }}>
-          <Line
-            type="monotone"
-            dataKey="views"
-            stroke={stroke}
-            strokeWidth={1.6}
-            dot={false}
-            isAnimationActive={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="24-hour velocity trend"
+      style={{ display: 'block', overflow: 'visible' }}
+    >
+      <polyline
+        fill="none"
+        stroke={stroke}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords}
+      />
+    </svg>
   );
 };

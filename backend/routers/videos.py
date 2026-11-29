@@ -105,6 +105,7 @@ async def refresh_video_studio_metrics(
     try:
         return await sync_service.refresh_video_deep(video_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        status_code = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     except SessionExpiredError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc

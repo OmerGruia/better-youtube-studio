@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -68,6 +69,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [cookieEditChannelId, setCookieEditChannelId] = useState<string | null>(null);
   const [cookieInput, setCookieInput] = useState('');
   const [cookieSaving, setCookieSaving] = useState(false);
+  const [pendingDeleteChannel, setPendingDeleteChannel] = useState<Channel | null>(null);
+  const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!settings) return;
@@ -121,15 +124,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleDeleteChannel = async (channelId: string) => {
-    await api.deleteChannel(channelId);
-    qc.invalidateQueries();
+  const handleConfirmDeleteChannel = async () => {
+    if (!pendingDeleteChannel) return;
+    const target = pendingDeleteChannel;
+    setSessionNotice(null);
+    setDeletingChannelId(target.id);
+    try {
+      await api.deleteChannel(target.id);
+      setPendingDeleteChannel(null);
+      setSessionNotice({
+        type: 'success',
+        text: `Removed channel "${target.name}" and its local cached data.`,
+      });
+      qc.invalidateQueries();
+    } catch (err) {
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Failed to remove ${target.name}`,
+      });
+    } finally {
+      setDeletingChannelId(null);
+    }
   };
 
   const handleToggleChannel = async (channelId: string, enabled: boolean) => {
-    await api.setChannelEnabled(channelId, enabled);
-    qc.invalidateQueries({ queryKey: ['channels'] });
-    qc.invalidateQueries({ queryKey: ['sync-status'] });
+    setSessionNotice(null);
+    try {
+      await api.setChannelEnabled(channelId, enabled);
+      qc.invalidateQueries({ queryKey: ['channels'] });
+      qc.invalidateQueries({ queryKey: ['sync-status'] });
+    } catch (err) {
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update channel state',
+      });
+    }
   };
 
   const handleRefreshSession = async (ch: Channel) => {
@@ -330,6 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {sessionNotice && (
             <Banner
               status={sessionNotice.type}
+              role={sessionNotice.type === 'error' ? 'alert' : undefined}
               title={sessionNotice.text}
               isDismissable
               onDismiss={() => setSessionNotice(null)}
@@ -473,8 +503,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           variant="ghost"
                           label={`Remove channel ${ch.name}`}
                           tooltip={`Remove ${ch.name}`}
+                          isDisabled={deletingChannelId === ch.id}
                           icon={<Trash2 size={14} />}
-                          onClick={() => handleDeleteChannel(ch.id)}
+                          onClick={() => setPendingDeleteChannel(ch)}
                         />
                       </HStack>
                     </HStack>
@@ -502,6 +533,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (file) setCookieInput(await file.text());
+                            e.target.value = '';
                           }}
                         />
                         <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
@@ -562,6 +594,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {saveNotice && (
               <Banner
                 status={saveNotice.type}
+                role={saveNotice.type === 'error' ? 'alert' : undefined}
                 title={saveNotice.text}
                 isDismissable
                 onDismiss={() => setSaveNotice(null)}
@@ -590,8 +623,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 size="sm"
                 value={queueSource}
                 onChange={setQueueSource}
-                placeholder="queue/feed.json or https://example.local/queue.json"
-                description="Relative paths resolve inside ./data/. Leave blank to disable."
+                placeholder="queue/feed.json or https://example.com/queue.json"
+                description="Local JSON files must live in ./data/queue/. Leave blank to disable."
               />
             </div>
 
@@ -599,6 +632,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <NumberInput
                 label="Live Pulse (API, sec)"
                 size="sm"
+                isIntegerOnly
                 value={apiInterval}
                 onChange={setApiInterval}
                 min={30}
@@ -608,6 +642,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <NumberInput
                 label="Live Pulse (Studio, sec)"
                 size="sm"
+                isIntegerOnly
                 value={studioInterval}
                 onChange={setStudioInterval}
                 min={60}
@@ -617,6 +652,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <NumberInput
                 label="Deep Studio (min)"
                 size="sm"
+                isIntegerOnly
                 value={deepInterval}
                 onChange={setDeepInterval}
                 min={5}
@@ -626,6 +662,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <NumberInput
                 label="Historical Sync (min)"
                 size="sm"
+                isIntegerOnly
                 value={histInterval}
                 onChange={setHistInterval}
                 min={30}
@@ -656,6 +693,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <NumberInput
                 label="Min Views for Rate Metrics"
                 size="sm"
+                isIntegerOnly
                 value={minRateViews}
                 onChange={setMinRateViews}
                 min={0}
@@ -700,6 +738,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
         </VStack>
       </Card>
+      <AlertDialog
+        isOpen={Boolean(pendingDeleteChannel)}
+        onOpenChange={(open) => {
+          if (!open && !deletingChannelId) setPendingDeleteChannel(null);
+        }}
+        title={pendingDeleteChannel ? `Remove "${pendingDeleteChannel.name}"?` : 'Remove channel?'}
+        description="This deletes the channel, its local video metrics, snapshots, experiment tags, creator notes, cached comments, and stored session cookies. This action cannot be undone."
+        cancelLabel="Cancel"
+        actionLabel="Remove Channel"
+        actionVariant="destructive"
+        isActionLoading={Boolean(deletingChannelId)}
+        onAction={handleConfirmDeleteChannel}
+      />
     </VStack>
   );
 };

@@ -141,7 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
         "tiktok-login",
         help="Open Chrome to sign into TikTok Studio and save Playwright storage_state.json",
     )
-    p_tt.add_argument("--account", required=True, help="Account slug/label (e.g. sirgru)")
+    p_tt.add_argument("--account", required=True, help="Account slug/label (e.g. my-tiktok)")
     p_tt.add_argument("--name", default=None, help="Display account name")
     p_tt.add_argument("--channel-id", default=None, help="Existing local channel ID to attach session to")
     p_tt.set_defaults(func=cmd_tiktok_login)

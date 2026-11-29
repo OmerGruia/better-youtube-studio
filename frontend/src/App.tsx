@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -68,15 +68,27 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       ? selectedChannelId
       : defaultChannelId;
 
-  const handleChangePlatform = (next: PlatformFilter) => {
+  const handleChangePlatform = useCallback((next: PlatformFilter) => {
     setPlatform(next);
     setSelectedChannelId(null);
-    if (next === 'tiktok' || next === 'instagram') {
-      setContentType('short');
-    }
-  };
+    setSelectedTagKey(undefined);
+  }, []);
 
-  const channelsReady = !channelsQuery.isLoading && !settingsQuery.isLoading && hasChannels;
+  const handleSelectChannel = useCallback(
+    (channelId: string) => {
+      if (channelId !== 'all') {
+        const ch = channels.find((c) => c.id === channelId);
+        if (ch && platform !== 'all' && (ch.platform ?? 'youtube') !== platform) {
+          setPlatform(ch.platform ?? 'youtube');
+        }
+      }
+      setSelectedChannelId(channelId);
+      setSelectedTagKey(undefined);
+    },
+    [channels, platform],
+  );
+
+  const channelsReady = !channelsQuery.isLoading && !channelsQuery.isError && !settingsQuery.isLoading && hasChannels;
   const effectiveContentType: ContentFilter =
     platform === 'tiktok' || platform === 'instagram' ? 'short' : contentType;
 
@@ -92,7 +104,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   );
   const monetizationQuery = useMonetization(
     effectiveChannelId,
-    channelsReady && activeView === 'overview',
+    channelsReady && activeView === 'overview' && platform !== 'tiktok' && platform !== 'instagram',
   );
   const crossPlatformQuery = useCrossPlatform(
     dateRange,
@@ -166,6 +178,29 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   };
 
   const renderMainContent = () => {
+    if (channelsQuery.isError) {
+      return (
+        <Banner
+          status="error"
+          role="alert"
+          title="Could not connect to the Better YouTube Studio backend"
+          description={
+            channelsQuery.error instanceof Error
+              ? channelsQuery.error.message
+              : 'The API server is unreachable or returned an unexpected error.'
+          }
+          endContent={
+            <Button
+              size="sm"
+              variant="secondary"
+              label="Retry"
+              onClick={() => channelsQuery.refetch()}
+            />
+          }
+        />
+      );
+    }
+
     if (!channelsQuery.isLoading && !hasChannels && activeView !== 'settings' && activeView !== 'queue') {
       return <ConnectOnboarding onConnected={() => setActiveView('overview')} />;
     }
@@ -180,6 +215,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             videos={videosQuery.data ?? []}
             comments={overviewCommentsQuery.data ?? []}
             loading={overviewQuery.isLoading}
+            videosLoading={videosQuery.isLoading}
+            monetizationLoading={monetizationQuery.isLoading}
             contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
@@ -200,7 +237,10 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           <VideosTableView
             videos={videosQuery.data ?? []}
             loading={videosQuery.isLoading}
+            channelId={effectiveChannelId}
+            platform={platform}
             contentType={effectiveContentType}
+            dateRange={dateRange}
             minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
             onSelectVideo={setSelectedVideoId}
           />
@@ -209,6 +249,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         return (
           <CommentsView
             channelId={effectiveChannelId}
+            platform={platform}
             contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
@@ -280,7 +321,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             platform={platform}
             onChangePlatform={handleChangePlatform}
             selectedChannelId={effectiveChannelId}
-            onSelectChannel={setSelectedChannelId}
+            onSelectChannel={handleSelectChannel}
             contentType={effectiveContentType}
             onChangeContentType={setContentType}
             dateRange={dateRange}
@@ -307,9 +348,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         channels={channels}
         videos={videosQuery.data ?? []}
         onSelectView={setActiveView}
-        onSelectChannel={setSelectedChannelId}
-        onSelectVideo={(vid) => setSelectedVideoId(vid)}
-        onSyncNow={() => handleSyncNow()}
+        onSelectChannel={handleSelectChannel}
+        onSelectVideo={setSelectedVideoId}
+        onSyncNow={handleSyncNow}
       />
     </>
   );

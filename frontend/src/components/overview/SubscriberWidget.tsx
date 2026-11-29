@@ -5,10 +5,15 @@ import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
-import { Bar, BarChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import type { DailyTrendPoint, DateRangeFilter } from '../../api/types';
-import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
-import { formatCompactNumber, formatExactNumber } from '../../utils/format';
+import {
+  CHART_TOKENS,
+  RECHARTS_TOOLTIP_ITEM_STYLE,
+  RECHARTS_TOOLTIP_LABEL_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from '../../theme';
+import { formatCompactNumber, formatExactNumber, formatSignedCompact } from '../../utils/format';
 
 interface SubscriberWidgetProps {
   totalSubscribers: number | null | undefined;
@@ -72,8 +77,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                 hasTabularNumbers
                 className={subsGained >= 0 ? 'bys-text-success' : 'bys-text-error'}
               >
-                {subsGained >= 0 ? '+' : ''}
-                {formatCompactNumber(subsGained)} ({rangeLabel})
+                {formatSignedCompact(subsGained)} ({rangeLabel})
               </Text>
             </HStack>
           </HStack>
@@ -133,8 +137,11 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
             <div style={{ width: '100%', height: 64 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+                  <XAxis dataKey="date" hide />
                   <Tooltip
                     contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                     cursor={{ fill: CHART_TOKENS.cursorFill }}
                     formatter={(val: number) => [val >= 0 ? `+${val}` : String(val), 'Subs']}
                   />

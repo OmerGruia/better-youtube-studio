@@ -8,6 +8,7 @@ import re
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from backend.database import Database
@@ -136,8 +137,40 @@ def _detect_content_type(
     return "long_form"
 
 
+MAX_UPLOAD_FILES = 20
+MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024  # 25 MB per uploaded file
+MAX_ZIP_MEMBERS = 25
+MAX_ZIP_MEMBER_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MB per CSV in ZIP
+MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MB total uncompressed per ZIP
+
+
+def _decode_csv_bytes(raw_bytes: bytes) -> str:
+    if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw_bytes.decode("utf-16", errors="replace")
+    else:
+        text = raw_bytes.decode("utf-8-sig", errors="replace")
+    return text.replace("\x00", "")
+
+
+def _read_zip_member_bounded(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes:
+    if info.file_size > max_bytes:
+        raise ValueError(f"ZIP entry '{info.filename}' exceeds uncompressed size limit.")
+    chunks: list[bytes] = []
+    total = 0
+    with zf.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"ZIP entry '{info.filename}' exceeds uncompressed size limit.")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _pick(
-    row: dict[str, str], candidates: tuple[str, ...], *, allow_substring: bool = True
+    row: dict[str, str], candidates: tuple[str, ...], *, allow_substring: bool = False
 ) -> str | None:
     for key in candidates:
         if key in row and row[key] is not None and row[key].strip() != "":
@@ -169,23 +202,27 @@ def parse_studio_csv_text(
     videos: list[NormalizedVideo] = []
     daily_metrics: list[NormalizedDailyMetric] = []
 
-    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
-    if not reader.fieldnames:
-        warnings.append(f"{filename}: Empty CSV or missing header row.")
+    try:
+        reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff").replace("\x00", "")))
+        if not reader.fieldnames:
+            warnings.append(f"{filename}: Empty CSV or missing header row.")
+            return videos, daily_metrics, warnings
+
+        norm_fields = [_norm_header(f) for f in reader.fieldnames if f]
+        header_set = set(norm_fields)
+
+        has_date = any(h == "date" or h.startswith("date") for h in header_set)
+        has_content = any(
+            h in ("content", "video", "video id", "video_id") for h in header_set
+        )
+
+        rows = [
+            {_norm_header(k): (v or "").strip() for k, v in raw_row.items() if k is not None}
+            for raw_row in reader
+        ]
+    except csv.Error as exc:
+        warnings.append(f"{filename}: Malformed CSV ({exc}).")
         return videos, daily_metrics, warnings
-
-    norm_fields = [_norm_header(f) for f in reader.fieldnames if f]
-    header_set = set(norm_fields)
-
-    has_date = any(h == "date" or h.startswith("date") for h in header_set)
-    has_content = any(
-        h in ("content", "video", "video id", "video_id") for h in header_set
-    )
-
-    rows = [
-        {_norm_header(k): (v or "").strip() for k, v in raw_row.items() if k is not None}
-        for raw_row in reader
-    ]
 
     # Case 1: Totals.csv -> Date + Views/Watch time/Subscribers (no Content/Video ID column)
     if has_date and not has_content:
@@ -290,9 +327,11 @@ def parse_studio_csv_text(
             if not vid or vid.lower() == "total":
                 continue
             title = _pick(r, ("video title", "title")) or vid
-            duration_sec = _parse_duration_seconds(_pick(r, ("duration",)))
+            duration_sec = _parse_duration_seconds(
+                _pick(r, ("duration", "video duration", "duration (seconds)", "length"))
+            )
             avd_sec = _parse_duration_seconds(
-                _pick(r, ("average view duration", "avd"))
+                _pick(r, ("average view duration", "average view duration (seconds)", "avd"))
             )
             viewed_pct = _parse_float(
                 _pick(
@@ -303,16 +342,22 @@ def parse_studio_csv_text(
                         "viewed vs. swiped away (%)",
                         "viewed (%)",
                     ),
-                    allow_substring=False,
                 )
             )
             swiped_pct = _parse_float(
-                r.get("swiped away (%)") or r.get("swiped away")
+                _pick(r, ("swiped away (%)", "swiped away"))
             )
             avg_pct_viewed = _parse_float(
-                _pick(r, ("average percentage viewed (%)", "avg percentage viewed"))
+                _pick(
+                    r,
+                    (
+                        "average percentage viewed (%)",
+                        "average percentage viewed",
+                        "avg percentage viewed",
+                    ),
+                )
             )
-            loop_pct = _parse_float(_pick(r, ("loop (%)", "loop rate")))
+            loop_pct = _parse_float(_pick(r, ("loop (%)", "loop rate", "loop rate (%)")))
             explicit_type = _pick(r, ("content type", "type", "format"))
             content_type = _detect_content_type(
                 title, duration_sec, viewed_pct, explicit_type
@@ -398,15 +443,39 @@ def import_studio_files(
         if lower.endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
-                    for member in zf.namelist():
-                        if member.lower().endswith(".csv") and not member.startswith("__MACOSX"):
-                            text = zf.read(member).decode("utf-8-sig", errors="replace")
-                            expanded_csvs.append((member, text))
-            except zipfile.BadZipFile:
-                warnings.append(f"{filename}: Invalid ZIP archive.")
+                    csv_infos = [
+                        info
+                        for info in zf.infolist()
+                        if not info.is_dir()
+                        and info.filename.lower().endswith(".csv")
+                        and "__MACOSX" not in Path(info.filename).parts
+                        and not Path(info.filename).name.startswith("._")
+                    ]
+                    if len(csv_infos) > MAX_ZIP_MEMBERS:
+                        warnings.append(
+                            f"{filename}: Archive contains {len(csv_infos)} CSV files (limit {MAX_ZIP_MEMBERS}); skipping archive."
+                        )
+                        continue
+                    total_uncompressed = 0
+                    for info in csv_infos:
+                        remaining = MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES - total_uncompressed
+                        if remaining <= 0:
+                            warnings.append(
+                                f"{filename}: Total uncompressed ZIP size exceeded 50 MB limit; remaining entries skipped."
+                            )
+                            break
+                        cap = min(MAX_ZIP_MEMBER_UNCOMPRESSED_BYTES, remaining)
+                        try:
+                            member_bytes = _read_zip_member_bounded(zf, info, cap)
+                        except ValueError as size_exc:
+                            warnings.append(f"{filename}: {size_exc}")
+                            continue
+                        total_uncompressed += len(member_bytes)
+                        expanded_csvs.append((info.filename, _decode_csv_bytes(member_bytes)))
+            except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError):
+                warnings.append(f"{filename}: Invalid or encrypted ZIP archive.")
         else:
-            text = raw_bytes.decode("utf-8-sig", errors="replace")
-            expanded_csvs.append((filename, text))
+            expanded_csvs.append((filename, _decode_csv_bytes(raw_bytes)))
 
     # Process Table data before Chart data so video metadata is populated first
     def _sort_priority(item: tuple[str, str]) -> int:

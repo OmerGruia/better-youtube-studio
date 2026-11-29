@@ -73,3 +73,14 @@ export const RECHARTS_TOOLTIP_STYLE: React.CSSProperties = {
   fontSize: '12px',
   boxShadow: 'var(--shadow-med)',
 };
+
+export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
+  color: CHART_TOKENS.tooltipText,
+  fontSize: '12px',
+};
+
+export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
+  color: 'var(--color-text-secondary)',
+  fontWeight: 600,
+  marginBottom: '2px',
+};

@@ -6,7 +6,7 @@ import json
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -80,7 +80,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_channel_published
 CREATE INDEX IF NOT EXISTS idx_videos_content_type
     ON videos(content_type);
 
-CREATE TABLE IF NOT EXISTS metric_snapshots (
+CREATE TABLE IF NOT EXISTS video_snapshots (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id TEXT NOT NULL REFERENCES videos(video_id) ON DELETE CASCADE,
     channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
@@ -100,9 +100,9 @@ CREATE TABLE IF NOT EXISTS metric_snapshots (
 );
 
 CREATE INDEX IF NOT EXISTS idx_snapshots_video_time
-    ON metric_snapshots(video_id, captured_at DESC);
+    ON video_snapshots(video_id, captured_at DESC);
 CREATE INDEX IF NOT EXISTS idx_snapshots_channel_time
-    ON metric_snapshots(channel_id, captured_at DESC);
+    ON video_snapshots(channel_id, captured_at DESC);
 
 CREATE TABLE IF NOT EXISTS daily_metrics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -213,6 +213,10 @@ class Database:
         conn = self._connect()
         try:
             yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -233,6 +237,16 @@ class Database:
         self, default_youtube_api_key: str, default_queue_feed_source: str
     ) -> None:
         with self.transaction() as conn:
+            # Migrate legacy metric_snapshots table to the unified video_snapshots name.
+            existing_tables = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if "metric_snapshots" in existing_tables and "video_snapshots" not in existing_tables:
+                conn.execute("ALTER TABLE metric_snapshots RENAME TO video_snapshots")
+
             conn.executescript(SCHEMA_SQL)
 
             def _ensure_column(table: str, col: str, ddl: str) -> None:
@@ -717,7 +731,7 @@ class Database:
                 if merged is not None:
                     conn.execute(
                         """
-                        INSERT INTO metric_snapshots (
+                        INSERT INTO video_snapshots (
                             video_id, channel_id, captured_at, source,
                             views, likes, comments, watch_time_hours,
                             subs_gained, impressions, ctr_pct, avd_seconds,
@@ -759,7 +773,7 @@ class Database:
             existing_ts = {
                 row["captured_at"]
                 for row in conn.execute(
-                    "SELECT captured_at FROM metric_snapshots WHERE video_id = ?",
+                    "SELECT captured_at FROM video_snapshots WHERE video_id = ?",
                     (video_id,),
                 ).fetchall()
             }
@@ -768,7 +782,7 @@ class Database:
                     continue
                 conn.execute(
                     """
-                    INSERT INTO metric_snapshots (
+                    INSERT INTO video_snapshots (
                         video_id, channel_id, captured_at, source, views
                     ) VALUES (?, ?, ?, ?, ?)
                     """,
@@ -837,6 +851,14 @@ class Database:
             )
             return cur.rowcount > 0
 
+    def get_video_tags(self, video_id: str) -> dict[str, str]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT key, value FROM video_tags WHERE video_id = ? ORDER BY key ASC",
+                (video_id,),
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
     def set_video_tags(
         self, video_id: str, tags: dict[str, str], replace: bool = False
     ) -> dict[str, str]:
@@ -882,23 +904,64 @@ class Database:
     def get_video_tags_map(
         self, video_ids: list[str] | None = None
     ) -> dict[str, dict[str, str]]:
+        result: dict[str, dict[str, str]] = {}
         with self.connection() as conn:
             if video_ids is not None:
                 if not video_ids:
                     return {}
-                placeholders = ",".join("?" for _ in video_ids)
-                rows = conn.execute(
-                    f"SELECT video_id, key, value FROM video_tags WHERE video_id IN ({placeholders}) ORDER BY key ASC",
-                    video_ids,
-                ).fetchall()
+                chunk_size = 500
+                for start in range(0, len(video_ids), chunk_size):
+                    chunk = video_ids[start : start + chunk_size]
+                    placeholders = ",".join("?" for _ in chunk)
+                    rows = conn.execute(
+                        f"SELECT video_id, key, value FROM video_tags WHERE video_id IN ({placeholders}) ORDER BY key ASC",
+                        chunk,
+                    ).fetchall()
+                    for row in rows:
+                        result.setdefault(row["video_id"], {})[row["key"]] = row["value"]
             else:
                 rows = conn.execute(
                     "SELECT video_id, key, value FROM video_tags ORDER BY key ASC"
                 ).fetchall()
-        result: dict[str, dict[str, str]] = {}
-        for row in rows:
-            result.setdefault(row["video_id"], {})[row["key"]] = row["value"]
+                for row in rows:
+                    result.setdefault(row["video_id"], {})[row["key"]] = row["value"]
         return result
+
+    def get_video_snapshots(self, video_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM video_snapshots WHERE video_id = ? ORDER BY captured_at ASC, id ASC",
+                (video_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def prune_old_snapshots(self, keep_full_days: int = 14) -> int:
+        """Downsample video_snapshots older than keep_full_days to at most 1 row per video per day."""
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=max(1, keep_full_days))
+        ).replace(microsecond=0).isoformat()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                """
+                DELETE FROM video_snapshots
+                WHERE captured_at < ?
+                  AND id NOT IN (
+                      SELECT id FROM (
+                          SELECT
+                              id,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY video_id, substr(captured_at, 1, 10)
+                                  ORDER BY views DESC, captured_at DESC, id DESC
+                              ) AS rn
+                          FROM video_snapshots
+                          WHERE captured_at < ?
+                      )
+                      WHERE rn = 1
+                  )
+                """,
+                (cutoff, cutoff),
+            )
+            return int(cur.rowcount or 0)
 
     # ── Sync run logging ──────────────────────────────────────────────
 

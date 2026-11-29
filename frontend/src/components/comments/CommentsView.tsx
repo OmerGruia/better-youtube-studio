@@ -6,16 +6,18 @@ import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
-import type { ContentFilter, DateRangeFilter } from '../../api/types';
+import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 
 interface CommentsViewProps {
   channelId: string;
+  platform: PlatformFilter;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
@@ -23,17 +25,19 @@ interface CommentsViewProps {
 
 export const CommentsView: React.FC<CommentsViewProps> = ({
   channelId,
+  platform,
   contentType,
   dateRange,
   onSelectVideo,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
   const [search, setSearch] = useState('');
-  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+  const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const commentsQuery = useComments({
     channel_id: channelId,
+    platform,
     hearted: filterMode === 'all' ? undefined : filterMode === 'hearted',
     content_type: contentType,
     date_range: dateRange,
@@ -66,13 +70,18 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
 
   const handleToggleHeart = (commentId: string, nextHeart: boolean) => {
     setErrorMsg(null);
-    setBusyCommentId(commentId);
+    setBusyCommentIds((prev) => new Set(prev).add(commentId));
     heartMutation.mutate(
       { commentId, heart: nextHeart },
       {
         onError: (err) =>
           setErrorMsg(err instanceof Error ? err.message : 'Failed to update Creator Heart'),
-        onSettled: () => setBusyCommentId(null),
+        onSettled: () =>
+          setBusyCommentIds((prev) => {
+            const next = new Set(prev);
+            next.delete(commentId);
+            return next;
+          }),
       },
     );
   };
@@ -100,24 +109,48 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       {errorMsg && (
         <Banner
           status="error"
+          role="alert"
           title={errorMsg}
           isDismissable
           onDismiss={() => setErrorMsg(null)}
         />
       )}
 
-      <div className="bys-toolbar">
-        <TextInput
-          label="Search comments"
-          isLabelHidden
-          size="sm"
-          width={340}
-          hasClear
-          startIcon={<Search size={14} strokeWidth={1.75} />}
-          placeholder="Search comment text, author, or video title…"
-          value={search}
-          onChange={setSearch}
+      {commentsQuery.isError && (
+        <Banner
+          status="error"
+          role="alert"
+          title="Could not load comments"
+          description={
+            commentsQuery.error instanceof Error
+              ? commentsQuery.error.message
+              : 'Failed to fetch cached comments.'
+          }
+          endContent={
+            <Button
+              size="sm"
+              variant="secondary"
+              label="Retry"
+              onClick={() => commentsQuery.refetch()}
+            />
+          }
         />
+      )}
+
+      <div className="bys-toolbar">
+        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
+          <TextInput
+            label="Search comments"
+            isLabelHidden
+            size="sm"
+            width="100%"
+            hasClear
+            startIcon={<Search size={14} strokeWidth={1.75} />}
+            placeholder="Search comment text, author, or video title…"
+            value={search}
+            onChange={setSearch}
+          />
+        </div>
 
         <SegmentedControl
           label="Filter comments by heart status"
@@ -125,13 +158,22 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
           value={filterMode}
           onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
         >
-          <SegmentedControlItem value="all" label={`All (${comments.length})`} />
+          <SegmentedControlItem
+            value="all"
+            label={filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All'}
+          />
           <SegmentedControlItem value="unhearted" label="Not Hearted" />
           <SegmentedControlItem value="hearted" label="Hearted" />
         </SegmentedControl>
       </div>
 
-      {filtered.length === 0 ? (
+      {commentsQuery.isLoading && !commentsQuery.data ? (
+        <VStack gap={3}>
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+        </VStack>
+      ) : filtered.length === 0 ? (
         <Card padding={6}>
           <EmptyState
             icon={<MessageSquare size={24} />}
@@ -158,7 +200,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         <Card padding={5}>
           <div className="bys-list">
             {filtered.map((c) => {
-              const isToggling = busyCommentId === c.comment_id;
+              const isToggling = busyCommentIds.has(c.comment_id);
               return (
                 <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
                   <HStack gap={3} vAlign="start" style={{ flex: 1, minWidth: 0 }}>

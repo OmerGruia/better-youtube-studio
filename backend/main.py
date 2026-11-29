@@ -35,6 +35,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         level=getattr(logging, cfg.log_level, logging.INFO),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    # Prevent httpx/httpcore from logging request URLs or headers at INFO level
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     from backend.providers.studio_session import StudioSessionProvider
     from backend.providers.tiktok_session import TikTokStudioProvider
@@ -74,10 +77,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=list(cfg.cors_origins),
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     # API routers

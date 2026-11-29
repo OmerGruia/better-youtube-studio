@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
@@ -12,6 +13,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { useToast } from '@astryxdesign/core/Toast';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import {
   Area,
@@ -41,7 +43,12 @@ import {
   useUpdateVideoTags,
   useVideoDetail,
 } from '../../hooks/useDashboardData';
-import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
+import {
+  CHART_TOKENS,
+  RECHARTS_TOOLTIP_ITEM_STYLE,
+  RECHARTS_TOOLTIP_LABEL_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from '../../theme';
 import {
   formatCompactNumber,
   formatDuration,
@@ -49,6 +56,7 @@ import {
   formatOutlier,
   formatPercent,
   formatShortDateTime,
+  formatSignedExact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
@@ -64,22 +72,38 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   onClose,
 }) => {
   const qc = useQueryClient();
-  const { data: video, isLoading } = useVideoDetail(videoId);
+  const showToast = useToast();
+  const velGradId = `bysVelFill-${useId().replace(/:/g, '')}`;
+  const notesSavedTimerRef = useRef<number | null>(null);
+
+  const { data: video, isLoading, isError, error, refetch } = useVideoDetail(videoId);
   const notesMutation = useUpdateVideoNotes(videoId ?? '');
   const tagsMutation = useUpdateVideoTags(videoId ?? '');
   const deleteTagMutation = useDeleteVideoTag(videoId ?? '');
   const deepRefreshMutation = useMutation({
-    mutationFn: () => api.refreshVideoStudio(videoId!),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['video-detail', videoId] });
+    mutationFn: (vid: string) => api.refreshVideoStudio(vid),
+    onSuccess: (_res, vid) => {
+      qc.invalidateQueries({ queryKey: ['video-detail', vid] });
       qc.invalidateQueries({ queryKey: ['videos'] });
       qc.invalidateQueries({ queryKey: ['overview'] });
+      showToast({
+        type: 'info',
+        body: 'Deep Studio metrics refreshed.',
+        autoHideDuration: 3500,
+      });
+    },
+    onError: (err) => {
+      showToast({
+        type: 'error',
+        body: err instanceof Error ? err.message : 'Deep Studio sync failed',
+        autoHideDuration: 5000,
+      });
     },
   });
   const commentsQuery = useComments({ video_id: videoId ?? undefined }, Boolean(videoId));
   const syncCommentsMutation = useSyncComments();
   const heartCommentMutation = useHeartComment();
-  const [heartBusyId, setHeartBusyId] = useState<string | null>(null);
+  const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
 
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
@@ -91,12 +115,41 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     setNotesSaved(false);
   }, [video?.video_id, video?.notes]);
 
+  useEffect(() => {
+    setNewTagKey('');
+    setNewTagValue('');
+    setHeartBusyIds(new Set());
+    if (notesSavedTimerRef.current !== null) {
+      window.clearTimeout(notesSavedTimerRef.current);
+      notesSavedTimerRef.current = null;
+    }
+    return () => {
+      if (notesSavedTimerRef.current !== null) {
+        window.clearTimeout(notesSavedTimerRef.current);
+        notesSavedTimerRef.current = null;
+      }
+    };
+  }, [videoId]);
+
   const handleSaveNotes = () => {
     if (!videoId) return;
     notesMutation.mutate(notesDraft, {
       onSuccess: () => {
         setNotesSaved(true);
-        setTimeout(() => setNotesSaved(false), 1800);
+        if (notesSavedTimerRef.current !== null) {
+          window.clearTimeout(notesSavedTimerRef.current);
+        }
+        notesSavedTimerRef.current = window.setTimeout(() => {
+          setNotesSaved(false);
+          notesSavedTimerRef.current = null;
+        }, 1800);
+      },
+      onError: (err) => {
+        showToast({
+          type: 'error',
+          body: err instanceof Error ? err.message : 'Failed to save creator notes',
+          autoHideDuration: 5000,
+        });
       },
     });
   };
@@ -113,9 +166,21 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           setNewTagKey('');
           setNewTagValue('');
         },
+        onError: (err) => {
+          showToast({
+            type: 'error',
+            body: err instanceof Error ? err.message : 'Failed to add experiment tag',
+            autoHideDuration: 5000,
+          });
+        },
       },
     );
   };
+
+  const isYouTube = (video?.platform ?? 'youtube') === 'youtube';
+  const thumbSrc =
+    video?.thumbnail_url ||
+    (video && isYouTube ? `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg` : '');
 
   return (
     <Drawer
@@ -138,7 +203,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
               if (!open) onClose();
             }}
             endContent={
-              video ? (
+              video && isYouTube ? (
                 <HStack gap={2} vAlign="center">
                   <Button
                     size="sm"
@@ -146,7 +211,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
                     isLoading={deepRefreshMutation.isPending}
                     icon={<RefreshCw size={13} />}
-                    onClick={() => deepRefreshMutation.mutate()}
+                    onClick={() => deepRefreshMutation.mutate(video.video_id)}
                   />
                   <Button
                     size="sm"
@@ -165,7 +230,22 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         content={
           <LayoutContent>
             <div style={{ paddingTop: 16, paddingBottom: 16 }}>
-            {isLoading || !video ? (
+            {isError ? (
+              <Banner
+                status="error"
+                role="alert"
+                title="Could not load video details"
+                description={error instanceof Error ? error.message : 'Failed to fetch video metrics.'}
+                endContent={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Retry"
+                    onClick={() => refetch()}
+                  />
+                }
+              />
+            ) : isLoading || !video ? (
               <VStack gap={4}>
                 <Skeleton height={84} />
                 <Skeleton height={220} />
@@ -176,11 +256,11 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                 {/* Video Identity */}
                 <VStack gap={3}>
                   <HStack gap={3} vAlign="center">
-                    <img
-                      src={video.thumbnail_url || `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`}
-                      alt=""
-                      className="bys-thumb-lg"
-                    />
+                    {thumbSrc ? (
+                      <img src={thumbSrc} alt="" className="bys-thumb-lg" />
+                    ) : (
+                      <div className="bys-thumb-lg" aria-hidden="true" />
+                    )}
                     <VStack gap={1.5} style={{ minWidth: 0, flex: 1 }}>
                       <Heading level={3} weight="semibold">
                         {video.title}
@@ -256,16 +336,16 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       Waiting for additional sync snapshots to plot the velocity curve.
                     </Text>
                   ) : (
-                    <div style={{ width: '100%', height: 190 }}>
+                    <div style={{ width: '100%', height: 190, color: CHART_TOKENS.primaryFill }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <AreaChart
                           data={video.velocity_curve}
                           margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
                         >
                           <defs>
-                            <linearGradient id="bysVelFill" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor={CHART_TOKENS.primaryFill} stopOpacity={0.14} />
-                              <stop offset="100%" stopColor={CHART_TOKENS.primaryFill} stopOpacity={0.0} />
+                            <linearGradient id={velGradId} x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
+                              <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
                             </linearGradient>
                           </defs>
                           <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
@@ -285,6 +365,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                           />
                           <RechartsTooltip
                             contentStyle={RECHARTS_TOOLTIP_STYLE}
+                            itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                            labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                             labelFormatter={(h) => `${h}h since publish`}
                             formatter={(val: number, name: string) => [
                               formatExactNumber(val),
@@ -296,7 +378,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                             dataKey="views"
                             stroke={CHART_TOKENS.primaryStroke}
                             strokeWidth={1.75}
-                            fill="url(#bysVelFill)"
+                            fill={`url(#${velGradId})`}
                           />
                         </AreaChart>
                       </ResponsiveContainer>
@@ -323,7 +405,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     {[
                       { label: 'Views', value: formatExactNumber(video.views) },
                       { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours), tooltip: METRIC_TOOLTIPS.watchHours },
-                      { label: 'Subs Gained', value: `+${formatExactNumber(video.subs_gained)}`, tooltip: METRIC_TOOLTIPS.subs },
+                      { label: 'Subs Gained', value: formatSignedExact(video.subs_gained), tooltip: METRIC_TOOLTIPS.subs },
                       { label: 'VVSA', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
                       { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
                       { label: 'Retention', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
@@ -392,7 +474,16 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                             variant="ghost"
                             label={`Delete tag ${k}`}
                             icon={<X size={12} />}
-                            onClick={() => deleteTagMutation.mutate(k)}
+                            onClick={() =>
+                              deleteTagMutation.mutate(k, {
+                                onError: (err) =>
+                                  showToast({
+                                    type: 'error',
+                                    body: err instanceof Error ? err.message : `Failed to delete tag ${k}`,
+                                    autoHideDuration: 5000,
+                                  }),
+                              })
+                            }
                           />
                         </HStack>
                       ))
@@ -453,29 +544,43 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     <Heading level={4} weight="semibold">
                       Comments ({commentsQuery.data?.length ?? 0})
                     </Heading>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      label={syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
-                      isLoading={syncCommentsMutation.isPending}
-                      icon={<RefreshCw size={12} />}
-                      onClick={() =>
-                        syncCommentsMutation.mutate({
-                          channel_id: video.channel_id,
-                          video_id: video.video_id,
-                        })
-                      }
-                    />
+                    {isYouTube && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label={syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
+                        isLoading={syncCommentsMutation.isPending}
+                        icon={<RefreshCw size={12} />}
+                        onClick={() =>
+                          syncCommentsMutation.mutate(
+                            {
+                              channel_id: video.channel_id,
+                              video_id: video.video_id,
+                            },
+                            {
+                              onError: (err) =>
+                                showToast({
+                                  type: 'error',
+                                  body: err instanceof Error ? err.message : 'Failed to fetch comments',
+                                  autoHideDuration: 5000,
+                                }),
+                            },
+                          )
+                        }
+                      />
+                    )}
                   </HStack>
 
                   {(commentsQuery.data ?? []).length === 0 ? (
                     <Text type="supporting" color="secondary" size="xsm">
-                      No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.
+                      {isYouTube
+                        ? 'No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.'
+                        : 'Comment syncing is currently supported for YouTube videos.'}
                     </Text>
                   ) : (
                     <div className="bys-list">
                       {(commentsQuery.data ?? []).slice(0, 15).map((c) => {
-                        const toggling = heartBusyId === c.comment_id;
+                        const toggling = heartBusyIds.has(c.comment_id);
                         return (
                           <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
                             <div style={{ minWidth: 0, flex: 1 }}>
@@ -497,26 +602,41 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                                 {c.text}
                               </Text>
                             </div>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              isDisabled={toggling}
-                              label={toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                              icon={
-                                <Heart
-                                  size={13}
-                                  fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                  color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
-                                />
-                              }
-                              onClick={() => {
-                                setHeartBusyId(c.comment_id);
-                                heartCommentMutation.mutate(
-                                  { commentId: c.comment_id, heart: !c.is_hearted },
-                                  { onSettled: () => setHeartBusyId(null) },
-                                );
-                              }}
-                            />
+                            {isYouTube && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                isDisabled={toggling}
+                                label={toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}
+                                icon={
+                                  <Heart
+                                    size={13}
+                                    fill={c.is_hearted ? 'var(--color-error)' : 'none'}
+                                    color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                                  />
+                                }
+                                onClick={() => {
+                                  setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
+                                  heartCommentMutation.mutate(
+                                    { commentId: c.comment_id, heart: !c.is_hearted },
+                                    {
+                                      onError: (err) =>
+                                        showToast({
+                                          type: 'error',
+                                          body: err instanceof Error ? err.message : 'Could not update Creator Heart',
+                                          autoHideDuration: 5000,
+                                        }),
+                                      onSettled: () =>
+                                        setHeartBusyIds((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(c.comment_id);
+                                          return next;
+                                        }),
+                                    },
+                                  );
+                                }}
+                              />
+                            )}
                           </div>
                         );
                       })}

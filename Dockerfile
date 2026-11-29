@@ -1,14 +1,17 @@
 # Stage 1: Build React + TypeScript + Vite frontend
-FROM node:22-alpine AS frontend-builder
+FROM node:22.14-alpine AS frontend-builder
 
 WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Single-container Python 3.12 (Debian Bookworm) + FastAPI + Playwright Chromium runtime
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.12.9-slim-bookworm AS runtime
+
+ARG USER_UID=1000
+ARG USER_GID=1000
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -20,16 +23,23 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --upgrade pip \
-    && pip install -r requirements.txt \
+RUN pip install --no-cache-dir -r requirements.txt \
     && playwright install --with-deps chromium \
+    && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd --gid "${USER_GID}" appuser \
+    && useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home --shell /usr/sbin/nologin appuser
 
 COPY backend ./backend
 COPY adapters ./adapters
 COPY --from=frontend-builder /frontend/dist ./static
 
-RUN mkdir -p /app/data/sessions /app/data/imports /app/data/queue
+RUN mkdir -p /app/data/sessions /app/data/imports /app/data/queue \
+    && chmod 700 /app/data/sessions \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8420
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,6 +16,10 @@ from backend.providers.tiktok_session import TikTokStudioProvider
 from backend.providers.youtube_api import YouTubeApiProvider
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_error_message(exc: Exception) -> str:
+    return re.sub(r"([?&]key=)[^&\s\"']+", r"\1[REDACTED]", str(exc))
 
 
 def classify_video_ids_by_tier(
@@ -196,8 +201,28 @@ class SyncService:
         platform = channel.get("platform") or "youtube"
         now_iso = utc_now_iso()
 
+        # Guard Instagram explicitly (no live provider yet; never fall through to YouTube Studio)
+        if platform == "instagram":
+            return {
+                "channel_id": channel_id,
+                "tier": tier,
+                "status": "skipped",
+                "videos_updated": 0,
+                "snapshots_recorded": 0,
+                "message": "Instagram live sync is not yet supported.",
+            }
+
         # Route TikTok channels directly to TikTokStudioProvider
         if platform == "tiktok":
+            if tier == "live_pulse":
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "skipped",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": "TikTok Studio sync runs on deep, historical, and manual tiers (skipped on 60s live pulse).",
+                }
             if not channel.get("studio_session_path"):
                 return {
                     "channel_id": channel_id,
@@ -235,30 +260,32 @@ class SyncService:
                     "message": msg,
                 }
             except SessionExpiredError as exc:
+                safe_msg = _sanitize_error_message(exc)
                 self.db.update_channel_sync_meta(
                     channel_id,
                     session_status="expired",
-                    session_message=str(exc),
+                    session_message=safe_msg,
                 )
-                self.db.finish_sync_run(run_id, status="session_expired", message=str(exc))
+                self.db.finish_sync_run(run_id, status="session_expired", message=safe_msg)
                 return {
                     "channel_id": channel_id,
                     "tier": tier,
                     "status": "session_expired",
                     "videos_updated": 0,
                     "snapshots_recorded": 0,
-                    "message": str(exc),
+                    "message": safe_msg,
                 }
             except Exception as exc:
-                logger.warning("TikTok Studio sync failed for %s: %s", channel_id, exc)
-                self.db.finish_sync_run(run_id, status="error", message=str(exc))
+                safe_msg = _sanitize_error_message(exc)
+                logger.warning("TikTok Studio sync failed for %s: %s", channel_id, safe_msg)
+                self.db.finish_sync_run(run_id, status="error", message=safe_msg)
                 return {
                     "channel_id": channel_id,
                     "tier": tier,
                     "status": "error",
                     "videos_updated": 0,
                     "snapshots_recorded": 0,
-                    "message": f"TikTok sync error: {exc}",
+                    "message": f"TikTok sync error: {safe_msg}",
                 }
 
         settings = self.db.get_settings()
@@ -315,10 +342,11 @@ class SyncService:
                     statuses.append("success")
                     messages.append(msg)
                 except Exception as exc:
-                    logger.warning("YouTube API sync failed for %s: %s", channel_id, exc)
-                    self.db.finish_sync_run(run_id, status="error", message=str(exc))
+                    safe_msg = _sanitize_error_message(exc)
+                    logger.warning("YouTube API sync failed for %s: %s", channel_id, safe_msg)
+                    self.db.finish_sync_run(run_id, status="error", message=safe_msg)
                     statuses.append("error")
-                    messages.append(f"API error: {exc}")
+                    messages.append(f"API error: {safe_msg}")
 
         # 2. YouTube Studio Session Provider (VVSA, CTR, Impressions, AVD, Realtime)
         has_studio_session = bool(channel.get("studio_session_path"))
@@ -363,27 +391,29 @@ class SyncService:
                     statuses.append("partial" if res.warnings else "success")
                     messages.append(msg)
                 except SessionExpiredError as exc:
-                    logger.warning("Studio session expired for %s: %s", channel_id, exc)
+                    safe_msg = _sanitize_error_message(exc)
+                    logger.warning("Studio session expired for %s: %s", channel_id, safe_msg)
                     self.db.update_channel_sync_meta(
                         channel_id,
                         session_status="expired",
-                        session_message=str(exc),
+                        session_message=safe_msg,
                     )
                     self.db.finish_sync_run(
-                        run_id, status="session_expired", message=str(exc)
+                        run_id, status="session_expired", message=safe_msg
                     )
                     statuses.append("session_expired")
-                    messages.append(str(exc))
+                    messages.append(safe_msg)
                 except Exception as exc:
-                    logger.warning("Studio session sync failed for %s: %s", channel_id, exc)
+                    safe_msg = _sanitize_error_message(exc)
+                    logger.warning("Studio session sync failed for %s: %s", channel_id, safe_msg)
                     self.db.update_channel_sync_meta(
                         channel_id,
                         session_status="error",
-                        session_message=str(exc),
+                        session_message=safe_msg,
                     )
-                    self.db.finish_sync_run(run_id, status="error", message=str(exc))
+                    self.db.finish_sync_run(run_id, status="error", message=safe_msg)
                     statuses.append("error")
-                    messages.append(f"Studio error: {exc}")
+                    messages.append(f"Studio error: {safe_msg}")
 
         if not statuses:
             # CSV-only channel: no live provider configured
@@ -430,6 +460,13 @@ class SyncService:
                 for ch in channels:
                     res = await self.sync_channel(ch, tier=tier)
                     results.append(res)
+                if tier == "historical":
+                    try:
+                        pruned = self.db.prune_old_snapshots(keep_full_days=14)
+                        if pruned:
+                            logger.info("Pruned %d old redundant video snapshots.", pruned)
+                    except Exception as prune_exc:
+                        logger.warning("Snapshot pruning skipped: %s", prune_exc)
                 return results
             finally:
                 self._is_syncing = False
@@ -443,7 +480,11 @@ class SyncService:
         if row is None:
             raise ValueError("Video not found")
         channel = self.db.get_channel(row["channel_id"])
-        if channel is None or not channel.get("studio_session_path"):
+        if channel is None:
+            raise ValueError("Channel not found for video.")
+        if (channel.get("platform") or "youtube") != "youtube":
+            raise ValueError("Deep Studio refresh is only supported for YouTube channels.")
+        if not channel.get("studio_session_path"):
             raise ValueError("This channel does not have an active YouTube Studio session.")
 
         async with self._lock:

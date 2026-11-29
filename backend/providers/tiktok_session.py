@@ -27,7 +27,12 @@ from backend.providers.base import (
     ProviderSyncResult,
     SessionExpiredError,
 )
-from backend.providers.studio_session import MODERN_CHROME_UA, resolve_session_path
+from backend.providers.studio_session import (
+    MODERN_CHROME_UA,
+    resolve_session_path,
+    session_lock,
+    write_session_file_atomic,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -425,98 +430,101 @@ class TikTokStudioProvider(DataProvider):
         content_api_captured = False
         warnings: list[str] = []
 
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
-            context = await browser.new_context(
-                storage_state=str(session_path),
-                viewport={"width": 1440, "height": 900},
-                user_agent=MODERN_CHROME_UA,
-            )
-            page = await context.new_page()
-
-            async def _handle_response(response: Any) -> None:
-                nonlocal content_api_captured
-                url = response.url
-                if "tiktok.com" not in url:
-                    return
-                if not any(
-                    marker in url
-                    for marker in (
-                        "/tiktok/creator/manage/item_list",
-                        "/aweme/v2/data/insight",
-                        "/tiktok/v1/analytics/",
-                        "/api/post/item_list",
-                        "/tiktok/web/project/",
-                        "/aweme/v1/",
-                        "/api/creator/",
-                        "/tiktokstudio/api/",
-                        "/api/user/detail",
-                        "/api/analytics",
-                    )
-                ):
-                    return
-                try:
-                    if response.status == 200:
-                        data = await response.json()
-                        if isinstance(data, dict):
-                            captured_payloads.append(data)
-                            if any(
-                                m in url
-                                for m in (
-                                    "/tiktok/creator/manage/item_list",
-                                    "/api/post/item_list",
-                                    "/api/creator/",
-                                    "/tiktokstudio/api/",
-                                )
-                            ):
-                                content_api_captured = True
-                except Exception:
-                    pass
-
-            page.on("response", _handle_response)
-
-            try:
-                await page.goto(
-                    "https://www.tiktok.com/tiktokstudio/content",
-                    wait_until="domcontentloaded",
-                    timeout=self.timeout_ms,
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
                 )
-                await page.wait_for_timeout(4500)
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
+                )
+                page = await context.new_page()
 
-                if "/login" in page.url.lower():
-                    raise SessionExpiredError(
-                        "TikTok Studio session expired (redirected to login). Re-run `python -m backend.cli tiktok-login`."
-                    )
-
-                if tier in ("manual", "deep_studio", "historical"):
-                    for sub_url in (
-                        "https://www.tiktok.com/tiktokstudio/analytics",
-                        "https://www.tiktok.com/tiktokstudio/analytics/content",
+                async def _handle_response(response: Any) -> None:
+                    nonlocal content_api_captured
+                    url = response.url
+                    if "tiktok.com" not in url:
+                        return
+                    if not any(
+                        marker in url
+                        for marker in (
+                            "/tiktok/creator/manage/item_list",
+                            "/aweme/v2/data/insight",
+                            "/tiktok/v1/analytics/",
+                            "/api/post/item_list",
+                            "/api/creator/item_list",
+                            "/tiktok/web/project/",
+                            "/aweme/v1/",
+                            "/api/creator/",
+                            "/tiktokstudio/api/",
+                            "/api/user/detail",
+                            "/api/analytics",
+                        )
                     ):
-                        try:
-                            await page.goto(
-                                sub_url,
-                                wait_until="domcontentloaded",
-                                timeout=self.timeout_ms,
-                            )
-                            await page.wait_for_timeout(4000)
-                        except Exception as nav_exc:
-                            warnings.append(f"Partial TikTok Studio navigation warning: {nav_exc}")
+                        return
+                    try:
+                        if response.status == 200:
+                            data = await response.json()
+                            if isinstance(data, dict):
+                                captured_payloads.append(data)
+                                if any(
+                                    m in url
+                                    for m in (
+                                        "/tiktok/creator/manage/item_list",
+                                        "/api/post/item_list",
+                                        "/api/creator/item_list",
+                                    )
+                                ):
+                                    content_api_captured = True
+                    except Exception:
+                        pass
+
+                page.on("response", _handle_response)
 
                 try:
-                    await context.storage_state(path=str(session_path))
-                except Exception:
-                    pass
-            finally:
-                await context.close()
-                await browser.close()
+                    await page.goto(
+                        "https://www.tiktok.com/tiktokstudio/content",
+                        wait_until="domcontentloaded",
+                        timeout=self.timeout_ms,
+                    )
+                    await page.wait_for_timeout(4500)
+
+                    if "/login" in page.url.lower():
+                        raise SessionExpiredError(
+                            "TikTok Studio session expired (redirected to login). Re-run `python -m backend.cli tiktok-login`."
+                        )
+
+                    if tier in ("manual", "deep_studio", "historical"):
+                        for sub_url in (
+                            "https://www.tiktok.com/tiktokstudio/analytics",
+                            "https://www.tiktok.com/tiktokstudio/analytics/content",
+                        ):
+                            try:
+                                await page.goto(
+                                    sub_url,
+                                    wait_until="domcontentloaded",
+                                    timeout=self.timeout_ms,
+                                )
+                                await page.wait_for_timeout(4000)
+                            except Exception as nav_exc:
+                                warnings.append(f"Partial TikTok Studio navigation warning: {nav_exc}")
+
+                    try:
+                        if "/login" not in page.url.lower():
+                            rotated_state = await context.storage_state()
+                            write_session_file_atomic(session_path, rotated_state)
+                    except Exception:
+                        pass
+                finally:
+                    await context.close()
+                    await browser.close()
 
         resolved_channel, videos, scheduled_videos, daily_metrics = (
             extract_tiktok_metrics_from_payloads(
@@ -587,8 +595,8 @@ def interactive_tiktok_login(
         except Exception:
             pass
 
-        context.storage_state(path=str(out_path))
-        os.chmod(out_path, 0o600)
+        state = context.storage_state()
+        write_session_file_atomic(out_path, state)
         browser.close()
 
     return out_path, detected_handle

@@ -252,13 +252,21 @@ def test_overview_layout_persistence(client: TestClient) -> None:
 
 
 def test_monetization_progress_and_compilation_candidates(client: TestClient) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    d_ancient = (now - timedelta(days=1200)).strftime("%Y-%m-%d")
+    d_recent_long = (now - timedelta(days=10)).strftime("%Y-%m-%d")
+    d_short_1 = (now - timedelta(days=4)).strftime("%Y-%m-%d")
+    d_short_2 = (now - timedelta(days=3)).strftime("%Y-%m-%d")
+
     csv_data = (
         "Content,Video title,Video publish time,Duration,Views,Watch time (hours),Subscribers,Viewed (vs. swiped away) (%),Average percentage viewed (%),Likes\n"
-        "oldLong0001,Ancient Minecraft Video,2021-05-01,8:00,15000,600.0,100,,42.0,400\n"
-        "newLong0001,GTA 6 Top 15 NPC Fails,2026-11-20,10:00,25000,1800.0,320,,45.0,950\n"
-        "shortWin001,Throwing a Chameleon in GTA 6 #shorts,2026-11-25,0:19,8000,14.5,18,68.0,95.0,320\n"
-        "shortWin002,Giant Easter Egg Off Tower #shorts,2026-11-26,0:22,4000,7.2,9,55.0,80.0,110\n"
-        "shortLow003,Generic Driving Clip #shorts,2026-11-26,0:20,120,0.2,0,15.0,25.0,1\n"
+        f"oldLong0001,Ancient Minecraft Video,{d_ancient},8:00,15000,600.0,100,,42.0,400\n"
+        f"newLong0001,GTA 6 Top 15 NPC Fails,{d_recent_long},10:00,25000,1800.0,320,,45.0,950\n"
+        f"shortWin001,Throwing a Chameleon in GTA 6 #shorts,{d_short_1},0:19,8000,14.5,18,68.0,95.0,320\n"
+        f"shortWin002,Giant Easter Egg Off Tower #shorts,{d_short_2},0:22,4000,7.2,9,55.0,80.0,110\n"
+        f"shortLow003,Generic Driving Clip #shorts,{d_short_2},0:20,120,0.2,0,15.0,25.0,1\n"
     )
     upload = client.post(
         "/api/imports/csv",

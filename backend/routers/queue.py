@@ -21,5 +21,9 @@ async def read_queue_feed(
     config: AppConfig = Depends(get_config),
 ) -> QueueFeedResponse:
     return await load_external_queue_feed(
-        db, config.data_dir, channel_id=channel_id, platform=platform
+        db,
+        config.data_dir,
+        channel_id=channel_id,
+        platform=platform,
+        allowed_hosts=config.queue_feed_allowed_hosts,
     )

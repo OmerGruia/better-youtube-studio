@@ -148,18 +148,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           </Button>
         </div>
       }
-      endContent={
+      centerContent={
         <div className="bys-topbar-controls">
           <SegmentedControl
             label="Platform filter"
             size="sm"
-            value={platform}
+            value={platform === 'instagram' ? 'all' : platform}
             onChange={(val) => onChangePlatform(val as PlatformFilter)}
           >
             <SegmentedControlItem value="all" label="All" />
             <SegmentedControlItem value="youtube" label="YT" />
             <SegmentedControlItem value="tiktok" label="TikTok" />
-            <SegmentedControlItem value="instagram" label="IG" />
           </SegmentedControl>
 
           {(platform === 'all' || platform === 'youtube') && (
@@ -186,7 +185,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             <SegmentedControlItem value="90d" label="90d" />
             <SegmentedControlItem value="all" label="All" />
           </SegmentedControl>
-
+        </div>
+      }
+      endContent={
+        <div className="bys-topbar-controls">
           {expired && (
             <Button
               variant="ghost"

@@ -6,6 +6,7 @@ import { Card } from '@astryxdesign/core/Card';
 import { Code } from '@astryxdesign/core/Code';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
@@ -26,7 +27,12 @@ import { FlaskConical, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { ContentFilter, ExperimentVariant, ExperimentsResponse } from '../../api/types';
-import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
+import {
+  CHART_TOKENS,
+  RECHARTS_TOOLTIP_ITEM_STYLE,
+  RECHARTS_TOOLTIP_LABEL_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from '../../theme';
 import {
   formatCompactNumber,
   formatOutlier,
@@ -58,6 +64,7 @@ const SAMPLE_JSON_PLACEHOLDER = `[
 
 export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
   data,
+  loading,
   selectedKey,
   onSelectKey,
   contentType,
@@ -69,7 +76,8 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const keys = data?.available_keys ?? [];
-  const activeKey = selectedKey ?? data?.selected_key ?? undefined;
+  const activeKey =
+    selectedKey && keys.includes(selectedKey) ? selectedKey : (data?.selected_key ?? undefined);
   const variants = (data?.variants ?? []) as VariantRow[];
   const minRateViews = data?.min_views_for_rate_metrics ?? 100;
 
@@ -317,6 +325,7 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
             {msg && (
               <Banner
                 status={msg.type}
+                role={msg.type === 'error' ? 'alert' : undefined}
                 title={msg.text}
                 isDismissable
                 onDismiss={() => setMsg(null)}
@@ -326,7 +335,15 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
         </Card>
       )}
 
-      {keys.length === 0 ? (
+      {loading && !data ? (
+        <VStack gap={4}>
+          <div className="bys-grid-2">
+            <Skeleton height={290} />
+            <Skeleton height={290} />
+          </div>
+          <Skeleton height={220} />
+        </VStack>
+      ) : keys.length === 0 ? (
         <Card padding={6}>
           <EmptyState
             icon={<FlaskConical size={24} />}
@@ -394,10 +411,17 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                       />
                       <RechartsTooltip
                         contentStyle={RECHARTS_TOOLTIP_STYLE}
+                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                         cursor={{ fill: CHART_TOKENS.cursorFill }}
                         formatter={(val: number, name: string) => [formatCompactNumber(val), name]}
                       />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Legend
+                        wrapperStyle={{ fontSize: 12 }}
+                        formatter={(value) => (
+                          <span style={{ color: 'var(--color-text-secondary)' }}>{value}</span>
+                        )}
+                      />
                       <Bar dataKey="avg_views" name="Avg Views" fill={CHART_TOKENS.primaryFill} radius={[3, 3, 0, 0]} />
                       <Bar dataKey="median_views" name="Median Views" fill={CHART_TOKENS.secondaryFill} radius={[3, 3, 0, 0]} />
                     </BarChart>
@@ -437,10 +461,17 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                       />
                       <RechartsTooltip
                         contentStyle={RECHARTS_TOOLTIP_STYLE}
+                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                         cursor={{ fill: CHART_TOKENS.cursorFill }}
                         formatter={(val: number, name: string) => [`${val.toFixed(1)}%`, name]}
                       />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Legend
+                        wrapperStyle={{ fontSize: 12 }}
+                        formatter={(value) => (
+                          <span style={{ color: 'var(--color-text-secondary)' }}>{value}</span>
+                        )}
+                      />
                       {contentType !== 'long_form' && (
                         <>
                           <ReferenceLine

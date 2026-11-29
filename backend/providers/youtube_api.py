@@ -17,6 +17,32 @@ from backend.providers.base import (
 YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
 
 
+class YouTubeApiError(RuntimeError):
+    """Sanitized YouTube Data API v3 error that never exposes API keys or URLs."""
+
+
+def _sanitize_api_error(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        reason = ""
+        try:
+            payload = exc.response.json()
+            err = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(err, dict):
+                msg = str(err.get("message") or "").strip()
+                if msg:
+                    reason = f": {msg}"
+        except Exception:
+            pass
+        return f"YouTube Data API v3 returned HTTP {status}{reason}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "YouTube Data API v3 request timed out."
+    if isinstance(exc, httpx.RequestError):
+        return "Network error while contacting YouTube Data API v3."
+    text = re.sub(r"([?&]key=)[^&\s\"']+", r"\1[REDACTED]", str(exc))
+    return text or "YouTube Data API v3 request failed."
+
+
 def parse_iso8601_duration(duration: str | None) -> int | None:
     """Parse ISO 8601 duration like PT1H2M34S or PT58S into integer seconds."""
     if not duration:
@@ -58,11 +84,24 @@ class YouTubeApiProvider(DataProvider):
         self._timeout = timeout
 
     def _client(self) -> httpx.AsyncClient:
+        headers = {"X-Goog-Api-Key": self.api_key} if self.api_key else {}
         return httpx.AsyncClient(
             base_url=YOUTUBE_API_BASE,
+            headers=headers,
             timeout=self._timeout,
             transport=self._transport,
         )
+
+    async def _get_json(
+        self, client: httpx.AsyncClient, path: str, *, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        try:
+            resp = await client.get(path, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            return data if isinstance(data, dict) else {}
+        except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
+            raise YouTubeApiError(_sanitize_api_error(exc)) from None
 
     async def resolve_channel(self, channel_identifier: str) -> NormalizedChannel:
         """Resolve channel metadata by UC... channel ID or @handle."""
@@ -72,7 +111,6 @@ class YouTubeApiProvider(DataProvider):
         ident = channel_identifier.strip()
         params: dict[str, Any] = {
             "part": "snippet,contentDetails,statistics",
-            "key": self.api_key,
         }
         if ident.startswith("@"):
             params["forHandle"] = ident.lstrip("@")
@@ -82,9 +120,7 @@ class YouTubeApiProvider(DataProvider):
             params["forHandle"] = ident
 
         async with self._client() as client:
-            resp = await client.get("/channels", params=params)
-            resp.raise_for_status()
-            payload = resp.json()
+            payload = await self._get_json(client, "/channels", params=params)
 
         items = payload.get("items") or []
         if not items:
@@ -125,16 +161,14 @@ class YouTubeApiProvider(DataProvider):
         results: list[NormalizedVideo] = []
         async with self._client() as client:
             for batch in chunk_video_ids(video_ids, 50):
-                resp = await client.get(
+                payload = await self._get_json(
+                    client,
                     "/videos",
                     params={
                         "part": "snippet,contentDetails,statistics",
                         "id": ",".join(batch),
-                        "key": self.api_key,
                     },
                 )
-                resp.raise_for_status()
-                payload = resp.json()
                 for item in payload.get("items") or []:
                     results.append(self._parse_video_item(channel_id, item))
         return results
@@ -177,13 +211,10 @@ class YouTubeApiProvider(DataProvider):
                         "part": "contentDetails",
                         "playlistId": uploads_playlist,
                         "maxResults": 50,
-                        "key": self.api_key,
                     }
                     if page_token:
                         params["pageToken"] = page_token
-                    resp = await client.get("/playlistItems", params=params)
-                    resp.raise_for_status()
-                    data = resp.json()
+                    data = await self._get_json(client, "/playlistItems", params=params)
                     for item in data.get("items") or []:
                         vid = (item.get("contentDetails") or {}).get("videoId")
                         if vid:

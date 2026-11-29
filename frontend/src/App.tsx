@@ -40,17 +40,21 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<{ severity: 'success' | 'warning' | 'error'; message: string } | null>(null);
 
   const channelsQuery = useChannels();
+  const settingsQuery = useSettings();
   const channels = channelsQuery.data ?? [];
   const hasChannels = channels.length > 0;
   const platformChannels =
     platform === 'all' ? channels : channels.filter((c) => (c.platform ?? 'youtube') === platform);
 
+  const configuredDefaultChannel = (settingsQuery.data?.default_channel_id ?? '').trim();
   const defaultChannelId =
-    platform === 'all' && channels.some((c) => c.platform !== 'youtube')
+    configuredDefaultChannel === 'all'
       ? 'all'
-      : platformChannels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
-        platformChannels[0]?.id ??
-        'all';
+      : configuredDefaultChannel && platformChannels.some((c) => c.id === configuredDefaultChannel)
+        ? configuredDefaultChannel
+        : platformChannels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
+          platformChannels[0]?.id ??
+          'all';
   const effectiveChannelId =
     selectedChannelId === 'all' ||
     (selectedChannelId !== null && platformChannels.some((c) => c.id === selectedChannelId))
@@ -65,7 +69,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const channelsReady = !channelsQuery.isLoading && hasChannels;
+  const channelsReady = !channelsQuery.isLoading && !settingsQuery.isLoading && hasChannels;
   const effectiveContentType: ContentFilter =
     platform === 'tiktok' || platform === 'instagram' ? 'short' : contentType;
 
@@ -120,7 +124,6 @@ export const App: React.FC = () => {
     },
     channelsReady && activeView === 'overview',
   );
-  const settingsQuery = useSettings();
   const syncMutation = useTriggerSync();
 
   const handleSyncNow = (channelIdOverride?: string) => {
@@ -227,6 +230,7 @@ export const App: React.FC = () => {
             settings={settingsQuery.data}
             syncStatus={syncStatusQuery.data}
             onSyncChannel={(cid) => handleSyncNow(cid)}
+            onDefaultChannelChanged={() => setSelectedChannelId(null)}
           />
         );
     }

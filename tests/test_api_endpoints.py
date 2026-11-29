@@ -176,6 +176,8 @@ def test_settings_and_external_queue_feed(
             "queue_feed_source": "queue/feed.json",
             "live_pulse_studio_interval_sec": 90,
             "youtube_api_key": "AIzaSyTestExampleKey123456",
+            "min_views_for_rate_metrics": 250,
+            "default_channel_id": "studio-main-channel",
         },
     )
     assert patch.status_code == 200
@@ -183,6 +185,8 @@ def test_settings_and_external_queue_feed(
     assert s_body["youtube_api_key_configured"] is True
     assert s_body["youtube_api_key_masked"].startswith("AIza")
     assert s_body["live_pulse_studio_interval_sec"] == 90
+    assert s_body["min_views_for_rate_metrics"] == 250
+    assert s_body["default_channel_id"] == "studio-main-channel"
 
     q1 = client.get("/api/queue")
     assert q1.status_code == 200
@@ -296,3 +300,57 @@ def test_monetization_progress_and_compilation_candidates(client: TestClient) ->
     )
     assert cand2.status_code == 200
     assert [c["video_id"] for c in cand2.json()["candidates"]] == ["shortWin002"]
+
+
+def test_session_expiry_metadata_and_refresh_endpoint(
+    client: TestClient, monkeypatch: object
+) -> None:
+    import time
+
+    future_short = int(time.time()) + 10 * 86400
+    future_long = int(time.time()) + 300 * 86400
+    ephemeral_soon = int(time.time()) + 60
+
+    imp = client.post(
+        "/api/channels/import-cookies",
+        json={
+            "account_name": "Expiry Check Channel",
+            "cookies_json": [
+                {"name": "SAPISID", "value": "x", "domain": ".youtube.com", "expires": future_long},
+                {"name": "SIDCC", "value": "y", "domain": ".google.com", "expires": future_short - 86400},
+                {"name": "SIDCC", "value": "y2", "domain": ".youtube.com", "expires": future_short},
+                {"name": "ST-ephem", "value": "z", "domain": ".youtube.com", "expires": ephemeral_soon},
+            ],
+        },
+    )
+    assert imp.status_code == 200
+    ch = imp.json()
+    assert ch["session_expires_at"] is not None
+    # Ephemeral ST-ephem ignored; .youtube.com SIDCC supersedes older .google.com copy (~10d)
+    assert 9 <= ch["session_expires_in_days"] <= 10
+    assert ch["session_refreshed_at"] is not None
+
+    # Mock refresh_studio_session to verify active refresh path and expired redirect path
+    import backend.routers.channels as ch_router
+
+    async def fake_refresh_ok(*args, **kwargs):  # type: ignore[no-untyped-def]
+        return True, "Session verified and auth cookies rotated successfully."
+
+    monkeypatch.setattr(ch_router, "refresh_studio_session", fake_refresh_ok)  # type: ignore[attr-defined]
+    ref_ok = client.post(f"/api/channels/{ch['id']}/refresh-session")
+    assert ref_ok.status_code == 200
+    body_ok = ref_ok.json()
+    assert body_ok["ok"] is True
+    assert body_ok["refreshed"] is True
+    assert body_ok["channel"]["session_status"] == "active"
+
+    async def fake_refresh_expired(*args, **kwargs):  # type: ignore[no-untyped-def]
+        return False, "Session has expired server-side and redirected to sign-in."
+
+    monkeypatch.setattr(ch_router, "refresh_studio_session", fake_refresh_expired)  # type: ignore[attr-defined]
+    ref_exp = client.post(f"/api/channels/{ch['id']}/refresh-session")
+    assert ref_exp.status_code == 200
+    body_exp = ref_exp.json()
+    assert body_exp["ok"] is False
+    assert body_exp["channel"]["session_status"] == "expired"
+

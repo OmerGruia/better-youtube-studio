@@ -6,8 +6,11 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
+  Collapse,
   Grid,
   IconButton,
+  MenuItem,
   Stack,
   Switch,
   Table,
@@ -23,9 +26,12 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
+  KeyRound,
   Plus,
   RefreshCw,
   Save,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -40,6 +46,7 @@ interface SettingsViewProps {
   settings?: AppSettings;
   syncStatus?: SyncStatus;
   onSyncChannel: (channelId: string) => void;
+  onDefaultChannelChanged?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -47,6 +54,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   syncStatus,
   onSyncChannel,
+  onDefaultChannelChanged,
 }) => {
   const qc = useQueryClient();
   const [showAddSource, setShowAddSource] = useState(false);
@@ -60,9 +68,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [breakoutTh, setBreakoutTh] = useState(1.8);
   const [flatlinedTh, setFlatlinedTh] = useState(0.5);
   const [minRateViews, setMinRateViews] = useState(100);
+  const [defaultChannelId, setDefaultChannelId] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [refreshingChannelId, setRefreshingChannelId] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [cookieEditChannelId, setCookieEditChannelId] = useState<string | null>(null);
+  const [cookieInput, setCookieInput] = useState('');
+  const [cookieSaving, setCookieSaving] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -74,6 +88,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setBreakoutTh(settings.outlier_breakout_threshold);
     setFlatlinedTh(settings.outlier_flatlined_threshold);
     setMinRateViews(settings.min_views_for_rate_metrics ?? 100);
+    setDefaultChannelId(settings.default_channel_id ?? '');
   }, [settings]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -91,9 +106,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         outlier_breakout_threshold: Number(breakoutTh),
         outlier_flatlined_threshold: Number(flatlinedTh),
         min_views_for_rate_metrics: Math.max(0, Math.round(Number(minRateViews) || 0)),
+        default_channel_id: defaultChannelId,
       });
       setApiKeyInput('');
       setSaveNotice({ type: 'success', text: 'Settings saved and tiered scheduler updated.' });
+      if (defaultChannelId !== (settings?.default_channel_id ?? '')) {
+        onDefaultChannelChanged?.();
+      }
       qc.invalidateQueries({ queryKey: ['settings'] });
       qc.invalidateQueries({ queryKey: ['sync-status'] });
       qc.invalidateQueries({ queryKey: ['queue-feed'] });
@@ -120,6 +139,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     await api.setChannelEnabled(channelId, enabled);
     qc.invalidateQueries({ queryKey: ['channels'] });
     qc.invalidateQueries({ queryKey: ['sync-status'] });
+  };
+
+  const handleRefreshSession = async (ch: Channel) => {
+    setSessionNotice(null);
+    setRefreshingChannelId(ch.id);
+    try {
+      const res = await api.refreshChannelSession(ch.id);
+      setSessionNotice({
+        type: res.ok ? 'success' : 'warning',
+        text: `${ch.name}: ${res.message}`,
+      });
+      if (!res.ok) {
+        setCookieEditChannelId(ch.id);
+      }
+      qc.invalidateQueries({ queryKey: ['channels'] });
+      qc.invalidateQueries({ queryKey: ['sync-status'] });
+    } catch (err) {
+      setSessionNotice({
+        type: 'error',
+        text: `${ch.name}: ${err instanceof Error ? err.message : 'Session refresh failed'}`,
+      });
+    } finally {
+      setRefreshingChannelId(null);
+    }
+  };
+
+  const handleSaveChannelCookies = async (ch: Channel) => {
+    if (!cookieInput.trim()) return;
+    setSessionNotice(null);
+    setCookieSaving(true);
+    try {
+      const parsed = JSON.parse(cookieInput);
+      await api.importCookies({
+        account_name: ch.name,
+        platform: ch.platform,
+        channel_id: ch.id,
+        youtube_channel_id: ch.youtube_channel_id ?? undefined,
+        cookies_json: parsed,
+      });
+      setCookieInput('');
+      setCookieEditChannelId(null);
+      setSessionNotice({
+        type: 'success',
+        text: `${ch.name}: Fresh session cookies saved.`,
+      });
+      qc.invalidateQueries({ queryKey: ['channels'] });
+      qc.invalidateQueries({ queryKey: ['sync-status'] });
+    } catch (err) {
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Invalid cookie JSON',
+      });
+    } finally {
+      setCookieSaving(false);
+    }
+  };
+
+  const formatSessionExpiryLabel = (days: number): string => {
+    if (days <= 0) return 'Cookies Expired';
+    if (days === 1) return 'Expires in 1d';
+    return `Expires in ${days}d`;
+  };
+
+  const formatExpiryDate = (iso: string | null | undefined): string => {
+    if (!iso) return 'Unknown';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   return (
@@ -153,13 +240,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </Button>
           </Box>
 
+          {sessionNotice && (
+            <Alert
+              severity={sessionNotice.type}
+              onClose={() => setSessionNotice(null)}
+              sx={{ mb: 2 }}
+            >
+              {sessionNotice.text}
+            </Alert>
+          )}
+
           {channels.length === 0 ? (
             <Typography variant="body2" sx={{ color: '#71717A' }}>
               No channels connected yet.
             </Typography>
           ) : (
             <Stack spacing={1.25}>
-              {channels.map((ch) => (
+              {channels.map((ch) => {
+                const hasSession = Boolean(ch.studio_session_path);
+                const expDays = ch.session_expires_in_days;
+                const expSoon = expDays !== null && expDays !== undefined && expDays <= 14;
+                const expPast = expDays !== null && expDays !== undefined && expDays <= 0;
+                const isRefreshing = refreshingChannelId === ch.id;
+                const editingCookies = cookieEditChannelId === ch.id;
+                return (
                 <Box
                   key={ch.id}
                   sx={{
@@ -167,117 +271,259 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     borderRadius: 1.5,
                     backgroundColor: '#0D0D10',
                     border: `1px solid ${
-                      ch.session_status === 'expired'
+                      ch.session_status === 'expired' || expPast
                         ? 'rgba(245, 158, 11, 0.35)'
                         : 'rgba(255,255,255,0.08)'
                     }`,
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 1.5,
+                    flexDirection: 'column',
+                    gap: 1.25,
                   }}
                 >
-                  <Box sx={{ minWidth: 0 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                      <PlatformBadge platform={ch.platform} compact />
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {ch.name}
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 1.5,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <PlatformBadge platform={ch.platform} compact />
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {ch.name}
+                        </Typography>
+                        {ch.source_types.map((st) => (
+                          <Chip
+                            key={st}
+                            size="small"
+                            label={st.replace('_', ' ')}
+                            sx={{ height: 20, fontSize: '0.68rem', backgroundColor: 'rgba(255,255,255,0.06)' }}
+                          />
+                        ))}
+                        {!ch.enabled && (
+                          <Chip
+                            size="small"
+                            label="Disabled"
+                            sx={{
+                              height: 20,
+                              fontSize: '0.68rem',
+                              backgroundColor: 'rgba(113,113,122,0.18)',
+                              color: '#A1A1AA',
+                            }}
+                          />
+                        )}
+                        {ch.session_status === 'expired' && (
+                          <Chip
+                            size="small"
+                            icon={<AlertTriangle size={12} color="#FBBF24" />}
+                            label="Session Expired"
+                            sx={{
+                              height: 20,
+                              fontSize: '0.68rem',
+                              backgroundColor: 'rgba(245,158,11,0.14)',
+                              color: '#FBBF24',
+                            }}
+                          />
+                        )}
+                        {ch.session_status === 'active' && (
+                          <Chip
+                            size="small"
+                            icon={<CheckCircle2 size={12} color="#4ADE80" />}
+                            label="Studio Active"
+                            sx={{
+                              height: 20,
+                              fontSize: '0.68rem',
+                              backgroundColor: 'rgba(34,197,94,0.12)',
+                              color: '#4ADE80',
+                            }}
+                          />
+                        )}
+                        {hasSession && expDays !== null && expDays !== undefined && (
+                          <Tooltip
+                            arrow
+                            title={
+                              `Earliest auth cookie expires ${formatExpiryDate(ch.session_expires_at)}` +
+                              (ch.session_refreshed_at
+                                ? ` · Cookies rotated ${formatRelativeTime(ch.session_refreshed_at)}`
+                                : '') +
+                              '. Platforms can still revoke sessions early if inactive — click Refresh Session to verify & rotate cookies.'
+                            }
+                          >
+                            <Chip
+                              size="small"
+                              icon={
+                                <Clock
+                                  size={11}
+                                  color={expPast ? '#FB7185' : expSoon ? '#FBBF24' : '#A1A1AA'}
+                                />
+                              }
+                              label={formatSessionExpiryLabel(expDays)}
+                              sx={{
+                                height: 20,
+                                fontSize: '0.68rem',
+                                cursor: 'help',
+                                backgroundColor: expPast
+                                  ? 'rgba(244,63,94,0.14)'
+                                  : expSoon
+                                    ? 'rgba(245,158,11,0.14)'
+                                    : 'rgba(255,255,255,0.06)',
+                                color: expPast ? '#FB7185' : expSoon ? '#FBBF24' : '#A1A1AA',
+                              }}
+                            />
+                          </Tooltip>
+                        )}
+                      </Box>
+                      <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', display: 'block', mt: 0.4 }}>
+                        {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) • Last synced{' '}
+                        {formatRelativeTime(ch.last_synced_at)}
+                        {hasSession && ch.session_expires_at
+                          ? ` • Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
+                          : ''}
                       </Typography>
-                      {ch.source_types.map((st) => (
-                        <Chip
-                          key={st}
-                          size="small"
-                          label={st.replace('_', ' ')}
-                          sx={{ height: 20, fontSize: '0.68rem', backgroundColor: 'rgba(255,255,255,0.06)' }}
-                        />
-                      ))}
-                      {!ch.enabled && (
-                        <Chip
-                          size="small"
-                          label="Disabled"
+                      {ch.session_message && (
+                        <Typography
+                          variant="caption"
                           sx={{
-                            height: 20,
-                            fontSize: '0.68rem',
-                            backgroundColor: 'rgba(113,113,122,0.18)',
-                            color: '#A1A1AA',
+                            color: ch.session_status === 'expired' ? '#FBBF24' : '#A1A1AA',
+                            display: 'block',
+                            mt: 0.25,
                           }}
-                        />
-                      )}
-                      {ch.session_status === 'expired' && (
-                        <Chip
-                          size="small"
-                          icon={<AlertTriangle size={12} color="#FBBF24" />}
-                          label="Session Expired"
-                          sx={{
-                            height: 20,
-                            fontSize: '0.68rem',
-                            backgroundColor: 'rgba(245,158,11,0.14)',
-                            color: '#FBBF24',
-                          }}
-                        />
-                      )}
-                      {ch.session_status === 'active' && (
-                        <Chip
-                          size="small"
-                          icon={<CheckCircle2 size={12} color="#4ADE80" />}
-                          label="Studio Active"
-                          sx={{
-                            height: 20,
-                            fontSize: '0.68rem',
-                            backgroundColor: 'rgba(34,197,94,0.12)',
-                            color: '#4ADE80',
-                          }}
-                        />
+                        >
+                          {ch.session_message}
+                        </Typography>
                       )}
                     </Box>
-                    <Typography variant="caption" className="tabular-nums" sx={{ color: '#71717A', display: 'block', mt: 0.4 }}>
-                      {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) • Last synced{' '}
-                      {formatRelativeTime(ch.last_synced_at)}
-                    </Typography>
-                    {ch.session_message && (
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          color: ch.session_status === 'expired' ? '#FBBF24' : '#A1A1AA',
-                          display: 'block',
-                          mt: 0.25,
-                        }}
+
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <Tooltip title={ch.enabled ? 'Disable fetching for this channel' : 'Enable fetching for this channel'}>
+                        <Switch
+                          size="small"
+                          checked={ch.enabled}
+                          onChange={(e) => handleToggleChannel(ch.id, e.target.checked)}
+                          inputProps={{ 'aria-label': `Toggle fetching for ${ch.name}` }}
+                        />
+                      </Tooltip>
+                      {hasSession && (
+                        <>
+                          <Tooltip title="Verify login in headless Chromium and rotate auth cookies to keep the session alive">
+                            <span>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                disabled={isRefreshing}
+                                startIcon={
+                                  isRefreshing ? (
+                                    <CircularProgress size={12} color="inherit" />
+                                  ) : (
+                                    <ShieldCheck size={13} />
+                                  )
+                                }
+                                onClick={() => handleRefreshSession(ch)}
+                              >
+                                {isRefreshing ? 'Refreshing…' : 'Refresh Session'}
+                              </Button>
+                            </span>
+                          </Tooltip>
+                          <Tooltip title="Paste or upload fresh cookie JSON for this channel">
+                            <Button
+                              size="small"
+                              variant={ch.session_status === 'expired' ? 'contained' : 'text'}
+                              color={ch.session_status === 'expired' ? 'warning' : 'inherit'}
+                              startIcon={<KeyRound size={13} />}
+                              onClick={() => {
+                                setCookieInput('');
+                                setCookieEditChannelId(editingCookies ? null : ch.id);
+                              }}
+                              sx={{
+                                color: ch.session_status === 'expired' ? undefined : '#A1A1AA',
+                              }}
+                            >
+                              {editingCookies ? 'Cancel' : 'Cookies'}
+                            </Button>
+                          </Tooltip>
+                        </>
+                      )}
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={!ch.enabled}
+                        startIcon={<RefreshCw size={13} />}
+                        onClick={() => onSyncChannel(ch.id)}
                       >
-                        {ch.session_message}
-                      </Typography>
-                    )}
+                        Sync
+                      </Button>
+                      <IconButton
+                        size="small"
+                        aria-label={`Remove channel ${ch.name}`}
+                        onClick={() => handleDeleteChannel(ch.id)}
+                        sx={{ color: '#71717A', '&:hover': { color: '#FB7185' } }}
+                      >
+                        <Trash2 size={15} />
+                      </IconButton>
+                    </Box>
                   </Box>
 
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Tooltip title={ch.enabled ? 'Disable fetching for this channel' : 'Enable fetching for this channel'}>
-                      <Switch
-                        size="small"
-                        checked={ch.enabled}
-                        onChange={(e) => handleToggleChannel(ch.id, e.target.checked)}
-                        inputProps={{ 'aria-label': `Toggle fetching for ${ch.name}` }}
-                      />
-                    </Tooltip>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      disabled={!ch.enabled}
-                      startIcon={<RefreshCw size={13} />}
-                      onClick={() => onSyncChannel(ch.id)}
-                    >
-                      Sync
-                    </Button>
-                    <IconButton
-                      size="small"
-                      aria-label={`Remove channel ${ch.name}`}
-                      onClick={() => handleDeleteChannel(ch.id)}
-                      sx={{ color: '#71717A', '&:hover': { color: '#FB7185' } }}
-                    >
-                      <Trash2 size={15} />
-                    </IconButton>
-                  </Box>
+                  {hasSession && (
+                    <Collapse in={editingCookies}>
+                      <Box
+                        sx={{
+                          pt: 1.25,
+                          borderTop: '1px solid rgba(255,255,255,0.08)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 1,
+                        }}
+                      >
+                        <Typography variant="caption" sx={{ color: '#A1A1AA' }}>
+                          Paste fresh Playwright <code>storage_state.json</code> or exported browser cookie array for{' '}
+                          <strong>{ch.name}</strong>:
+                        </Typography>
+                        <TextField
+                          multiline
+                          minRows={3}
+                          maxRows={7}
+                          fullWidth
+                          size="small"
+                          value={cookieInput}
+                          onChange={(e) => setCookieInput(e.target.value)}
+                          placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
+                          InputProps={{
+                            sx: { fontFamily: 'JetBrains Mono, monospace', fontSize: '0.74rem' },
+                          }}
+                        />
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                          <Button variant="outlined" size="small" component="label">
+                            Load JSON File
+                            <input
+                              type="file"
+                              hidden
+                              accept=".json,application/json"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  setCookieInput(await file.text());
+                                }
+                              }}
+                            />
+                          </Button>
+                          <Button
+                            variant="contained"
+                            size="small"
+                            disabled={cookieSaving || !cookieInput.trim()}
+                            onClick={() => handleSaveChannelCookies(ch)}
+                          >
+                            {cookieSaving ? 'Saving…' : 'Save Fresh Cookies'}
+                          </Button>
+                        </Box>
+                      </Box>
+                    </Collapse>
+                  )}
                 </Box>
-              ))}
+                );
+              })}
             </Stack>
           )}
         </CardContent>
@@ -408,6 +654,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 inputProps={{ min: 0, max: 100000, step: 25 }}
                 helperText="Exclude low-view videos below this count from Retention, VVSA, CTR, AVD & Top leaderboards (0 = include all)."
               />
+            </Grid>
+            <Grid item xs={12} md={6}>
+              <TextField
+                select
+                label="Default Channel on Load"
+                fullWidth
+                value={
+                  defaultChannelId === '' ||
+                  defaultChannelId === 'all' ||
+                  channels.some((ch) => ch.id === defaultChannelId)
+                    ? defaultChannelId
+                    : ''
+                }
+                onChange={(e) => setDefaultChannelId(e.target.value)}
+                helperText="Channel selected automatically when opening the dashboard."
+              >
+                <MenuItem value="">Auto (Primary Channel)</MenuItem>
+                <MenuItem value="all">All Channels</MenuItem>
+                {channels.map((ch) => (
+                  <MenuItem key={ch.id} value={ch.id}>
+                    {ch.name} ({ch.platform === 'tiktok' ? 'TikTok' : ch.platform === 'instagram' ? 'Instagram' : 'YouTube'})
+                  </MenuItem>
+                ))}
+              </TextField>
             </Grid>
           </Grid>
         </CardContent>

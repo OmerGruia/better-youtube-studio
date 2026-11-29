@@ -13,6 +13,7 @@ import type {
   PlatformFilter,
   PlatformType,
   QueueFeedResponse,
+  SessionRefreshResponse,
   SyncStatus,
   VideoDetail,
   VideoRow,
@@ -84,6 +85,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled }),
     }),
+
+  refreshChannelSession: (channelId: string) =>
+    requestJson<SessionRefreshResponse>(
+      `/api/channels/${encodeURIComponent(channelId)}/refresh-session`,
+      { method: 'POST' },
+    ),
 
   uploadCsv: async (files: File[], channelName?: string, channelId?: string): Promise<CsvImportResult> => {
     const form = new FormData();
@@ -273,6 +280,7 @@ export const api = {
     outlier_breakout_threshold: number;
     outlier_flatlined_threshold: number;
     min_views_for_rate_metrics: number;
+    default_channel_id: string;
   }>) =>
     requestJson<AppSettings>('/api/settings', {
       method: 'PATCH',

@@ -66,6 +66,7 @@ def _serialize_settings(raw: dict[str, str]) -> SettingsOut:
             if not str(raw.get("min_views_for_rate_metrics", "")).strip()
             else max(0, int(raw["min_views_for_rate_metrics"]))
         ),
+        default_channel_id=raw.get("default_channel_id", "").strip(),
     )
 
 

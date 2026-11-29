@@ -21,6 +21,9 @@ export interface Channel {
   studio_session_path: string | null;
   session_status: 'none' | 'active' | 'expired' | 'error' | string;
   session_message: string | null;
+  session_expires_at?: string | null;
+  session_expires_in_days?: number | null;
+  session_refreshed_at?: string | null;
   youtube_channel_id: string | null;
   api_enabled: boolean;
   enabled: boolean;
@@ -33,6 +36,13 @@ export interface Channel {
   last_deep_synced_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SessionRefreshResponse {
+  ok: boolean;
+  refreshed: boolean;
+  message: string;
+  channel: Channel;
 }
 
 export interface SparklinePoint {
@@ -288,6 +298,7 @@ export interface AppSettings {
   outlier_breakout_threshold: number;
   outlier_flatlined_threshold: number;
   min_views_for_rate_metrics: number;
+  default_channel_id: string;
 }
 
 export interface QueueItem {

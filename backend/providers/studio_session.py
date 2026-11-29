@@ -181,6 +181,192 @@ def resolve_session_path(raw_path: str, data_dir: Path | None = None) -> Path:
     return candidate.resolve()
 
 
+SESSION_EXPIRY_COOKIE_NAMES: dict[str, set[str]] = {
+    "youtube": {
+        "SAPISID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "SID",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "LOGIN_INFO",
+        "SIDCC",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDCC",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+    },
+    "tiktok": {
+        "sessionid",
+        "sessionid_ss",
+        "sid_tt",
+        "sid_guard",
+        "uid_tt",
+        "uid_tt_ss",
+    },
+    "instagram": {
+        "sessionid",
+        "ds_user_id",
+        "c_user",
+        "xs",
+    },
+}
+
+
+def inspect_session_expiry(
+    raw_session_path: str | None,
+    *,
+    platform: str = "youtube",
+    data_dir: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Read auth cookie expiry metadata from a saved Playwright storage_state JSON.
+
+    Uses the latest expiry per distinct auth cookie name (so a freshly rotated
+    `.youtube.com` SIDCC supersedes an older `.google.com` copy), then returns
+    the earliest expiring auth cookie across the set.
+    """
+    empty = {
+        "session_expires_at": None,
+        "session_expires_in_days": None,
+        "session_refreshed_at": None,
+    }
+    if not raw_session_path:
+        return empty
+    session_path = resolve_session_path(raw_session_path, data_dir)
+    if not session_path.is_file():
+        return empty
+
+    ref_now = now or datetime.now(timezone.utc)
+    try:
+        mtime = session_path.stat().st_mtime
+        refreshed_at = (
+            datetime.fromtimestamp(mtime, tz=timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+        )
+    except OSError:
+        refreshed_at = None
+
+    try:
+        payload = json.loads(session_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {**empty, "session_refreshed_at": refreshed_at}
+
+    raw_cookies = (
+        payload.get("cookies", [])
+        if isinstance(payload, dict)
+        else (payload if isinstance(payload, list) else [])
+    )
+    if not isinstance(raw_cookies, list):
+        return {**empty, "session_refreshed_at": refreshed_at}
+
+    auth_names = SESSION_EXPIRY_COOKIE_NAMES.get(
+        platform, SESSION_EXPIRY_COOKIE_NAMES["youtube"]
+    )
+    best_expiry_by_name: dict[str, float] = {}
+    for c in raw_cookies:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()
+        if name not in auth_names:
+            continue
+        exp_raw = c.get("expires", c.get("expirationDate"))
+        try:
+            exp = float(exp_raw) if exp_raw is not None else -1.0
+        except (TypeError, ValueError):
+            continue
+        if exp <= 0:
+            continue
+        prev = best_expiry_by_name.get(name)
+        if prev is None or exp > prev:
+            best_expiry_by_name[name] = exp
+
+    if not best_expiry_by_name:
+        return {**empty, "session_refreshed_at": refreshed_at}
+
+    earliest_exp = min(best_expiry_by_name.values())
+    try:
+        exp_dt = datetime.fromtimestamp(earliest_exp, tz=timezone.utc).replace(
+            microsecond=0
+        )
+    except (OverflowError, OSError, ValueError):
+        return {**empty, "session_refreshed_at": refreshed_at}
+
+    delta_days = int((exp_dt - ref_now).total_seconds() // 86400)
+    return {
+        "session_expires_at": exp_dt.isoformat(),
+        "session_expires_in_days": delta_days,
+        "session_refreshed_at": refreshed_at,
+    }
+
+
+async def refresh_studio_session(
+    session_path: Path,
+    *,
+    platform: str = "youtube",
+    youtube_channel_id: str | None = None,
+    timeout_ms: int = 35000,
+) -> tuple[bool, str]:
+    """Verify a stored session in headless Chromium and persist freshly rotated cookies."""
+    if not session_path.is_file():
+        return False, f"Session file not found: {session_path.name}"
+
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError as exc:
+        return False, f"Playwright is not available in this environment: {exc}"
+
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+            ],
+        )
+        context = await browser.new_context(
+            storage_state=str(session_path),
+            viewport={"width": 1440, "height": 900},
+            user_agent=MODERN_CHROME_UA,
+        )
+        page = await context.new_page()
+        try:
+            if platform == "tiktok":
+                target_url = "https://www.tiktok.com/tiktokstudio"
+                login_markers = ("/login", "tiktok.com/signup")
+            elif platform == "instagram":
+                target_url = "https://www.instagram.com/"
+                login_markers = ("/accounts/login",)
+            else:
+                target_url = (
+                    f"https://studio.youtube.com/channel/{youtube_channel_id}"
+                    if youtube_channel_id and str(youtube_channel_id).startswith("UC")
+                    else "https://studio.youtube.com"
+                )
+                login_markers = ("accounts.google.com", "servicelogin", "/signin")
+
+            await page.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            await page.wait_for_timeout(4000)
+
+            current_url = page.url.lower()
+            if any(marker in current_url for marker in login_markers):
+                return (
+                    False,
+                    "Session has expired server-side and redirected to sign-in. "
+                    "Use Update Cookies below or re-run the local login CLI.",
+                )
+
+            await context.storage_state(path=str(session_path))
+            return True, "Session verified and auth cookies rotated successfully."
+        except Exception as exc:
+            return False, f"Session refresh failed: {exc}"
+        finally:
+            await context.close()
+            await browser.close()
+
+
 def _safe_float(val: Any) -> float | None:
     if val is None or isinstance(val, bool):
         return None

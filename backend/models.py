@@ -24,6 +24,9 @@ class ChannelOut(BaseModel):
     studio_session_path: str | None = None
     session_status: str = "none"
     session_message: str | None = None
+    session_expires_at: str | None = None
+    session_expires_in_days: int | None = None
+    session_refreshed_at: str | None = None
     youtube_channel_id: str | None = None
     api_enabled: bool = False
     enabled: bool = True
@@ -47,6 +50,13 @@ class ChannelCreateApiRequest(BaseModel):
 
 class ChannelToggleRequest(BaseModel):
     enabled: bool
+
+
+class SessionRefreshResponse(BaseModel):
+    ok: bool
+    refreshed: bool
+    message: str
+    channel: ChannelOut
 
 
 class CookieImportRequest(BaseModel):
@@ -350,6 +360,7 @@ class SettingsOut(BaseModel):
     outlier_breakout_threshold: float = 1.8
     outlier_flatlined_threshold: float = 0.5
     min_views_for_rate_metrics: int = 100
+    default_channel_id: str = ""
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -363,6 +374,7 @@ class SettingsUpdateRequest(BaseModel):
     outlier_breakout_threshold: float | None = Field(default=None, ge=1.1, le=10.0)
     outlier_flatlined_threshold: float | None = Field(default=None, ge=0.05, le=0.95)
     min_views_for_rate_metrics: int | None = Field(default=None, ge=0, le=100000)
+    default_channel_id: str | None = None
 
 
 class QueueItemOut(BaseModel):

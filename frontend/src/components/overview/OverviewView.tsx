@@ -66,6 +66,7 @@ interface OverviewViewProps {
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
   onNavigateComments: () => void;
+  onNavigateQueue: () => void;
 }
 
 interface SectionSpec {
@@ -97,6 +98,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   dateRange,
   onSelectVideo,
   onNavigateComments,
+  onNavigateQueue,
 }) => {
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
@@ -540,7 +542,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* 6. Queued Videos & Recent Comments */}
       {showRowOps && (
         <div className={isVisible('queued_videos') && isVisible('kpi_comments') ? 'bys-grid-2' : undefined}>
-          {isVisible('queued_videos') && <QueuedVideosWidget queueData={queueData} />}
+          {isVisible('queued_videos') && (
+            <QueuedVideosWidget queueData={queueData} onNavigateQueue={onNavigateQueue} />
+          )}
 
           {isVisible('kpi_comments') && (
             <Card padding={5} height="100%">

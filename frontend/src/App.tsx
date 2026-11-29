@@ -184,6 +184,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
             onNavigateComments={() => setActiveView('comments')}
+            onNavigateQueue={() => setActiveView('queue')}
           />
         );
       case 'cross_platform':

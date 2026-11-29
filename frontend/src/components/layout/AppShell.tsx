@@ -110,36 +110,38 @@ export const AppShell: React.FC<AppShellProps> = ({
         />
       }
       footer={
-        <VStack gap={3}>
-          <SegmentedControl
-            label="Appearance"
-            size="sm"
-            value={themeMode}
-            onChange={(val) => onChangeThemeMode(val as ThemeMode)}
-          >
-            <SegmentedControlItem
-              value="light"
-              label="Light"
-              isLabelHidden
-              icon={<Sun size={14} strokeWidth={1.75} />}
-            />
-            <SegmentedControlItem
-              value="dark"
-              label="Dark"
-              isLabelHidden
-              icon={<Moon size={14} strokeWidth={1.75} />}
-            />
-            <SegmentedControlItem
-              value="system"
-              label="System"
-              isLabelHidden
-              icon={<Monitor size={14} strokeWidth={1.75} />}
-            />
-          </SegmentedControl>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {channelCount} {channelCount === 1 ? 'channel' : 'channels'} connected
-          </Text>
-        </VStack>
+        collapsed ? undefined : (
+          <VStack gap={3}>
+            <SegmentedControl
+              label="Appearance"
+              size="sm"
+              value={themeMode}
+              onChange={(val) => onChangeThemeMode(val as ThemeMode)}
+            >
+              <SegmentedControlItem
+                value="light"
+                label="Light"
+                isLabelHidden
+                icon={<Sun size={14} strokeWidth={1.75} />}
+              />
+              <SegmentedControlItem
+                value="dark"
+                label="Dark"
+                isLabelHidden
+                icon={<Moon size={14} strokeWidth={1.75} />}
+              />
+              <SegmentedControlItem
+                value="system"
+                label="System"
+                isLabelHidden
+                icon={<Monitor size={14} strokeWidth={1.75} />}
+              />
+            </SegmentedControl>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {channelCount} {channelCount === 1 ? 'channel' : 'channels'} connected
+            </Text>
+          </VStack>
+        )
       }
       footerIcons={
         collapsed ? (

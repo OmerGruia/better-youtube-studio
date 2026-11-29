@@ -82,7 +82,7 @@ All user data persists locally in `./data/`:
 
 ```text
 ./data/
-├── studio.db          # SQLite database + time-series metric_snapshots
+├── studio.db          # SQLite database + time-series video_snapshots
 ├── sessions/          # Playwright Studio storage_state.json files
 ├── imports/           # Archived uploaded YouTube Studio CSV / ZIP exports
 └── queue/             # Optional mounted read-only queue JSON feed
@@ -157,7 +157,7 @@ Or import TikTok Studio cookie JSON under **Settings**.
 | **Deep Studio Metrics** | `≤ 48h` old | `30 min` (+jitter) | VVSA, CTR, Impressions, AVD, Retention, Loop %, Subs gained |
 | **Historical Refresh** | `> 48h` old | `6 hours` (+jitter) | Catalog totals & long-tail performance |
 
-Every sync appends point-in-time rows to `metric_snapshots`, powering inline 24h sparklines and 1h / 6h / 24h / 48h velocity curves. You can also trigger an immediate sync anytime via **Sync** or `python -m backend.cli sync`.
+Every sync appends point-in-time rows to `video_snapshots`, powering inline 24h sparklines and 1h / 6h / 24h / 48h velocity curves. You can also trigger an immediate sync anytime via **Sync** or `python -m backend.cli sync`.
 
 ---
 

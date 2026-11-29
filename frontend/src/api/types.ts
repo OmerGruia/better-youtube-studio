@@ -135,6 +135,9 @@ export interface KpiSummary {
   shorts_count: number;
   long_form_count: number;
   breakout_count: number;
+  rate_metrics_min_views?: number;
+  rate_metrics_sample_count?: number;
+  rate_metrics_excluded_count?: number;
   platform_breakdown?: PlatformSummary[];
 }
 
@@ -197,6 +200,7 @@ export interface OverviewResponse {
 export interface ExperimentVariant {
   tag_value: string;
   video_count: number;
+  qualified_video_count?: number;
   avg_views: number;
   median_views: number;
   total_views: number;
@@ -213,6 +217,36 @@ export interface ExperimentsResponse {
   selected_key: string | null;
   variants: ExperimentVariant[];
   tagged_video_count: number;
+  min_views_for_rate_metrics?: number;
+}
+
+export interface YppChannelProgress {
+  channel_id: string;
+  channel_name: string;
+  subscribers: number;
+  subscribers_target: number;
+  longform_watch_hours_365d: number;
+  watch_hours_target: number;
+  shorts_views_90d: number;
+  shorts_views_target: number;
+  longform_views_28d: number;
+  shorts_views_28d: number;
+  watch_hours_pace_28d_per_day: number;
+  shorts_views_pace_28d_per_day: number;
+  subs_pace_28d_per_day: number;
+  est_days_to_1k_subs: number | null;
+  est_days_to_ypp_watch_hours: number | null;
+  est_days_to_ypp_shorts: number | null;
+  ypp_eligible: boolean;
+  est_monthly_revenue_low_usd: number;
+  est_monthly_revenue_high_usd: number;
+}
+
+export interface MonetizationResponse {
+  channels: YppChannelProgress[];
+  combined_monthly_views_28d: number;
+  sponsor_readiness_tier: string;
+  sponsor_next_milestone_views: number;
 }
 
 export interface SyncRun {
@@ -253,6 +287,7 @@ export interface AppSettings {
   queue_feed_source: string;
   outlier_breakout_threshold: number;
   outlier_flatlined_threshold: number;
+  min_views_for_rate_metrics: number;
 }
 
 export interface QueueItem {

@@ -177,6 +177,9 @@ class KpiSummary(BaseModel):
     shorts_count: int = 0
     long_form_count: int = 0
     breakout_count: int = 0
+    rate_metrics_min_views: int = 100
+    rate_metrics_sample_count: int = 0
+    rate_metrics_excluded_count: int = 0
     platform_breakdown: list[PlatformSummaryOut] = Field(default_factory=list)
 
 
@@ -239,6 +242,7 @@ class OverviewResponse(BaseModel):
 class ExperimentVariantOut(BaseModel):
     tag_value: str
     video_count: int
+    qualified_video_count: int = 0
     avg_views: float
     median_views: float
     total_views: int
@@ -255,6 +259,56 @@ class ExperimentsResponse(BaseModel):
     selected_key: str | None = None
     variants: list[ExperimentVariantOut] = Field(default_factory=list)
     tagged_video_count: int = 0
+    min_views_for_rate_metrics: int = 100
+
+
+class YppChannelProgressOut(BaseModel):
+    channel_id: str
+    channel_name: str
+    subscribers: int = 0
+    subscribers_target: int = 1000
+    longform_watch_hours_365d: float = 0.0
+    watch_hours_target: float = 4000.0
+    shorts_views_90d: int = 0
+    shorts_views_target: int = 10_000_000
+    longform_views_28d: int = 0
+    shorts_views_28d: int = 0
+    watch_hours_pace_28d_per_day: float = 0.0
+    shorts_views_pace_28d_per_day: float = 0.0
+    subs_pace_28d_per_day: float = 0.0
+    est_days_to_1k_subs: int | None = None
+    est_days_to_ypp_watch_hours: int | None = None
+    est_days_to_ypp_shorts: int | None = None
+    ypp_eligible: bool = False
+    est_monthly_revenue_low_usd: float = 0.0
+    est_monthly_revenue_high_usd: float = 0.0
+
+
+class MonetizationResponse(BaseModel):
+    channels: list[YppChannelProgressOut] = Field(default_factory=list)
+    combined_monthly_views_28d: int = 0
+    sponsor_readiness_tier: str = "Pre-Scale (<500k/mo)"
+    sponsor_next_milestone_views: int = 500_000
+
+
+class CompilationCandidateOut(BaseModel):
+    video_id: str
+    channel_id: str
+    channel_name: str
+    title: str
+    published_at: str | None = None
+    duration_seconds: int = 0
+    views: int = 0
+    likes: int = 0
+    viewed_pct: float | None = None
+    avg_pct_viewed: float | None = None
+    outlier_score: float | None = None
+    tags: dict[str, str] = Field(default_factory=dict)
+
+
+class CompilationCandidatesResponse(BaseModel):
+    candidates: list[CompilationCandidateOut] = Field(default_factory=list)
+    total_available: int = 0
 
 
 class SyncRequest(BaseModel):
@@ -295,6 +349,7 @@ class SettingsOut(BaseModel):
     queue_feed_source: str = ""
     outlier_breakout_threshold: float = 1.8
     outlier_flatlined_threshold: float = 0.5
+    min_views_for_rate_metrics: int = 100
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -307,6 +362,7 @@ class SettingsUpdateRequest(BaseModel):
     queue_feed_source: str | None = None
     outlier_breakout_threshold: float | None = Field(default=None, ge=1.1, le=10.0)
     outlier_flatlined_threshold: float | None = Field(default=None, ge=0.05, le=0.95)
+    min_views_for_rate_metrics: int | None = Field(default=None, ge=0, le=100000)
 
 
 class QueueItemOut(BaseModel):

@@ -23,6 +23,7 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -74,6 +75,7 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
   const keys = data?.available_keys ?? [];
   const activeKey = selectedKey ?? data?.selected_key ?? undefined;
   const variants = data?.variants ?? [];
+  const minRateViews = data?.min_views_for_rate_metrics ?? 100;
 
   const handleBulkIngest = async () => {
     setMsg(null);
@@ -119,7 +121,11 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
           <Typography variant="h5">A/B Experiments &amp; Custom Tags</Typography>
           <Typography variant="body2" sx={{ color: '#A1A1AA' }}>
             Compare performance side-by-side across any creative or scheduling dimension (
-            {data?.tagged_video_count ?? 0} tagged videos).
+            {data?.tagged_video_count ?? 0} tagged videos
+            {minRateViews > 0
+              ? ` · rate metrics require ≥${formatCompactNumber(minRateViews)} views`
+              : ''}
+            ).
           </Typography>
         </Box>
         <Button
@@ -297,6 +303,24 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                         />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
                         {contentType !== 'long_form' && (
+                          <>
+                            <ReferenceLine
+                              y={65}
+                              stroke="#22C55E"
+                              strokeDasharray="4 4"
+                              strokeOpacity={0.65}
+                              label={{ value: '65% VVSA', fill: '#4ADE80', fontSize: 10, position: 'insideTopRight' }}
+                            />
+                            <ReferenceLine
+                              y={90}
+                              stroke="#A78BFA"
+                              strokeDasharray="4 4"
+                              strokeOpacity={0.65}
+                              label={{ value: '90% Ret', fill: '#C4B5FD', fontSize: 10, position: 'insideTopLeft' }}
+                            />
+                          </>
+                        )}
+                        {contentType !== 'long_form' && (
                           <Bar
                             dataKey="avg_viewed_pct"
                             name="Avg VVSA %"
@@ -374,20 +398,72 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {variants.map((v) => (
+                  {variants.map((v) => {
+                    const lowSample = v.video_count < 10;
+                    const vvsaHit = (v.avg_viewed_pct ?? 0) >= 65;
+                    const retHit = (v.avg_pct_viewed ?? 0) >= 90;
+                    return (
                     <TableRow key={v.tag_value} hover>
-                      <TableCell sx={{ fontWeight: 600, color: '#FAFAFA' }}>{v.tag_value}</TableCell>
-                      <TableCell align="right" className="tabular-nums">{v.video_count}</TableCell>
+                      <TableCell sx={{ fontWeight: 600, color: '#FAFAFA' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <span>{v.tag_value}</span>
+                          {lowSample && (
+                            <MuiTooltip title="Under 10 videos — collect more samples before locking in this variant." arrow>
+                              <Chip
+                                size="small"
+                                label="Low n"
+                                sx={{
+                                  height: 18,
+                                  fontSize: '0.62rem',
+                                  backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                                  color: '#FBBF24',
+                                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                                }}
+                              />
+                            </MuiTooltip>
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell align="right" className="tabular-nums">
+                        {v.qualified_video_count !== undefined &&
+                        v.qualified_video_count < v.video_count &&
+                        minRateViews > 0 ? (
+                          <MuiTooltip
+                            title={`${v.qualified_video_count} of ${v.video_count} videos have ≥${formatCompactNumber(minRateViews)} views (used for VVSA, Retention, CTR & Likes/View).`}
+                            arrow
+                          >
+                            <span>
+                              {v.video_count}{' '}
+                              <span style={{ color: '#71717A', fontSize: '0.72rem' }}>
+                                ({v.qualified_video_count})
+                              </span>
+                            </span>
+                          </MuiTooltip>
+                        ) : (
+                          v.video_count
+                        )}
+                      </TableCell>
                       <TableCell align="right" className="tabular-nums" sx={{ fontWeight: 600 }}>
                         {formatCompactNumber(v.avg_views)}
                       </TableCell>
                       <TableCell align="right" className="tabular-nums">
                         {formatCompactNumber(v.median_views)}
                       </TableCell>
-                      <TableCell align="right" className="tabular-nums" sx={{ color: '#4ADE80' }}>
+                      <TableCell
+                        align="right"
+                        className="tabular-nums"
+                        sx={{
+                          color: vvsaHit ? '#4ADE80' : (v.avg_viewed_pct ?? 0) >= 50 ? '#FBBF24' : '#A1A1AA',
+                          fontWeight: vvsaHit ? 700 : 500,
+                        }}
+                      >
                         {formatPercent(v.avg_viewed_pct)}
                       </TableCell>
-                      <TableCell align="right" className="tabular-nums">
+                      <TableCell
+                        align="right"
+                        className="tabular-nums"
+                        sx={{ color: retHit ? '#C4B5FD' : '#FAFAFA', fontWeight: retHit ? 700 : 400 }}
+                      >
                         {formatPercent(v.avg_pct_viewed)}
                       </TableCell>
                       <TableCell align="right" className="tabular-nums" sx={{ color: '#A78BFA' }}>
@@ -400,7 +476,8 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                         {formatPercent(v.avg_likes_per_view_pct)}
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>

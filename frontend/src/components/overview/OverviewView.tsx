@@ -48,6 +48,7 @@ import type {
   CommentItem,
   ContentFilter,
   DateRangeFilter,
+  MonetizationResponse,
   OverviewResponse,
   OverviewWidgetConfig,
   QueueFeedResponse,
@@ -69,10 +70,13 @@ import {
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
 import { SubscriberWidget } from './SubscriberWidget';
+import { UploadPulseWidget } from './UploadPulseWidget';
 import { VelocityWatchlist } from './VelocityWatchlist';
+import { YppProgressWidget } from './YppProgressWidget';
 
 interface OverviewViewProps {
   data?: OverviewResponse;
+  monetizationData?: MonetizationResponse;
   queueData?: QueueFeedResponse;
   videos: VideoRow[];
   comments: CommentItem[];
@@ -85,6 +89,8 @@ interface OverviewViewProps {
 
 const DEFAULT_WIDGETS: OverviewWidgetConfig[] = [
   { id: 'subscribers', size: 'half', height: 'sm', visible: true },
+  { id: 'ypp_progress', size: 'half', height: 'md', visible: true },
+  { id: 'chart_upload_pulse', size: 'full', height: 'md', visible: true },
   { id: 'kpi_views', size: 'compact', height: 'sm', visible: true },
   { id: 'kpi_watch_hours', size: 'compact', height: 'sm', visible: true },
   { id: 'kpi_subs_gained', size: 'compact', height: 'sm', visible: true },
@@ -105,6 +111,8 @@ const DEFAULT_HEIGHT_BY_ID: Record<string, WidgetHeight> = Object.fromEntries(
 
 const WIDGET_LABELS: Record<string, string> = {
   subscribers: 'Subscriber Count & Milestone',
+  ypp_progress: 'YPP & Monetization Tracker',
+  chart_upload_pulse: 'Upload Views (Chronological)',
   kpi_views: 'Views',
   kpi_watch_hours: 'Watch Hours',
   kpi_subs_gained: 'Subs Gained',
@@ -127,6 +135,7 @@ function cssGridSpan(w: OverviewWidgetConfig) {
   const h = resolveHeight(w);
   const isWideDefault =
     w.id === 'subscribers' ||
+    w.id === 'ypp_progress' ||
     w.id.startsWith('chart_') ||
     w.id === 'live_watchlist' ||
     w.id === 'queued_videos' ||
@@ -219,6 +228,7 @@ const KpiShell: React.FC<KpiShellProps> = ({
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
+  monetizationData,
   queueData,
   videos,
   comments,
@@ -337,6 +347,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }
 
   const kpis = data?.kpis;
+  const minRateViews = kpis?.rate_metrics_min_views ?? 100;
+  const excludedLowViewCount = kpis?.rate_metrics_excluded_count ?? 0;
   const trends = data?.daily_trends ?? [];
   const breakouts = videos
     .filter((v) => v.status_badge === 'breakout')
@@ -403,7 +415,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         const maxBest = tall ? (w.size === 'full' ? 8 : 6) : w.size === 'full' ? 6 : 4;
         const bestDoing: VideoRow[] = expanded
           ? (() => {
-              const eligible = videos.filter((v) => v.views >= 100);
+              const eligible = videos.filter((v) => v.views >= minRateViews);
               const pool = eligible.length > 0 ? eligible : videos.filter((v) => v.views > 0);
               const scoreVideo = (v: VideoRow): number => {
                 let weightedSum = 0;
@@ -701,7 +713,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         const maxHook = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const topHook = expanded
           ? [...videos]
-              .filter((v) => (isLong ? v.ctr_pct !== null : v.viewed_pct !== null))
+              .filter(
+                (v) =>
+                  v.views >= minRateViews &&
+                  (isLong ? v.ctr_pct !== null : v.viewed_pct !== null),
+              )
               .sort((a, b) =>
                 isLong
                   ? (b.ctr_pct ?? 0) - (a.ctr_pct ?? 0)
@@ -710,12 +726,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               .slice(0, maxHook)
           : [];
         const twoCol = w.size === 'full' && topHook.length > 1;
+        const baseTooltip = isLong ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa;
+        const hookTooltip =
+          minRateViews > 0
+            ? `${baseTooltip} Only videos with ≥${formatCompactNumber(minRateViews)} views are included${
+                excludedLowViewCount > 0 ? ` (${excludedLowViewCount} low-view excluded)` : ''
+              }.`
+            : baseTooltip;
+        const hookSublabel = `${isLong ? 'Impressions CTR' : 'Viewed vs Swiped'}${
+          minRateViews > 0 && excludedLowViewCount > 0
+            ? ` · ≥${formatCompactNumber(minRateViews)} views`
+            : ''
+        }`;
         return (
           <KpiShell
             label={isLong ? 'Avg CTR' : 'Avg VVSA'}
-            tooltip={isLong ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa}
+            tooltip={hookTooltip}
             value={formatPercent(metricVal)}
-            sublabel={isLong ? 'Impressions CTR' : 'Viewed vs Swiped'}
+            sublabel={hookSublabel}
             icon={<MousePointerClick size={15} strokeWidth={1.75} />}
           >
             {expanded && (
@@ -742,20 +770,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     />
                   </Box>
                 )}
-                {topHook.length > 0 && (
+                {topHook.length > 0 ? (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: '#71717A',
-                        fontSize: '0.66rem',
-                        fontWeight: 600,
-                        letterSpacing: '0.06em',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      Top Hooks
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: '#71717A',
+                          fontSize: '0.66rem',
+                          fontWeight: 600,
+                          letterSpacing: '0.06em',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Top Hooks
+                      </Typography>
+                      {minRateViews > 0 && (
+                        <Typography variant="caption" sx={{ color: '#52525B', fontSize: '0.64rem' }}>
+                          ≥{formatCompactNumber(minRateViews)} views
+                        </Typography>
+                      )}
+                    </Box>
                     <Box
                       sx={{
                         display: 'grid',
@@ -774,6 +809,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       )}
                     </Box>
                   </Box>
+                ) : (
+                  minRateViews > 0 && (
+                    <Typography variant="caption" sx={{ color: '#71717A' }}>
+                      No videos with ≥{formatCompactNumber(minRateViews)} views in this window.
+                    </Typography>
+                  )
                 )}
               </Box>
             )}
@@ -786,21 +827,31 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         const maxRet = tall ? (w.size === 'full' ? 10 : 7) : w.size === 'full' ? 6 : 4;
         const topRet = expanded
           ? [...videos]
-              .filter((v) => v.avg_pct_viewed !== null)
+              .filter((v) => v.views >= minRateViews && v.avg_pct_viewed !== null)
               .sort((a, b) => (b.avg_pct_viewed ?? 0) - (a.avg_pct_viewed ?? 0))
               .slice(0, maxRet)
           : [];
         const twoCol = w.size === 'full' && topRet.length > 1;
+        const retTooltip =
+          minRateViews > 0
+            ? `${METRIC_TOOLTIPS.avgPctViewed} Only videos with ≥${formatCompactNumber(minRateViews)} views are included${
+                excludedLowViewCount > 0 ? ` (${excludedLowViewCount} low-view excluded)` : ''
+              }.`
+            : METRIC_TOOLTIPS.avgPctViewed;
+        const baseRetSub =
+          kpis?.avg_avd_seconds != null
+            ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
+            : 'Average % viewed';
+        const retSublabel =
+          minRateViews > 0 && excludedLowViewCount > 0
+            ? `${baseRetSub} · ≥${formatCompactNumber(minRateViews)} views`
+            : baseRetSub;
         return (
           <KpiShell
             label="Retention"
-            tooltip={METRIC_TOOLTIPS.avgPctViewed}
+            tooltip={retTooltip}
             value={formatPercent(retVal)}
-            sublabel={
-              kpis?.avg_avd_seconds != null
-                ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
-                : 'Average % viewed'
-            }
+            sublabel={retSublabel}
             icon={<Percent size={15} strokeWidth={1.75} />}
           >
             {expanded && (
@@ -827,20 +878,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     />
                   </Box>
                 )}
-                {topRet.length > 0 && (
+                {topRet.length > 0 ? (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: '#71717A',
-                        fontSize: '0.66rem',
-                        fontWeight: 600,
-                        letterSpacing: '0.06em',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      Top Retention
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: '#71717A',
+                          fontSize: '0.66rem',
+                          fontWeight: 600,
+                          letterSpacing: '0.06em',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Top Retention
+                      </Typography>
+                      {minRateViews > 0 && (
+                        <Typography variant="caption" sx={{ color: '#52525B', fontSize: '0.64rem' }}>
+                          ≥{formatCompactNumber(minRateViews)} views
+                        </Typography>
+                      )}
+                    </Box>
                     <Box
                       sx={{
                         display: 'grid',
@@ -853,6 +911,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       {topRet.map((v) => renderMiniVideoRow(v, formatPercent(v.avg_pct_viewed), '#38BDF8'))}
                     </Box>
                   </Box>
+                ) : (
+                  minRateViews > 0 && (
+                    <Typography variant="caption" sx={{ color: '#71717A' }}>
+                      No videos with ≥{formatCompactNumber(minRateViews)} views in this window.
+                    </Typography>
+                  )
                 )}
               </Box>
             )}
@@ -1312,6 +1376,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </Card>
         );
       }
+
+      case 'ypp_progress':
+        return <YppProgressWidget data={monetizationData} loading={loading} />;
+
+      case 'chart_upload_pulse':
+        return (
+          <UploadPulseWidget
+            videos={videos}
+            height={h}
+            loading={loading}
+            onSelectVideo={onSelectVideo}
+          />
+        );
 
       default:
         return null;

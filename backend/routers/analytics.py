@@ -4,13 +4,21 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
-from backend.analytics import get_cross_platform_clips, get_experiments, get_overview
+from backend.analytics import (
+    get_compilation_candidates,
+    get_cross_platform_clips,
+    get_experiments,
+    get_monetization_progress,
+    get_overview,
+)
 from backend.database import Database
 from backend.models import (
+    CompilationCandidatesResponse,
     ContentFilter,
     CrossPlatformResponse,
     DateRangeFilter,
     ExperimentsResponse,
+    MonetizationResponse,
     OverviewResponse,
     PlatformFilter,
 )
@@ -61,3 +69,30 @@ def read_cross_platform(
     db: Database = Depends(get_db),
 ) -> CrossPlatformResponse:
     return get_cross_platform_clips(db, date_range=date_range)
+
+
+@router.get("/monetization", response_model=MonetizationResponse)
+def read_monetization(
+    channel_id: str | None = Query(default=None),
+    db: Database = Depends(get_db),
+) -> MonetizationResponse:
+    return get_monetization_progress(db, channel_id=channel_id)
+
+
+@router.get("/compilation-candidates", response_model=CompilationCandidatesResponse)
+def read_compilation_candidates(
+    channel_id: str | None = Query(default=None),
+    min_views: int = Query(default=500, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    exclude_compiled: bool = Query(default=True),
+    date_range: DateRangeFilter = Query(default="90d"),
+    db: Database = Depends(get_db),
+) -> CompilationCandidatesResponse:
+    return get_compilation_candidates(
+        db,
+        channel_id=channel_id,
+        min_views=min_views,
+        limit=limit,
+        exclude_compiled=exclude_compiled,
+        date_range=date_range,
+    )

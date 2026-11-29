@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from adapters.shorts_queue_adapter import build_queue_feed
+from pathlib import Path
+
+from adapters.shorts_queue_adapter import build_metadata_from_uploads_log, build_queue_feed
 
 
 def test_shorts_queue_adapter_transforms_queue_and_schedule_state() -> None:
@@ -44,3 +46,27 @@ def test_shorts_queue_adapter_transforms_queue_and_schedule_state() -> None:
     assert len(metadata_items) == 1
     assert metadata_items[0]["video_id"] == "abc12345678"
     assert metadata_items[0]["tags"]["cold_open"] == "pattern_interrupt"
+
+
+def test_build_metadata_from_uploads_log(tmp_path: Path) -> None:
+    log_file = tmp_path / "uploads_log.jsonl"
+    log_file.write_text(
+        "\n".join(
+            [
+                '{"platform":"youtube","video_id":"yt12345","pipeline":"v3","framing":"full_bleed","voice_style":"deadpan","cold_open_applied":true,"duration_sec":19.4,"slot":"2026-11-30T18:00:00+02:00"}',
+                '{"platform":"tiktok","video_id":"7712943011755281672","pipeline":"v2","duration_sec":17.5,"slot":"2026-11-30T19:00:00+02:00"}',
+                '{"platform":"tiktok","video_id":null,"pipeline":"v2"}',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    items = build_metadata_from_uploads_log(log_file)
+    by_vid = {item["video_id"]: item["tags"] for item in items}
+    assert "yt12345" in by_vid
+    assert by_vid["yt12345"]["pipeline_version"] == "v3"
+    assert by_vid["yt12345"]["voice_style"] == "deadpan"
+    assert by_vid["yt12345"]["cold_open"] == "yes"
+    assert by_vid["yt12345"]["duration_bucket"] == "sweet_19-24s"
+    assert by_vid["yt12345"]["publish_hour"] == "16:00"
+    assert "tt_7712943011755281672" in by_vid
+    assert by_vid["tt_7712943011755281672"]["duration_bucket"] == "short_<=18s"

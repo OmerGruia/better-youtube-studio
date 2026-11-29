@@ -181,3 +181,101 @@ def test_lagging_view_count_never_overwrites_or_sawtooths_velocity_curve(
     assert 422 not in curve_views
     assert 492 not in curve_views
     assert curve_views[-1] == 926
+
+
+def test_low_view_videos_excluded_from_rate_metrics(db: Database) -> None:
+    db.upsert_channel("ch_noise", "Noise Guard Channel", add_source_type="studio_session")
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+    # Two real videos (>= 100 views)
+    db.upsert_video(
+        video_id="real_1",
+        channel_id="ch_noise",
+        title="Real Short 1",
+        published_at=(now - timedelta(days=2)).isoformat(),
+        content_type="short",
+        views=1200,
+        likes=60,
+        viewed_pct=40.0,
+        avg_pct_viewed=70.0,
+        ctr_pct=4.0,
+        avd_seconds=14.0,
+    )
+    db.upsert_video(
+        video_id="real_2",
+        channel_id="ch_noise",
+        title="Real Short 2",
+        published_at=(now - timedelta(days=1)).isoformat(),
+        content_type="short",
+        views=800,
+        likes=40,
+        viewed_pct=50.0,
+        avg_pct_viewed=80.0,
+        ctr_pct=6.0,
+        avd_seconds=16.0,
+    )
+    # Two throttled / low-view videos (< 100 views) with extreme noisy rates
+    db.upsert_video(
+        video_id="tiny_1",
+        channel_id="ch_noise",
+        title="Throttled 2-view Short",
+        published_at=(now - timedelta(hours=18)).isoformat(),
+        content_type="short",
+        views=2,
+        likes=2,
+        viewed_pct=100.0,
+        avg_pct_viewed=101.0,
+        ctr_pct=0.0,
+        avd_seconds=21.0,
+    )
+    db.upsert_video(
+        video_id="tiny_2",
+        channel_id="ch_noise",
+        title="Throttled 20-view Short",
+        published_at=(now - timedelta(hours=10)).isoformat(),
+        content_type="short",
+        views=20,
+        likes=10,
+        viewed_pct=30.0,
+        avg_pct_viewed=101.4,
+        ctr_pct=0.0,
+        avd_seconds=22.0,
+    )
+    for vid in ("real_1", "real_2", "tiny_1", "tiny_2"):
+        db.set_video_tags(vid, {"pipeline": "v2"})
+
+    # Default min_views_for_rate_metrics = 100
+    ov = get_overview(db, channel_id="ch_noise", date_range="28d", now=now)
+    assert ov.kpis.video_count == 4
+    assert ov.kpis.total_views == 2022
+    assert ov.kpis.rate_metrics_min_views == 100
+    assert ov.kpis.rate_metrics_sample_count == 2
+    assert ov.kpis.rate_metrics_excluded_count == 2
+    assert ov.kpis.avg_pct_viewed == 75.0
+    assert ov.kpis.avg_viewed_pct == 45.0
+    assert ov.kpis.avg_ctr_pct == 5.0
+    assert ov.kpis.avg_avd_seconds == 15.0
+    assert ov.kpis.platform_breakdown[0].avg_pct_viewed == 75.0
+    assert {v.video_id for v in ov.top_performers} == {"real_1", "real_2"}
+
+    # Experiments rate metrics also protected while keeping total video_count and reach
+    exp = get_experiments(db, tag_key="pipeline", channel_id="ch_noise", now=now)
+    assert exp.min_views_for_rate_metrics == 100
+    v2 = exp.variants[0]
+    assert v2.video_count == 4
+    assert v2.qualified_video_count == 2
+    assert v2.total_views == 2022
+    assert v2.avg_pct_viewed == 75.0
+    assert v2.avg_viewed_pct == 45.0
+    assert v2.avg_ctr_pct == 5.0
+    assert v2.avg_avd_seconds == 15.0
+    assert v2.avg_likes_per_view_pct == 5.0
+
+    # Setting threshold to 0 restores raw unfiltered averages
+    db.update_settings({"min_views_for_rate_metrics": "0"})
+    ov_raw = get_overview(db, channel_id="ch_noise", date_range="28d", now=now)
+    assert ov_raw.kpis.rate_metrics_min_views == 0
+    assert ov_raw.kpis.rate_metrics_sample_count == 4
+    assert ov_raw.kpis.rate_metrics_excluded_count == 0
+    assert ov_raw.kpis.avg_pct_viewed == 88.1
+

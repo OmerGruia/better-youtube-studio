@@ -7,6 +7,7 @@ import type {
   CsvImportResult,
   DateRangeFilter,
   ExperimentsResponse,
+  MonetizationResponse,
   OverviewLayoutPayload,
   OverviewResponse,
   PlatformFilter,
@@ -113,6 +114,13 @@ export const api = {
   getCrossPlatform: (date_range: DateRangeFilter) =>
     requestJson<CrossPlatformResponse>(
       `/api/analytics/cross-platform${qs({ date_range })}`,
+    ),
+
+  getMonetization: (channelId?: string) =>
+    requestJson<MonetizationResponse>(
+      `/api/analytics/monetization${qs({
+        channel_id: channelId && channelId !== 'all' ? channelId : undefined,
+      })}`,
     ),
 
   listVideos: (filters: {
@@ -264,6 +272,7 @@ export const api = {
     queue_feed_source: string;
     outlier_breakout_threshold: number;
     outlier_flatlined_threshold: number;
+    min_views_for_rate_metrics: number;
   }>) =>
     requestJson<AppSettings>('/api/settings', {
       method: 'PATCH',

@@ -15,6 +15,8 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 DEFAULT_OVERVIEW_WIDGETS: list[dict] = [
     {"id": "subscribers", "size": "half", "height": "sm", "visible": True},
+    {"id": "ypp_progress", "size": "half", "height": "md", "visible": True},
+    {"id": "chart_upload_pulse", "size": "full", "height": "md", "visible": True},
     {"id": "kpi_views", "size": "compact", "height": "sm", "visible": True},
     {"id": "kpi_watch_hours", "size": "compact", "height": "sm", "visible": True},
     {"id": "kpi_subs_gained", "size": "compact", "height": "sm", "visible": True},
@@ -58,6 +60,11 @@ def _serialize_settings(raw: dict[str, str]) -> SettingsOut:
         ),
         outlier_flatlined_threshold=float(
             raw.get("outlier_flatlined_threshold", "0.5") or 0.5
+        ),
+        min_views_for_rate_metrics=(
+            100
+            if not str(raw.get("min_views_for_rate_metrics", "")).strip()
+            else max(0, int(raw["min_views_for_rate_metrics"]))
         ),
     )
 

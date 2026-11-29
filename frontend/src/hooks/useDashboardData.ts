@@ -52,6 +52,15 @@ export function useCrossPlatform(dateRange: DateRangeFilter, enabled = true) {
   });
 }
 
+export function useMonetization(channelId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['monetization', channelId ?? 'all'],
+    queryFn: () => api.getMonetization(channelId),
+    refetchInterval: 60_000,
+    enabled,
+  });
+}
+
 export function useVideos(
   filters: {
     channel_id: string;

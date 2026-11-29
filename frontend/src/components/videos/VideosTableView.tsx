@@ -26,6 +26,7 @@ interface VideosTableViewProps {
   videos: VideoRow[];
   loading: boolean;
   contentType: ContentFilter;
+  minViewsForRates?: number;
   onSelectVideo: (videoId: string) => void;
 }
 
@@ -33,6 +34,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   videos,
   loading,
   contentType,
+  minViewsForRates = 100,
   onSelectVideo,
 }) => {
   const [searchText, setSearchText] = useState('');
@@ -213,6 +215,12 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       },
     ];
 
+    const isLowSample = (views: number) => minViewsForRates > 0 && views < minViewsForRates;
+    const lowSampleTitle = (views: number) =>
+      isLowSample(views)
+        ? `Low sample (${views} views < ${minViewsForRates}) — excluded from channel averages`
+        : undefined;
+
     const shortsCols: GridColDef<VideoRow>[] = [
       {
         field: 'viewed_pct',
@@ -220,20 +228,25 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.vvsa,
         type: 'number',
         width: 92,
-        renderCell: ({ value }) => (
-          <Typography
-            variant="body2"
-            className="tabular-nums"
-            sx={{
-              color:
-                value !== null && value !== undefined && Number(value) >= 75
-                  ? '#4ADE80'
-                  : '#E4E4E7',
-            }}
-          >
-            {formatPercent(value as number | null)}
-          </Typography>
-        ),
+        renderCell: ({ row, value }) => {
+          const low = isLowSample(row.views);
+          return (
+            <Typography
+              variant="body2"
+              className="tabular-nums"
+              title={lowSampleTitle(row.views)}
+              sx={{
+                color: low
+                  ? '#52525B'
+                  : value !== null && value !== undefined && Number(value) >= 75
+                    ? '#4ADE80'
+                    : '#E4E4E7',
+              }}
+            >
+              {formatPercent(value as number | null)}
+            </Typography>
+          );
+        },
       },
       {
         field: 'avg_pct_viewed',
@@ -241,8 +254,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
         width: 108,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums">
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : undefined }}
+          >
             {formatPercent(value as number | null)}
           </Typography>
         ),
@@ -253,8 +271,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.loopPct,
         type: 'number',
         width: 88,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums" sx={{ color: '#38BDF8' }}>
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : '#38BDF8' }}
+          >
             {formatPercent(value as number | null)}
           </Typography>
         ),
@@ -265,8 +288,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.likesPerView,
         type: 'number',
         width: 102,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums" sx={{ color: '#A1A1AA' }}>
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : '#A1A1AA' }}
+          >
             {formatPercent(value as number | null)}
           </Typography>
         ),
@@ -292,8 +320,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.ctr,
         type: 'number',
         width: 84,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums" sx={{ color: '#A78BFA' }}>
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : '#A78BFA' }}
+          >
             {formatPercent(value as number | null)}
           </Typography>
         ),
@@ -304,8 +337,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.avd,
         type: 'number',
         width: 84,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums">
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : undefined }}
+          >
             {formatDuration(value as number | null)}
           </Typography>
         ),
@@ -316,8 +354,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         description: METRIC_TOOLTIPS.avgPctViewed,
         type: 'number',
         width: 98,
-        renderCell: ({ value }) => (
-          <Typography variant="body2" className="tabular-nums">
+        renderCell: ({ row, value }) => (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            title={lowSampleTitle(row.views)}
+            sx={{ color: isLowSample(row.views) ? '#52525B' : undefined }}
+          >
             {formatPercent(value as number | null)}
           </Typography>
         ),
@@ -403,7 +446,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       longFormCols[2], // AVD
       ...tailCols,
     ];
-  }, [contentType]);
+  }, [contentType, minViewsForRates]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

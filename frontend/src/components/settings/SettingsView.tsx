@@ -59,6 +59,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [histInterval, setHistInterval] = useState(360);
   const [breakoutTh, setBreakoutTh] = useState(1.8);
   const [flatlinedTh, setFlatlinedTh] = useState(0.5);
+  const [minRateViews, setMinRateViews] = useState(100);
 
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -72,6 +73,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setHistInterval(settings.historical_interval_min);
     setBreakoutTh(settings.outlier_breakout_threshold);
     setFlatlinedTh(settings.outlier_flatlined_threshold);
+    setMinRateViews(settings.min_views_for_rate_metrics ?? 100);
   }, [settings]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -88,6 +90,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         historical_interval_min: Number(histInterval),
         outlier_breakout_threshold: Number(breakoutTh),
         outlier_flatlined_threshold: Number(flatlinedTh),
+        min_views_for_rate_metrics: Math.max(0, Math.round(Number(minRateViews) || 0)),
       });
       setApiKeyInput('');
       setSaveNotice({ type: 'success', text: 'Settings saved and tiered scheduler updated.' });
@@ -95,6 +98,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       qc.invalidateQueries({ queryKey: ['sync-status'] });
       qc.invalidateQueries({ queryKey: ['queue-feed'] });
       qc.invalidateQueries({ queryKey: ['videos'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+      qc.invalidateQueries({ queryKey: ['experiments'] });
+      qc.invalidateQueries({ queryKey: ['cross-platform'] });
     } catch (err) {
       setSaveNotice({
         type: 'error',
@@ -390,6 +396,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={flatlinedTh}
                 onChange={(e) => setFlatlinedTh(Number(e.target.value))}
                 inputProps={{ min: 0.05, max: 0.95, step: 0.05 }}
+              />
+            </Grid>
+            <Grid item xs={12} md={6}>
+              <TextField
+                label="Min Views for Rate Metrics"
+                type="number"
+                fullWidth
+                value={minRateViews}
+                onChange={(e) => setMinRateViews(Number(e.target.value))}
+                inputProps={{ min: 0, max: 100000, step: 25 }}
+                helperText="Exclude low-view videos below this count from Retention, VVSA, CTR, AVD & Top leaderboards (0 = include all)."
               />
             </Grid>
           </Grid>

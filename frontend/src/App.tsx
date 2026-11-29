@@ -6,6 +6,7 @@ import {
   useComments,
   useCrossPlatform,
   useExperiments,
+  useMonetization,
   useOverview,
   useQueueFeed,
   useSettings,
@@ -76,6 +77,10 @@ export const App: React.FC = () => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
+    channelsReady && activeView === 'overview',
+  );
+  const monetizationQuery = useMonetization(
+    effectiveChannelId,
     channelsReady && activeView === 'overview',
   );
   const crossPlatformQuery = useCrossPlatform(
@@ -158,6 +163,7 @@ export const App: React.FC = () => {
         return (
           <OverviewView
             data={overviewQuery.data}
+            monetizationData={monetizationQuery.data}
             queueData={queueQuery.data}
             videos={videosQuery.data ?? []}
             comments={overviewCommentsQuery.data ?? []}
@@ -182,6 +188,7 @@ export const App: React.FC = () => {
             videos={videosQuery.data ?? []}
             loading={videosQuery.isLoading}
             contentType={contentType}
+            minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
             onSelectVideo={setSelectedVideoId}
           />
         );

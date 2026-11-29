@@ -245,3 +245,54 @@ def test_overview_layout_persistence(client: TestClient) -> None:
     reloaded = client.get("/api/settings/overview-layout")
     assert reloaded.status_code == 200
     assert reloaded.json()["widgets"] == expected
+
+
+def test_monetization_progress_and_compilation_candidates(client: TestClient) -> None:
+    csv_data = (
+        "Content,Video title,Video publish time,Duration,Views,Watch time (hours),Subscribers,Viewed (vs. swiped away) (%),Average percentage viewed (%),Likes\n"
+        "oldLong0001,Ancient Minecraft Video,2021-05-01,8:00,15000,600.0,100,,42.0,400\n"
+        "newLong0001,GTA 6 Top 15 NPC Fails,2026-11-20,10:00,25000,1800.0,320,,45.0,950\n"
+        "shortWin001,Throwing a Chameleon in GTA 6 #shorts,2026-11-25,0:19,8000,14.5,18,68.0,95.0,320\n"
+        "shortWin002,Giant Easter Egg Off Tower #shorts,2026-11-26,0:22,4000,7.2,9,55.0,80.0,110\n"
+        "shortLow003,Generic Driving Clip #shorts,2026-11-26,0:20,120,0.2,0,15.0,25.0,1\n"
+    )
+    upload = client.post(
+        "/api/imports/csv",
+        data={"channel_name": "SirGru Test"},
+        files=[("files", ("Table data.csv", csv_data.encode("utf-8"), "text/csv"))],
+    )
+    assert upload.status_code == 200
+    channel_id = upload.json()["channel_id"]
+
+    # Monetization progress should exclude 2021 watch hours from rolling 365d total
+    mon = client.get(f"/api/analytics/monetization?channel_id={channel_id}")
+    assert mon.status_code == 200
+    mbody = mon.json()
+    assert len(mbody["channels"]) == 1
+    ch = mbody["channels"][0]
+    assert ch["longform_watch_hours_365d"] == 1800.0
+    assert ch["shorts_views_90d"] == 12120
+    assert ch["est_monthly_revenue_low_usd"] > 0
+    assert ch["est_monthly_revenue_high_usd"] > ch["est_monthly_revenue_low_usd"]
+    assert mbody["combined_monthly_views_28d"] >= 37120
+
+    # Compilation candidates should rank winning Shorts and filter out low-view clips
+    cand = client.get(
+        f"/api/analytics/compilation-candidates?channel_id={channel_id}&min_views=500"
+    )
+    assert cand.status_code == 200
+    cbody = cand.json()
+    assert cbody["total_available"] == 2
+    assert [c["video_id"] for c in cbody["candidates"]] == ["shortWin001", "shortWin002"]
+
+    # Tagging shortWin001 as compiled_into excludes it from subsequent candidate fetches
+    tag_res = client.post(
+        "/api/metadata",
+        json={"items": [{"video_id": "shortWin001", "tags": {"compiled_into": "newLong0001"}}]},
+    )
+    assert tag_res.status_code == 200
+    cand2 = client.get(
+        f"/api/analytics/compilation-candidates?channel_id={channel_id}&min_views=500"
+    )
+    assert cand2.status_code == 200
+    assert [c["video_id"] for c in cand2.json()["candidates"]] == ["shortWin002"]

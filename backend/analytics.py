@@ -9,6 +9,8 @@ from typing import Any
 
 from backend.database import Database
 from backend.models import (
+    CompilationCandidateOut,
+    CompilationCandidatesResponse,
     ContentFilter,
     CrossPlatformClipOut,
     CrossPlatformEntryOut,
@@ -18,6 +20,7 @@ from backend.models import (
     ExperimentsResponse,
     ExperimentVariantOut,
     KpiSummary,
+    MonetizationResponse,
     OverviewResponse,
     PlatformFilter,
     PlatformSummaryOut,
@@ -27,6 +30,7 @@ from backend.models import (
     VelocityMilestones,
     VideoDetailOut,
     VideoRowOut,
+    YppChannelProgressOut,
 )
 
 
@@ -339,6 +343,24 @@ def _mean_optional(values: list[float | None]) -> float | None:
     return round(sum(clean) / len(clean), 2)
 
 
+def _get_min_views_for_rate_metrics(db: Database) -> int:
+    raw = db.get_settings().get("min_views_for_rate_metrics")
+    if raw is None or not str(raw).strip():
+        return 100
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 100
+
+
+def _filter_rate_qualified(
+    videos: list[VideoRowOut], min_views: int
+) -> list[VideoRowOut]:
+    if min_views <= 0:
+        return list(videos)
+    return [v for v in videos if v.views >= min_views]
+
+
 def get_enriched_videos(
     db: Database,
     *,
@@ -563,7 +585,10 @@ def get_video_detail(
 
 
 def _build_platform_breakdown(
-    channels: list[dict[str, Any]], videos: list[VideoRowOut]
+    channels: list[dict[str, Any]],
+    videos: list[VideoRowOut],
+    *,
+    min_views: int = 100,
 ) -> list[PlatformSummaryOut]:
     by_plat: dict[str, PlatformSummaryOut] = {}
     ret_lists: dict[str, list[float]] = {}
@@ -582,7 +607,7 @@ def _build_platform_breakdown(
         entry.total_comments += v.comments
         entry.total_shares += v.shares
         entry.total_saves += v.saves
-        if v.avg_pct_viewed is not None:
+        if v.avg_pct_viewed is not None and v.views >= min_views:
             ret_lists.setdefault(p, []).append(v.avg_pct_viewed)
     for p, entry in by_plat.items():
         vals = ret_lists.get(p) or []
@@ -622,6 +647,9 @@ def get_overview(
     ]
     total_subscribers = sum(sub_counts) if sub_counts else None
 
+    min_views = _get_min_views_for_rate_metrics(db)
+    rate_videos = _filter_rate_qualified(videos, min_views)
+
     kpis = KpiSummary(
         total_views=sum(v.views for v in videos),
         total_watch_hours=round(sum(v.watch_time_hours for v in videos), 2),
@@ -630,15 +658,20 @@ def get_overview(
         total_comments=sum(v.comments for v in videos),
         total_shares=sum(v.shares for v in videos),
         total_saves=sum(v.saves for v in videos),
-        avg_viewed_pct=_mean_optional([v.viewed_pct for v in videos]),
-        avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in videos]),
-        avg_ctr_pct=_mean_optional([v.ctr_pct for v in videos]),
-        avg_avd_seconds=_mean_optional([v.avd_seconds for v in videos]),
+        avg_viewed_pct=_mean_optional([v.viewed_pct for v in rate_videos]),
+        avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in rate_videos]),
+        avg_ctr_pct=_mean_optional([v.ctr_pct for v in rate_videos]),
+        avg_avd_seconds=_mean_optional([v.avd_seconds for v in rate_videos]),
         video_count=len(videos),
         shorts_count=sum(1 for v in videos if v.content_type == "short"),
         long_form_count=sum(1 for v in videos if v.content_type == "long_form"),
         breakout_count=sum(1 for v in videos if v.status_badge == "breakout"),
-        platform_breakdown=_build_platform_breakdown(matching_channels, videos),
+        rate_metrics_min_views=min_views,
+        rate_metrics_sample_count=len(rate_videos),
+        rate_metrics_excluded_count=max(0, len(videos) - len(rate_videos)),
+        platform_breakdown=_build_platform_breakdown(
+            matching_channels, videos, min_views=min_views
+        ),
     )
 
     # Build daily trends from daily_metrics if present, otherwise aggregate by publish date
@@ -750,10 +783,11 @@ def get_overview(
             bucket["views"] += v.views
             bucket["watch_time_hours"] += v.watch_time_hours
             bucket["subs_gained"] += v.subs_gained
-            if v.viewed_pct is not None:
-                bucket["viewed_pcts"].append(v.viewed_pct)
-            if v.ctr_pct is not None:
-                bucket["ctrs"].append(v.ctr_pct)
+            if v.views >= min_views:
+                if v.viewed_pct is not None:
+                    bucket["viewed_pcts"].append(v.viewed_pct)
+                if v.ctr_pct is not None:
+                    bucket["ctrs"].append(v.ctr_pct)
         for dkey in sorted(buckets.keys()):
             b = buckets[dkey]
             daily_trends.append(
@@ -783,8 +817,9 @@ def get_overview(
         key=lambda v: (v.views_per_hour or 0.0, v.views), reverse=True
     )
 
+    top_pool = rate_videos if rate_videos else videos
     top_performers = sorted(
-        videos,
+        top_pool,
         key=lambda v: (v.outlier_score or 0.0, v.views),
         reverse=True,
     )[:10]
@@ -825,6 +860,7 @@ def get_experiments(
     available_keys = sorted(all_keys_set)
     selected = tag_key if (tag_key and tag_key in all_keys_set) else (available_keys[0] if available_keys else None)
 
+    min_views = _get_min_views_for_rate_metrics(db)
     variants: list[ExperimentVariantOut] = []
     if selected:
         grouped: dict[str, list[VideoRowOut]] = {}
@@ -835,20 +871,22 @@ def get_experiments(
 
         for val, group in grouped.items():
             views_list = [v.views for v in group]
+            qualified = _filter_rate_qualified(group, min_views)
             variants.append(
                 ExperimentVariantOut(
                     tag_value=val,
                     video_count=len(group),
+                    qualified_video_count=len(qualified),
                     avg_views=round(sum(views_list) / len(views_list), 1),
                     median_views=round(float(statistics.median(views_list)), 1),
                     total_views=sum(views_list),
-                    avg_viewed_pct=_mean_optional([v.viewed_pct for v in group]),
-                    avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in group]),
-                    avg_ctr_pct=_mean_optional([v.ctr_pct for v in group]),
-                    avg_avd_seconds=_mean_optional([v.avd_seconds for v in group]),
+                    avg_viewed_pct=_mean_optional([v.viewed_pct for v in qualified]),
+                    avg_pct_viewed=_mean_optional([v.avg_pct_viewed for v in qualified]),
+                    avg_ctr_pct=_mean_optional([v.ctr_pct for v in qualified]),
+                    avg_avd_seconds=_mean_optional([v.avd_seconds for v in qualified]),
                     avg_outlier_score=_mean_optional([v.outlier_score for v in group]),
                     avg_likes_per_view_pct=_mean_optional(
-                        [v.likes_per_view_pct for v in group]
+                        [v.likes_per_view_pct for v in qualified]
                     ),
                 )
             )
@@ -859,6 +897,7 @@ def get_experiments(
         selected_key=selected,
         variants=variants,
         tagged_video_count=tagged_count,
+        min_views_for_rate_metrics=min_views,
     )
 
 
@@ -884,7 +923,8 @@ def get_cross_platform_clips(
         date_range=date_range,
         now=ref_now,
     )
-    platform_totals = _build_platform_breakdown(channels, videos)
+    min_views = _get_min_views_for_rate_metrics(db)
+    platform_totals = _build_platform_breakdown(channels, videos, min_views=min_views)
 
     groups: dict[str, list[VideoRowOut]] = {}
     for v in videos:
@@ -947,4 +987,206 @@ def get_cross_platform_clips(
         platform_totals=platform_totals,
         clips=clips,
         matched_multi_platform_count=matched_count,
+    )
+
+
+def _estimate_days_remaining(current: float, target: float, daily_pace: float) -> int | None:
+    if current >= target:
+        return 0
+    if daily_pace <= 0:
+        return None
+    remaining = target - current
+    days = int((remaining / daily_pace) + 0.9999)
+    return min(days, 3650)
+
+
+def _sponsor_readiness_tier(monthly_views: int) -> tuple[str, int]:
+    if monthly_views >= 5_000_000:
+        return ("Scale Partner (5M+/mo)", 10_000_000)
+    if monthly_views >= 2_000_000:
+        return ("Sponsor Ready (2M–5M/mo)", 5_000_000)
+    if monthly_views >= 500_000:
+        return ("Affiliate Ready (500k–2M/mo)", 2_000_000)
+    return ("Pre-Scale (<500k/mo)", 500_000)
+
+
+def get_monetization_progress(
+    db: Database,
+    *,
+    channel_id: str | None = None,
+    now: datetime | None = None,
+) -> MonetizationResponse:
+    """Compute YPP eligibility progress (1k subs + 4k 365d long-form hours or 10M 90d Shorts views)
+    and realistic post-YPP RPM revenue projections."""
+    ref_now = now or datetime.now(timezone.utc)
+    cutoff_365d = ref_now - timedelta(days=365)
+    cutoff_90d = ref_now - timedelta(days=90)
+    cutoff_28d = ref_now - timedelta(days=28)
+
+    channels = [c for c in db.list_channels() if c.get("enabled", 1)]
+    with db.connection() as conn:
+        all_videos = [dict(row) for row in conn.execute("SELECT * FROM videos").fetchall()]
+
+    # Cross-platform 28d reach (for sponsor leverage across YT + TikTok + IG)
+    combined_28d_views = 0
+    for v in all_videos:
+        pub = parse_iso_dt(v.get("published_at"))
+        if pub is not None and pub >= cutoff_28d:
+            combined_28d_views += int(v.get("views") or 0)
+
+    yt_channels = [
+        c
+        for c in channels
+        if (c.get("platform") or "youtube") == "youtube"
+        and (not channel_id or channel_id == "all" or c["id"] == channel_id)
+    ]
+
+    # Pre-group videos by channel
+    videos_by_channel: dict[str, list[dict[str, Any]]] = {}
+    for v in all_videos:
+        videos_by_channel.setdefault(v["channel_id"], []).append(v)
+
+    progress_list: list[YppChannelProgressOut] = []
+    for ch in yt_channels:
+        cid = ch["id"]
+        ch_videos = videos_by_channel.get(cid, [])
+        subs = int(ch.get("subscriber_count") or 0)
+
+        longform_wh_365d = 0.0
+        longform_wh_28d = 0.0
+        longform_views_28d = 0
+        shorts_views_90d = 0
+        shorts_views_28d = 0
+        subs_gained_28d = 0
+
+        for v in ch_videos:
+            pub = parse_iso_dt(v.get("published_at"))
+            if pub is None:
+                continue
+            ctype = v.get("content_type") or "long_form"
+            views = int(v.get("views") or 0)
+            wh = float(v.get("watch_time_hours") or 0.0)
+            sg = int(v.get("subs_gained") or 0)
+
+            if ctype == "long_form" and pub >= cutoff_365d:
+                longform_wh_365d += wh
+            if ctype == "short" and pub >= cutoff_90d:
+                shorts_views_90d += views
+            if pub >= cutoff_28d:
+                subs_gained_28d += sg
+                if ctype == "long_form":
+                    longform_wh_28d += wh
+                    longform_views_28d += views
+                elif ctype == "short":
+                    shorts_views_28d += views
+
+        wh_pace = round(longform_wh_28d / 28.0, 2)
+        shorts_pace = round(shorts_views_28d / 28.0, 1)
+        subs_pace = round(subs_gained_28d / 28.0, 2)
+
+        est_days_subs = _estimate_days_remaining(float(subs), 1000.0, subs_pace)
+        est_days_wh = _estimate_days_remaining(longform_wh_365d, 4000.0, wh_pace)
+        est_days_shorts = _estimate_days_remaining(
+            float(shorts_views_90d), 10_000_000.0, shorts_pace
+        )
+
+        ypp_eligible = subs >= 1000 and (
+            longform_wh_365d >= 4000.0 or shorts_views_90d >= 10_000_000
+        )
+
+        # Monthly (30d) run-rate AdSense estimate using realistic gaming RPMs:
+        # Shorts $0.04-$0.10 per 1k views; Long-form $2.00-$5.00 per 1k views.
+        monthly_shorts = shorts_views_28d * (30.0 / 28.0)
+        monthly_longform = longform_views_28d * (30.0 / 28.0)
+        rev_low = round((monthly_shorts / 1000.0) * 0.04 + (monthly_longform / 1000.0) * 2.00, 2)
+        rev_high = round((monthly_shorts / 1000.0) * 0.10 + (monthly_longform / 1000.0) * 5.00, 2)
+
+        progress_list.append(
+            YppChannelProgressOut(
+                channel_id=cid,
+                channel_name=ch["name"],
+                subscribers=subs,
+                subscribers_target=1000,
+                longform_watch_hours_365d=round(longform_wh_365d, 2),
+                watch_hours_target=4000.0,
+                shorts_views_90d=shorts_views_90d,
+                shorts_views_target=10_000_000,
+                longform_views_28d=longform_views_28d,
+                shorts_views_28d=shorts_views_28d,
+                watch_hours_pace_28d_per_day=wh_pace,
+                shorts_views_pace_28d_per_day=shorts_pace,
+                subs_pace_28d_per_day=subs_pace,
+                est_days_to_1k_subs=est_days_subs,
+                est_days_to_ypp_watch_hours=est_days_wh,
+                est_days_to_ypp_shorts=est_days_shorts,
+                ypp_eligible=ypp_eligible,
+                est_monthly_revenue_low_usd=rev_low,
+                est_monthly_revenue_high_usd=rev_high,
+            )
+        )
+
+    tier_label, next_milestone = _sponsor_readiness_tier(combined_28d_views)
+    return MonetizationResponse(
+        channels=progress_list,
+        combined_monthly_views_28d=combined_28d_views,
+        sponsor_readiness_tier=tier_label,
+        sponsor_next_milestone_views=next_milestone,
+    )
+
+
+def get_compilation_candidates(
+    db: Database,
+    *,
+    channel_id: str | None = None,
+    min_views: int = 500,
+    limit: int = 20,
+    exclude_compiled: bool = True,
+    date_range: DateRangeFilter = "90d",
+    now: datetime | None = None,
+) -> CompilationCandidatesResponse:
+    """Return top-performing YouTube Shorts eligible for bundling into 8-12 min long-form compilations."""
+    videos = get_enriched_videos(
+        db,
+        channel_id=None if channel_id == "all" else channel_id,
+        platform="youtube",
+        content_type="short",
+        date_range=date_range,
+        now=now,
+    )
+    filtered: list[VideoRowOut] = []
+    for v in videos:
+        if v.views < min_views:
+            continue
+        if exclude_compiled and v.tags.get("compiled_into"):
+            continue
+        filtered.append(v)
+
+    filtered.sort(
+        key=lambda v: (
+            v.outlier_score or 0.0,
+            v.viewed_pct or 0.0,
+            v.views,
+        ),
+        reverse=True,
+    )
+    out = [
+        CompilationCandidateOut(
+            video_id=v.video_id,
+            channel_id=v.channel_id,
+            channel_name=v.channel_name,
+            title=v.title,
+            published_at=v.published_at,
+            duration_seconds=v.duration_seconds,
+            views=v.views,
+            likes=v.likes,
+            viewed_pct=v.viewed_pct,
+            avg_pct_viewed=v.avg_pct_viewed,
+            outlier_score=v.outlier_score,
+            tags=v.tags,
+        )
+        for v in filtered[: max(1, limit)]
+    ]
+    return CompilationCandidatesResponse(
+        candidates=out,
+        total_available=len(filtered),
     )

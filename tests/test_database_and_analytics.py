@@ -70,15 +70,15 @@ def test_outlier_score_badges_and_velocity_curve(db: Database) -> None:
     rows = get_enriched_videos(db, content_type="short", date_range="28d", now=now)
     by_id = {r.video_id: r for r in rows}
 
-    # Median of [2500, 9000, 10000, 11000, 32000] = 10000
-    assert by_id["vid_breakout"].outlier_score == 3.2
+    # Mature (>=24h) median of [2500, 9000, 10000, 11000] = 9500 (vid_breakout is 10h old)
+    assert by_id["vid_breakout"].outlier_score == 3.37
     assert by_id["vid_breakout"].status_badge == "breakout"
     assert by_id["vid_breakout"].loop_pct == 34.0
     assert by_id["vid_breakout"].swiped_away_pct == 13.5
     assert by_id["vid_breakout"].views_per_hour is not None
     assert by_id["vid_breakout"].views_per_hour > 0
 
-    assert by_id["vid_flat"].outlier_score == 0.25
+    assert by_id["vid_flat"].outlier_score == 0.26
     assert by_id["vid_flat"].status_badge == "flatlined"
 
     detail = get_video_detail(db, "vid_breakout", now=now)

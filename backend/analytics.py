@@ -68,8 +68,13 @@ def date_range_cutoff(date_range: DateRangeFilter, now: datetime | None = None) 
 def _compute_channel_medians(
     all_videos: list[dict[str, Any]], now: datetime
 ) -> tuple[dict[tuple[str, str], float], dict[str, float]]:
-    """Compute 30-day rolling medians per (channel_id, content_type) and per channel_id."""
+    """Compute 30-day rolling medians per (channel_id, content_type) and per channel_id.
+
+    Excludes immature videos (< 24h old) from the 30-day pool so freshly published uploads
+    don't drag down the baseline; falls back to all videos with views > 0 if < 3 mature videos exist.
+    """
     cutoff_30d = now - timedelta(days=30)
+    mature_cutoff = now - timedelta(hours=24)
 
     by_ch_type_30d: dict[tuple[str, str], list[int]] = {}
     by_ch_30d: dict[str, list[int]] = {}
@@ -86,7 +91,7 @@ def _compute_channel_medians(
         by_ch_all.setdefault(cid, []).append(views)
 
         pub = parse_iso_dt(v.get("published_at"))
-        if pub is not None and pub >= cutoff_30d:
+        if pub is not None and cutoff_30d <= pub <= mature_cutoff:
             by_ch_type_30d.setdefault((cid, ctype), []).append(views)
             by_ch_30d.setdefault(cid, []).append(views)
 
@@ -410,6 +415,7 @@ def get_enriched_videos(
     cutoff = date_range_cutoff(date_range, ref_now)
     settings = db.get_settings()
     breakout_th = float(settings.get("outlier_breakout_threshold", "1.8") or 1.8)
+    breakout_min_views = int(float(settings.get("outlier_breakout_min_views", "300") or 300))
     flatlined_th = float(settings.get("outlier_flatlined_threshold", "0.5") or 0.5)
 
     with db.connection() as conn:
@@ -493,7 +499,7 @@ def get_enriched_videos(
 
         badge: str = "normal"
         if outlier_score is not None:
-            if outlier_score >= breakout_th:
+            if outlier_score >= breakout_th and views >= breakout_min_views:
                 badge = "breakout"
             elif outlier_score <= flatlined_th and (age_hours is None or age_hours >= 12.0):
                 badge = "flatlined"

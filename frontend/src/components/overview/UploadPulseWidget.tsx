@@ -90,7 +90,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
   loading = false,
   onSelectVideo,
 }) => {
-  const [limit, setLimit] = useState<number>(20);
+  const [limit, setLimit] = useState<number>(30);
   const [chartView, setChartView] = useState<ChartView>(readStoredView);
 
   const handleChangeView = useCallback((next: ChartView) => {
@@ -282,9 +282,9 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 value={String(limit)}
                 onChange={(val) => setLimit(Number(val))}
               >
-                <SegmentedControlItem value="16" label="16" />
-                <SegmentedControlItem value="20" label="20" />
+                <SegmentedControlItem value="10" label="10" />
                 <SegmentedControlItem value="30" label="30" />
+                <SegmentedControlItem value="50" label="50" />
               </SegmentedControl>
             </HStack>
           </HStack>
@@ -403,9 +403,8 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                   <Line
                     type="linear"
                     dataKey="views"
-                    stroke={CHART_TOKENS.secondaryStroke}
+                    stroke={CHART_TOKENS.primaryStroke}
                     strokeWidth={1.75}
-                    strokeOpacity={0.75}
                     isAnimationActive={false}
                     style={{ cursor: 'pointer' }}
                     dot={(dotProps) => {

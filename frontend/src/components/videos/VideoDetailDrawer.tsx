@@ -202,29 +202,6 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
             onOpenChange={(open) => {
               if (!open) onClose();
             }}
-            endContent={
-              video && isYouTube ? (
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                    isLoading={deepRefreshMutation.isPending}
-                    icon={<RefreshCw size={13} />}
-                    onClick={() => deepRefreshMutation.mutate(video.video_id)}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    label="YouTube"
-                    href={`https://www.youtube.com/watch?v=${video.video_id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    icon={<ExternalLink size={13} />}
-                  />
-                </HStack>
-              ) : undefined
-            }
           />
         }
         content={
@@ -255,6 +232,27 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
               <VStack gap={6}>
                 {/* Video Identity */}
                 <VStack gap={3}>
+                  {isYouTube && (
+                    <HStack gap={2} vAlign="center" wrap="wrap">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                        isLoading={deepRefreshMutation.isPending}
+                        icon={<RefreshCw size={13} />}
+                        onClick={() => deepRefreshMutation.mutate(video.video_id)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        label="YouTube"
+                        href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        icon={<ExternalLink size={13} />}
+                      />
+                    </HStack>
+                  )}
                   <HStack gap={3} vAlign="center">
                     {thumbSrc ? (
                       <img src={thumbSrc} alt="" className="bys-thumb-lg" />

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -7,11 +7,14 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
+import { BarChart2, TrendingUp } from 'lucide-react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -21,6 +24,28 @@ import {
 import type { VideoRow } from '../../api/types';
 import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
 import { formatCompactNumber, formatOutlier } from '../../utils/format';
+
+type ChartView = 'bar' | 'line';
+
+const VIEW_STORAGE_KEY = 'bys_upload_pulse_view';
+
+function readStoredView(): ChartView {
+  try {
+    const val = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (val === 'bar' || val === 'line') {
+      return val;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'bar';
+}
+
+function getPointColor(point: ChartPoint): string {
+  if (point.isThrottled) return CHART_TOKENS.error;
+  if (point.isBreakout) return CHART_TOKENS.success;
+  return CHART_TOKENS.mutedBar;
+}
 
 interface UploadPulseWidgetProps {
   videos: VideoRow[];
@@ -66,6 +91,16 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
   onSelectVideo,
 }) => {
   const [limit, setLimit] = useState<number>(20);
+  const [chartView, setChartView] = useState<ChartView>(readStoredView);
+
+  const handleChangeView = useCallback((next: ChartView) => {
+    setChartView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const { points, throttleCliffKey, throttledCount, normalAvg } = useMemo(() => {
     const dated = videos
@@ -125,6 +160,44 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
     };
   }, [videos, limit]);
 
+  const renderTooltip = useCallback(
+    ({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: ChartPoint }> }) => {
+      if (!active || !payload || payload.length === 0) return null;
+      const p = payload[0]?.payload;
+      if (!p) return null;
+      return (
+        <div
+          style={{
+            ...RECHARTS_TOOLTIP_STYLE,
+            padding: '10px 12px',
+            maxWidth: 260,
+          }}
+        >
+          <div style={{ fontWeight: 600, marginBottom: 2 }}>{p.title}</div>
+          <div
+            style={{
+              color: 'var(--color-text-secondary)',
+              fontSize: 11,
+              marginBottom: 8,
+            }}
+          >
+            {formatFullTimestamp(p.published_at)}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+            <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
+            <span
+              className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
+              style={{ fontWeight: 600 }}
+            >
+              {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
+            </span>
+          </div>
+        </div>
+      );
+    },
+    [],
+  );
+
   if (loading && videos.length === 0) {
     return (
       <Card padding={5}>
@@ -155,7 +228,8 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
               )}
             </HStack>
             <Text type="supporting" color="secondary" size="xsm">
-              Chronological views per upload · click any bar to inspect
+              Chronological views per upload · click any {chartView === 'bar' ? 'bar' : 'point'} to
+              inspect
             </Text>
           </VStack>
 
@@ -181,16 +255,38 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
               </HStack>
             </HStack>
 
-            <SegmentedControl
-              label="Number of recent uploads"
-              size="sm"
-              value={String(limit)}
-              onChange={(val) => setLimit(Number(val))}
-            >
-              <SegmentedControlItem value="16" label="16" />
-              <SegmentedControlItem value="20" label="20" />
-              <SegmentedControlItem value="30" label="30" />
-            </SegmentedControl>
+            <HStack gap={2} vAlign="center">
+              <SegmentedControl
+                label="Chart type"
+                size="sm"
+                value={chartView}
+                onChange={(val) => handleChangeView(val as ChartView)}
+              >
+                <SegmentedControlItem
+                  value="bar"
+                  label="Bar"
+                  isLabelHidden
+                  icon={<BarChart2 size={14} strokeWidth={1.75} />}
+                />
+                <SegmentedControlItem
+                  value="line"
+                  label="Line"
+                  isLabelHidden
+                  icon={<TrendingUp size={14} strokeWidth={1.75} />}
+                />
+              </SegmentedControl>
+
+              <SegmentedControl
+                label="Number of recent uploads"
+                size="sm"
+                value={String(limit)}
+                onChange={(val) => setLimit(Number(val))}
+              >
+                <SegmentedControlItem value="16" label="16" />
+                <SegmentedControlItem value="20" label="20" />
+                <SegmentedControlItem value="30" label="30" />
+              </SegmentedControl>
+            </HStack>
           </HStack>
         </HStack>
 
@@ -203,101 +299,164 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
         ) : (
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={points}
-                margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
-                onClick={(state) => {
-                  const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
-                  if (vid) onSelectVideo(vid);
-                }}
-              >
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="video_id"
-                  tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                  minTickGap={18}
-                />
-                <YAxis
-                  tickFormatter={(v) => formatCompactNumber(Number(v))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={44}
-                />
-                <Tooltip
-                  cursor={{ fill: CHART_TOKENS.cursorFill }}
-                  content={({ active, payload }) => {
-                    if (!active || !payload || payload.length === 0) return null;
-                    const p = payload[0].payload as ChartPoint;
-                    return (
-                      <div
-                        style={{
-                          ...RECHARTS_TOOLTIP_STYLE,
-                          padding: '10px 12px',
-                          maxWidth: 260,
-                        }}
-                      >
-                        <div style={{ fontWeight: 600, marginBottom: 2 }}>{p.title}</div>
-                        <div
-                          style={{
-                            color: 'var(--color-text-secondary)',
-                            fontSize: 11,
-                            marginBottom: 8,
-                          }}
-                        >
-                          {formatFullTimestamp(p.published_at)}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-                          <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
-                          <span
-                            className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
-                            style={{ fontWeight: 600 }}
-                          >
-                            {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
-                          </span>
-                        </div>
-                      </div>
-                    );
+              {chartView === 'bar' ? (
+                <BarChart
+                  data={points}
+                  margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
+                    if (vid) onSelectVideo(vid);
                   }}
-                />
-                {throttleCliffKey && (
-                  <ReferenceLine
-                    x={throttleCliffKey}
-                    stroke={CHART_TOKENS.error}
-                    strokeWidth={1.5}
-                    strokeDasharray="4 3"
-                    label={{
-                      value: 'Throttle cliff',
-                      fill: CHART_TOKENS.errorText,
-                      fontSize: 10,
-                      position: 'insideTopRight',
+                >
+                  <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
+                  <XAxis
+                    dataKey="video_id"
+                    tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
+                    tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                    axisLine={{ stroke: CHART_TOKENS.axisStroke }}
+                    tickLine={false}
+                    minTickGap={18}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => formatCompactNumber(Number(v))}
+                    tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={44}
+                  />
+                  <Tooltip
+                    cursor={{ fill: CHART_TOKENS.cursorFill }}
+                    content={renderTooltip}
+                  />
+                  {throttleCliffKey && (
+                    <ReferenceLine
+                      x={throttleCliffKey}
+                      stroke={CHART_TOKENS.error}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 3"
+                      label={{
+                        value: 'Throttle cliff',
+                        fill: CHART_TOKENS.errorText,
+                        fontSize: 10,
+                        position: 'insideTopRight',
+                      }}
+                    />
+                  )}
+                  <Bar
+                    dataKey="views"
+                    radius={[3, 3, 0, 0]}
+                    maxBarSize={26}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    {points.map((entry) => (
+                      <Cell
+                        key={entry.video_id}
+                        fill={getPointColor(entry)}
+                        fillOpacity={entry.isThrottled || entry.isBreakout ? 0.9 : 0.85}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              ) : (
+                <LineChart
+                  data={points}
+                  margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
+                    if (vid) onSelectVideo(vid);
+                  }}
+                >
+                  <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
+                  <XAxis
+                    dataKey="video_id"
+                    tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
+                    tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                    axisLine={{ stroke: CHART_TOKENS.axisStroke }}
+                    tickLine={false}
+                    minTickGap={18}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => formatCompactNumber(Number(v))}
+                    tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={44}
+                  />
+                  <Tooltip
+                    cursor={{ stroke: CHART_TOKENS.axisStroke, strokeDasharray: '3 3' }}
+                    content={renderTooltip}
+                  />
+                  {throttleCliffKey && (
+                    <ReferenceLine
+                      x={throttleCliffKey}
+                      stroke={CHART_TOKENS.error}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 3"
+                      label={{
+                        value: 'Throttle cliff',
+                        fill: CHART_TOKENS.errorText,
+                        fontSize: 10,
+                        position: 'insideTopRight',
+                      }}
+                    />
+                  )}
+                  <Line
+                    type="linear"
+                    dataKey="views"
+                    stroke={CHART_TOKENS.secondaryStroke}
+                    strokeWidth={1.75}
+                    strokeOpacity={0.75}
+                    isAnimationActive={false}
+                    style={{ cursor: 'pointer' }}
+                    dot={(dotProps) => {
+                      const { cx, cy, payload } = dotProps as {
+                        cx?: number;
+                        cy?: number;
+                        payload?: ChartPoint;
+                      };
+                      if (cx == null || cy == null || !payload) {
+                        return <g key={dotProps.key} />;
+                      }
+                      const color = getPointColor(payload);
+                      const isSignal = payload.isThrottled || payload.isBreakout;
+                      return (
+                        <circle
+                          key={payload.video_id}
+                          cx={cx}
+                          cy={cy}
+                          r={isSignal ? 4.5 : 3.5}
+                          fill={color}
+                          fillOpacity={isSignal ? 0.95 : 0.9}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => onSelectVideo(payload.video_id)}
+                        />
+                      );
+                    }}
+                    activeDot={(dotProps: {
+                      cx?: number;
+                      cy?: number;
+                      payload?: ChartPoint;
+                    }) => {
+                      const { cx, cy, payload } = dotProps;
+                      if (cx == null || cy == null || !payload) {
+                        return <g />;
+                      }
+                      return (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={6}
+                          fill={getPointColor(payload)}
+                          stroke={CHART_TOKENS.primaryStroke}
+                          strokeWidth={1.5}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => onSelectVideo(payload.video_id)}
+                        />
+                      );
                     }}
                   />
-                )}
-                <Bar
-                  dataKey="views"
-                  radius={[3, 3, 0, 0]}
-                  maxBarSize={26}
-                  style={{ cursor: 'pointer' }}
-                >
-                  {points.map((entry) => (
-                    <Cell
-                      key={entry.video_id}
-                      fill={
-                        entry.isThrottled
-                          ? CHART_TOKENS.error
-                          : entry.isBreakout
-                            ? CHART_TOKENS.success
-                            : CHART_TOKENS.mutedBar
-                      }
-                      fillOpacity={entry.isThrottled || entry.isBreakout ? 0.9 : 0.85}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
+                </LineChart>
+              )}
             </ResponsiveContainer>
           </div>
         )}

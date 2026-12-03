@@ -189,9 +189,18 @@ def write_session_file_atomic(path: Path, storage_state: dict[str, Any]) -> None
         raise
 
 
+def ensure_valid_tmpdir() -> None:
+    """Reset TMPDIR/TEMP/TMP to /tmp if pointing at a deleted ephemeral directory (prevents Playwright mkdtemp ENOENT)."""
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        val = os.environ.get(var)
+        if val and not os.path.isdir(val):
+            os.environ[var] = "/tmp"
+
+
 @asynccontextmanager
 async def session_lock(session_path: Path) -> AsyncIterator[None]:
     """Serialize Playwright reads/writes for a given session file in-process and across processes."""
+    ensure_valid_tmpdir()
     key = session_path.resolve()
     lock = _IN_PROCESS_SESSION_LOCKS.setdefault(key, asyncio.Lock())
     async with lock:

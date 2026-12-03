@@ -362,3 +362,44 @@ def test_session_expiry_metadata_and_refresh_endpoint(
     assert body_exp["ok"] is False
     assert body_exp["channel"]["session_status"] == "expired"
 
+
+def test_pending_metadata_auto_applies_on_video_sync(client: TestClient) -> None:
+    """Tags/notes pushed for newly scheduled videos survive in pending storage and apply once synced."""
+    db = client.app.state.db  # type: ignore[attr-defined]
+    ch = db.upsert_channel(channel_id="ch-pending", name="Pending Test")
+
+    res = client.post(
+        "/api/metadata",
+        json={
+            "items": [
+                {
+                    "video_id": "schedShort01",
+                    "tags": {"pipeline_version": "v4", "music_mood": "phonk_hype"},
+                    "notes": "Hook before publish",
+                }
+            ]
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["updated"] == 0
+    assert body["skipped"] == ["schedShort01"]
+    assert body["queued_pending"] == ["schedShort01"]
+
+    # Later, when the scheduled Short publishes and is synced into `videos`, pending metadata auto-applies
+    db.upsert_video(
+        video_id="schedShort01",
+        channel_id=ch["id"],
+        title="Scheduled Short Published",
+        content_type="short",
+        views=500,
+    )
+    assert db.get_video_tags("schedShort01") == {
+        "music_mood": "phonk_hype",
+        "pipeline_version": "v4",
+    }
+    vid_resp = client.get("/api/videos/schedShort01")
+    assert vid_resp.status_code == 200
+    assert vid_resp.json()["notes"] == "Hook before publish"
+
+

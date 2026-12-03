@@ -110,6 +110,7 @@ def ingest_bulk_metadata(
     """Generic bulk key-value tag and note ingestion endpoint for A/B experiments & external adapters."""
     updated = 0
     skipped: list[str] = []
+    queued_pending: list[str] = []
 
     with db.connection() as conn:
         existing_ids = {
@@ -118,11 +119,19 @@ def ingest_bulk_metadata(
         }
 
     for item in payload.items:
+        replace = bool(payload.replace_tags or getattr(item, "replace_tags", False))
         if item.video_id not in existing_ids:
             skipped.append(item.video_id)
+            if item.tags or replace or item.notes is not None:
+                db.upsert_pending_video_metadata(
+                    item.video_id,
+                    tags=item.tags,
+                    notes=item.notes,
+                    replace_tags=replace,
+                )
+                queued_pending.append(item.video_id)
             continue
         did_update = False
-        replace = bool(payload.replace_tags or getattr(item, "replace_tags", False))
         if item.tags or replace:
             db.set_video_tags(
                 item.video_id, item.tags, replace=replace
@@ -137,5 +146,6 @@ def ingest_bulk_metadata(
     return {
         "updated": updated,
         "skipped": skipped,
+        "queued_pending": queued_pending,
         "total_received": len(payload.items),
     }

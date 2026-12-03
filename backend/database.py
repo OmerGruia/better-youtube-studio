@@ -185,6 +185,14 @@ CREATE TABLE IF NOT EXISTS scheduled_videos (
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_channel_time
     ON scheduled_videos(channel_id, scheduled_for ASC);
+
+CREATE TABLE IF NOT EXISTS pending_video_metadata (
+    video_id TEXT PRIMARY KEY,
+    tags_json TEXT NOT NULL DEFAULT '{}',
+    notes TEXT,
+    replace_tags INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -723,6 +731,8 @@ class Database:
                     ),
                 )
 
+            self._apply_pending_metadata_in_conn(conn, video_id, now)
+
             if record_snapshot:
                 # Re-read merged row so snapshot captures complete point-in-time state
                 merged = conn.execute(
@@ -900,6 +910,102 @@ class Database:
                 (video_id, key),
             )
             return cur.rowcount > 0
+
+    def upsert_pending_video_metadata(
+        self,
+        video_id: str,
+        tags: dict[str, str] | None = None,
+        notes: str | None = None,
+        replace_tags: bool = False,
+    ) -> None:
+        """Store experiment tags/notes for scheduled videos not yet synced into `videos`."""
+        now = utc_now_iso()
+        clean_tags = {
+            str(k).strip(): str(v).strip()
+            for k, v in (tags or {}).items()
+            if str(k).strip()
+        }
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT tags_json, notes, replace_tags FROM pending_video_metadata WHERE video_id = ?",
+                (video_id,),
+            ).fetchone()
+            merged_tags: dict[str, str] = {}
+            if existing is not None and not replace_tags:
+                try:
+                    loaded = json.loads(existing["tags_json"] or "{}")
+                    if isinstance(loaded, dict):
+                        merged_tags.update({str(k): str(v) for k, v in loaded.items()})
+                except json.JSONDecodeError:
+                    pass
+            merged_tags.update(clean_tags)
+            merged_notes = notes if notes is not None else (existing["notes"] if existing is not None else None)
+            merged_replace = 1 if (replace_tags or (existing is not None and existing["replace_tags"])) else 0
+            conn.execute(
+                """
+                INSERT INTO pending_video_metadata (video_id, tags_json, notes, replace_tags, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(video_id) DO UPDATE SET
+                    tags_json = excluded.tags_json,
+                    notes = excluded.notes,
+                    replace_tags = excluded.replace_tags,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    video_id,
+                    json.dumps(merged_tags, ensure_ascii=False),
+                    merged_notes,
+                    merged_replace,
+                    now,
+                ),
+            )
+
+    def _apply_pending_metadata_in_conn(
+        self, conn: sqlite3.Connection, video_id: str, now: str
+    ) -> None:
+        row = conn.execute(
+            "SELECT tags_json, notes, replace_tags FROM pending_video_metadata WHERE video_id = ?",
+            (video_id,),
+        ).fetchone()
+        if row is None:
+            return
+        try:
+            tags = json.loads(row["tags_json"] or "{}")
+        except json.JSONDecodeError:
+            tags = {}
+        if row["replace_tags"]:
+            conn.execute("DELETE FROM video_tags WHERE video_id = ?", (video_id,))
+        if isinstance(tags, dict):
+            for raw_key, raw_val in tags.items():
+                key = str(raw_key).strip()
+                val = str(raw_val).strip()
+                if not key:
+                    continue
+                if val == "":
+                    conn.execute(
+                        "DELETE FROM video_tags WHERE video_id = ? AND key = ?",
+                        (video_id, key),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO video_tags (video_id, key, value, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(video_id, key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                        """,
+                        (video_id, key, val, now),
+                    )
+        if row["notes"] is not None:
+            conn.execute(
+                "UPDATE videos SET notes = ?, updated_at = ? WHERE video_id = ?",
+                (row["notes"], now, video_id),
+            )
+        conn.execute(
+            "DELETE FROM pending_video_metadata WHERE video_id = ?",
+            (video_id,),
+        )
 
     def get_video_tags_map(
         self, video_ids: list[str] | None = None

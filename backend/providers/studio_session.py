@@ -1399,7 +1399,7 @@ def _build_list_videos_payload(
     uc_channel_id: str,
     *,
     shorts: bool,
-    page_size: int = 30,
+    page_size: int = 50,
 ) -> dict[str, Any]:
     if shorts:
         filt = {

@@ -694,6 +694,17 @@ class Database:
                     else source
                 )
 
+                # Never overwrite an existing real title with an empty or video_id placeholder
+                existing_title = (existing["title"] or "").strip()
+                incoming_title = (title or "").strip()
+                resolved_title = (
+                    existing_title
+                    if existing_title
+                    and existing_title != video_id
+                    and (not incoming_title or incoming_title == video_id)
+                    else incoming_title
+                )
+
                 conn.execute(
                     """
                     UPDATE videos SET
@@ -731,7 +742,7 @@ class Database:
                     (
                         platform,
                         canonical_clip_id,
-                        title,
+                        resolved_title,
                         description,
                         thumbnail_url,
                         published_at,

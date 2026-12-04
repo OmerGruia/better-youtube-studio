@@ -554,6 +554,31 @@ def test_views_24h_breakdown_respects_min_published_date_and_sorts(db: Database)
     assert ov.views_24h_breakdown[1].share_pct == 25.0
 
 
+def test_upsert_video_preserves_real_title_over_video_id_placeholder(db: Database) -> None:
+    db.upsert_channel("ch_title", "Title Channel")
+    db.upsert_video(
+        video_id="OqsOCLwJXZw",
+        channel_id="ch_title",
+        title="Real GTA 6 Short Title",
+        views=100,
+    )
+    # Subsequent analytics-only upsert passing video_id as title must not clobber real title
+    db.upsert_video(
+        video_id="OqsOCLwJXZw",
+        channel_id="ch_title",
+        title="OqsOCLwJXZw",
+        views=250,
+    )
+    with db.connection() as conn:
+        row = conn.execute(
+            "SELECT title, views FROM videos WHERE video_id = ?", ("OqsOCLwJXZw",)
+        ).fetchone()
+    assert row is not None
+    assert row["title"] == "Real GTA 6 Short Title"
+    assert row["views"] == 250
+
+
+
 
 
 

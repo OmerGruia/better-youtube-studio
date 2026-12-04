@@ -658,7 +658,7 @@ body,
   body,
   #root {
     min-height: 100dvh;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -682,7 +682,7 @@ body,
   flex-direction: column;
   min-height: 100dvh;
   background-color: var(--color-background-body);
-  overscroll-behavior-y: contain;
+  overscroll-behavior-y: none;
 }
 
 .bys-mobile-topbar {

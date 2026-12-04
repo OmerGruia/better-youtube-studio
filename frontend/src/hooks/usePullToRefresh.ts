@@ -5,9 +5,11 @@ export const DEFAULT_PULL_THRESHOLD = 64;
 export const DEFAULT_MAX_PULL = 96;
 
 const PULL_SLOP_PX = 8;
+const TOP_SCROLL_TOLERANCE_PX = 2;
 const REFRESH_HOLD_PX = 52;
 const MIN_REFRESH_DURATION_MS = 450;
-const IGNORED_TARGET_SELECTOR = 'input, textarea, select, [contenteditable="true"], .bys-tl-scroll';
+const IGNORED_TARGET_SELECTOR =
+  'input, textarea, select, [contenteditable="true"], .bys-tl-scroll, .bys-mobile-dock, .bys-sheet-backdrop';
 
 export type PullToRefreshState = 'idle' | 'pulling' | 'ready' | 'refreshing';
 
@@ -57,7 +59,26 @@ function sleep(ms: number): Promise<void> {
 }
 
 function isPageAtTop(): boolean {
-  return window.scrollY <= 0 && document.documentElement.scrollTop <= 0;
+  return (
+    window.scrollY <= TOP_SCROLL_TOLERANCE_PX &&
+    document.documentElement.scrollTop <= TOP_SCROLL_TOLERANCE_PX
+  );
+}
+
+function hasOpenModal(): boolean {
+  const modals = document.querySelectorAll('[aria-modal="true"]');
+  for (const el of modals) {
+    if (el.tagName === 'DIALOG') {
+      if ((el as HTMLDialogElement).open) {
+        return true;
+      }
+      continue;
+    }
+    if (el.getClientRects().length > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function getTargetElement(target: EventTarget | null): Element | null {
@@ -146,7 +167,7 @@ export function usePullToRefresh({
       if (
         !isPageAtTop() ||
         isBodyScrollLocked() ||
-        document.querySelector('[aria-modal="true"]') !== null ||
+        hasOpenModal() ||
         isIgnoredTarget(e.target) ||
         hasScrolledAncestor(e.target, container)
       ) {
@@ -180,6 +201,11 @@ export function usePullToRefresh({
           return;
         }
         if (Math.hypot(dx, dy) < PULL_SLOP_PX) {
+          // On iOS WebKit, calling preventDefault on the first downward touchmove
+          // prevents native rubber-band scroll from hijacking the gesture.
+          if (dy > 0 && Math.abs(dy) >= Math.abs(dx) && isPageAtTop() && e.cancelable) {
+            e.preventDefault();
+          }
           return;
         }
         if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {

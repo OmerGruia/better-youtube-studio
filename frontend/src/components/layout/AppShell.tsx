@@ -84,7 +84,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const isMobile = useIsMobile();
-  const mobileMainRef = useRef<HTMLElement | null>(null);
+  const mobileShellRef = useRef<HTMLDivElement | null>(null);
 
   const {
     state: pullState,
@@ -92,7 +92,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     progress: pullProgress,
     isDragging: isPullDragging,
   } = usePullToRefresh({
-    containerRef: mobileMainRef,
+    containerRef: mobileShellRef,
     enabled: isMobile && Boolean(onQuickRefresh),
     onRefresh: async () => {
       await onQuickRefresh?.();
@@ -248,7 +248,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             : '';
 
     return (
-      <div className="bys-mobile-shell">
+      <div ref={mobileShellRef} className="bys-mobile-shell">
         <header className="bys-mobile-topbar">
           <Text weight="semibold" maxLines={1}>
             {VIEW_TITLES[activeView]}
@@ -271,7 +271,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {banner && <div className="bys-mobile-banner">{banner}</div>}
 
-        <main ref={mobileMainRef} className="bys-mobile-main">
+        <main className="bys-mobile-main">
           <div
             className={`bys-ptr-slot ${isPullDragging ? 'is-dragging' : ''} ${pullState !== 'idle' ? `is-${pullState}` : ''}`}
             style={{ height: `${pullDistance}px` }}

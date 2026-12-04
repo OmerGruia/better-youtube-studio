@@ -207,6 +207,7 @@ class Database:
     ) -> None:
         self.db_path = db_path
         self._write_lock = threading.RLock()
+        self._local = threading.local()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema(default_youtube_api_key, default_queue_feed_source)
 
@@ -214,10 +215,15 @@ class Database:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
         return conn
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
+        existing = getattr(self._local, "tx_conn", None)
+        if existing is not None:
+            yield existing
+            return
         conn = self._connect()
         try:
             yield conn
@@ -230,8 +236,13 @@ class Database:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
+        existing = getattr(self._local, "tx_conn", None)
+        if existing is not None:
+            yield existing
+            return
         with self._write_lock:
             conn = self._connect()
+            self._local.tx_conn = conn
             try:
                 yield conn
                 conn.commit()
@@ -239,6 +250,7 @@ class Database:
                 conn.rollback()
                 raise
             finally:
+                self._local.tx_conn = None
                 conn.close()
 
     def _init_schema(

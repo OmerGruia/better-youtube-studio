@@ -445,6 +445,12 @@ class TikTokStudioProvider(DataProvider):
                     viewport={"width": 1440, "height": 900},
                     user_agent=MODERN_CHROME_UA,
                 )
+                await context.route(
+                    "**/*",
+                    lambda route: route.abort()
+                    if route.request.resource_type in ("image", "media", "font")
+                    else route.continue_(),
+                )
                 page = await context.new_page()
 
                 async def _handle_response(response: Any) -> None:

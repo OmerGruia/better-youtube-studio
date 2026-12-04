@@ -87,100 +87,101 @@ class SyncService:
             logger.info("Skipping sync persistence for deleted channel %s", channel_id)
             return 0, 0
 
-        if result.channel is not None:
-            ch = result.channel
-            self.db.upsert_channel(
-                channel_id,
-                ch.name,
-                platform=ch.platform,
-                handle=ch.handle,
-                avatar_url=ch.avatar_url,
-                add_source_type=result.provider,
-                youtube_channel_id=ch.youtube_channel_id,
-                uploads_playlist_id=ch.uploads_playlist_id,
-                subscriber_count=ch.subscriber_count,
-                total_views=ch.total_views,
-            )
-
         videos_updated = 0
         snapshots_recorded = 0
-        for v in result.videos:
-            has_views = v.views is not None
-            self.db.upsert_video(
-                video_id=v.video_id,
-                channel_id=channel_id,
-                platform=v.platform,
-                canonical_clip_id=v.canonical_clip_id,
-                title=v.title,
-                description=v.description,
-                thumbnail_url=v.thumbnail_url,
-                published_at=v.published_at,
-                duration_seconds=v.duration_seconds,
-                content_type=v.content_type,
-                views=v.views,
-                realtime_views_48h=v.realtime_views_48h,
-                realtime_views_60m=v.realtime_views_60m,
-                likes=v.likes,
-                comments=v.comments,
-                shares=v.shares,
-                saves=v.saves,
-                reach=v.reach,
-                watch_time_hours=v.watch_time_hours,
-                subs_gained=v.subs_gained,
-                subs_lost=v.subs_lost,
-                impressions=v.impressions,
-                ctr_pct=v.ctr_pct,
-                avd_seconds=v.avd_seconds,
-                avg_pct_viewed=v.avg_pct_viewed,
-                viewed_pct=v.viewed_pct,
-                swiped_away_pct=v.swiped_away_pct,
-                loop_pct=v.loop_pct,
-                source=result.provider,
-                record_snapshot=has_views,
-            )
-            videos_updated += 1
-            if has_views:
-                snapshots_recorded += 1
-            if v.historical_snapshots:
-                snapshots_recorded += self.db.upsert_historical_snapshots(
-                    v.video_id,
+        with self.db.transaction():
+            if result.channel is not None:
+                ch = result.channel
+                self.db.upsert_channel(
                     channel_id,
-                    v.historical_snapshots,
-                    source=f"{result.provider}_history",
+                    ch.name,
+                    platform=ch.platform,
+                    handle=ch.handle,
+                    avatar_url=ch.avatar_url,
+                    add_source_type=result.provider,
+                    youtube_channel_id=ch.youtube_channel_id,
+                    uploads_playlist_id=ch.uploads_playlist_id,
+                    subscriber_count=ch.subscriber_count,
+                    total_views=ch.total_views,
                 )
 
-        for d in result.daily_metrics:
-            self.db.upsert_daily_metric(
-                channel_id=channel_id,
-                video_id=d.video_id,
-                date=d.date,
-                views=d.views,
-                watch_time_hours=d.watch_time_hours,
-                subs_gained=d.subs_gained,
-                impressions=d.impressions,
-                ctr_pct=d.ctr_pct,
-                viewed_pct=d.viewed_pct,
-                avg_pct_viewed=d.avg_pct_viewed,
-            )
+            for v in result.videos:
+                has_views = v.views is not None
+                self.db.upsert_video(
+                    video_id=v.video_id,
+                    channel_id=channel_id,
+                    platform=v.platform,
+                    canonical_clip_id=v.canonical_clip_id,
+                    title=v.title,
+                    description=v.description,
+                    thumbnail_url=v.thumbnail_url,
+                    published_at=v.published_at,
+                    duration_seconds=v.duration_seconds,
+                    content_type=v.content_type,
+                    views=v.views,
+                    realtime_views_48h=v.realtime_views_48h,
+                    realtime_views_60m=v.realtime_views_60m,
+                    likes=v.likes,
+                    comments=v.comments,
+                    shares=v.shares,
+                    saves=v.saves,
+                    reach=v.reach,
+                    watch_time_hours=v.watch_time_hours,
+                    subs_gained=v.subs_gained,
+                    subs_lost=v.subs_lost,
+                    impressions=v.impressions,
+                    ctr_pct=v.ctr_pct,
+                    avd_seconds=v.avd_seconds,
+                    avg_pct_viewed=v.avg_pct_viewed,
+                    viewed_pct=v.viewed_pct,
+                    swiped_away_pct=v.swiped_away_pct,
+                    loop_pct=v.loop_pct,
+                    source=result.provider,
+                    record_snapshot=has_views,
+                )
+                videos_updated += 1
+                if has_views:
+                    snapshots_recorded += 1
+                if v.historical_snapshots:
+                    snapshots_recorded += self.db.upsert_historical_snapshots(
+                        v.video_id,
+                        channel_id,
+                        v.historical_snapshots,
+                        source=f"{result.provider}_history",
+                    )
 
-        if result.provider in ("studio_session", "tiktok_session") and result.scheduled_videos_fetched:
-            sched_platform = "tiktok" if result.provider == "tiktok_session" else "youtube"
-            self.db.replace_scheduled_videos(
-                channel_id,
-                [
-                    {
-                        "video_id": sv.video_id,
-                        "platform": sched_platform,
-                        "title": sv.title,
-                        "thumbnail_url": sv.thumbnail_url,
-                        "duration_seconds": sv.duration_seconds,
-                        "content_type": sv.content_type,
-                        "scheduled_for": sv.scheduled_for,
-                    }
-                    for sv in result.scheduled_videos
-                ],
-                platform=sched_platform,
-            )
+            for d in result.daily_metrics:
+                self.db.upsert_daily_metric(
+                    channel_id=channel_id,
+                    video_id=d.video_id,
+                    date=d.date,
+                    views=d.views,
+                    watch_time_hours=d.watch_time_hours,
+                    subs_gained=d.subs_gained,
+                    impressions=d.impressions,
+                    ctr_pct=d.ctr_pct,
+                    viewed_pct=d.viewed_pct,
+                    avg_pct_viewed=d.avg_pct_viewed,
+                )
+
+            if result.provider in ("studio_session", "tiktok_session") and result.scheduled_videos_fetched:
+                sched_platform = "tiktok" if result.provider == "tiktok_session" else "youtube"
+                self.db.replace_scheduled_videos(
+                    channel_id,
+                    [
+                        {
+                            "video_id": sv.video_id,
+                            "platform": sched_platform,
+                            "title": sv.title,
+                            "thumbnail_url": sv.thumbnail_url,
+                            "duration_seconds": sv.duration_seconds,
+                            "content_type": sv.content_type,
+                            "scheduled_for": sv.scheduled_for,
+                        }
+                        for sv in result.scheduled_videos
+                    ],
+                    platform=sched_platform,
+                )
 
         return videos_updated, snapshots_recorded
 
@@ -461,10 +462,16 @@ class SyncService:
                 else:
                     channels = self.db.list_channels()
 
-                results: list[dict[str, Any]] = []
-                for ch in channels:
-                    res = await self.sync_channel(ch, tier=tier)
-                    results.append(res)
+                if len(channels) <= 1:
+                    results = [await self.sync_channel(ch, tier=tier) for ch in channels]
+                else:
+                    sem = asyncio.Semaphore(3)
+
+                    async def _bounded_sync(ch: dict[str, Any]) -> dict[str, Any]:
+                        async with sem:
+                            return await self.sync_channel(ch, tier=tier)
+
+                    results = list(await asyncio.gather(*[_bounded_sync(ch) for ch in channels]))
                 if tier == "historical":
                     try:
                         pruned = self.db.prune_old_snapshots(keep_full_days=14)

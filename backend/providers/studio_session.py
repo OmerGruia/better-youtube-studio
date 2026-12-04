@@ -2236,6 +2236,7 @@ class StudioSessionProvider(DataProvider):
                     viewport={"width": 1440, "height": 900},
                     user_agent=MODERN_CHROME_UA,
                 )
+                await _attach_asset_blocker(context)
                 page = await context.new_page()
 
                 async def _capture(resp: Any) -> None:

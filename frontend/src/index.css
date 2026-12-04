@@ -722,6 +722,12 @@ body,
   border-bottom: 1px solid var(--color-border);
 }
 
+@media (display-mode: standalone) {
+  .bys-mobile-topbar {
+    padding-top: calc(10px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px));
+  }
+}
+
 .bys-mobile-status-chip {
   display: inline-flex;
   align-items: center;

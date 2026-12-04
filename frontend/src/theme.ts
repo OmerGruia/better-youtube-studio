@@ -34,6 +34,29 @@ export function useThemeMode() {
     } else {
       root.setAttribute('data-theme', mode);
     }
+
+    const syncThemeColor = () => {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (!meta) return;
+      const computed = getComputedStyle(root).backgroundColor.trim();
+      const resolved =
+        computed && computed !== 'rgba(0, 0, 0, 0)' && computed !== 'transparent'
+          ? computed
+          : '#0F1117';
+      meta.setAttribute('content', resolved);
+    };
+
+    syncThemeColor();
+
+    if (mode !== 'system' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    mediaQuery.addEventListener('change', syncThemeColor);
+    return () => {
+      mediaQuery.removeEventListener('change', syncThemeColor);
+    };
   }, [mode]);
 
   return { mode, setMode };

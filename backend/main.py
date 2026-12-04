@@ -104,10 +104,20 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     if index_html.exists():
 
-        @app.get("/{full_path:path}", include_in_schema=False)
+        @app.api_route(
+            "/{full_path:path}",
+            methods=["GET", "HEAD"],
+            include_in_schema=False,
+        )
         def serve_spa(full_path: str) -> FileResponse:
             if full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="API route not found")
+            if full_path in (
+                "apple-touch-icon-precomposed.png",
+                "apple-touch-icon-180x180.png",
+                "apple-touch-icon-180x180-precomposed.png",
+            ):
+                full_path = "apple-touch-icon.png"
             candidate = (static_dir / full_path).resolve()
             if (
                 full_path

@@ -468,5 +468,92 @@ def test_video_min_published_date_cap_and_null_sort_order(db: Database) -> None:
     assert [v.video_id for v in capped] == ["v_new"]
 
 
+def test_views_24h_breakdown_respects_min_published_date_and_sorts(db: Database) -> None:
+    db.upsert_channel("ch_bd", "Breakdown Channel", platform="youtube")
+    now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+    def _snap(video_id: str, captured_at: str, views: int) -> None:
+        with db.connection() as conn:
+            conn.execute(
+                "INSERT INTO video_snapshots (video_id, channel_id, captured_at, source, views) VALUES (?, ?, ?, ?, ?)",
+                (video_id, "ch_bd", captured_at, "studio_session", views),
+            )
+
+    # Pre-cutoff video that gained 500 views in last 24h -> excluded once video_min_published_date is set
+    db.upsert_video(
+        video_id="v_pre_cap",
+        channel_id="ch_bd",
+        title="Pre-Cap Catalog",
+        published_at="2026-10-15T12:00:00+00:00",
+        content_type="short",
+        views=1500,
+        record_snapshot=False,
+    )
+    _snap("v_pre_cap", (now - timedelta(hours=30)).isoformat(), 1000)
+    _snap("v_pre_cap", (now - timedelta(hours=1)).isoformat(), 1500)
+
+    # Dateless video with 24h gain -> excluded once video_min_published_date is set
+    db.upsert_video(
+        video_id="v_nodate_bd",
+        channel_id="ch_bd",
+        title="Dateless Video",
+        published_at=None,
+        content_type="short",
+        views=400,
+        record_snapshot=False,
+    )
+    _snap("v_nodate_bd", (now - timedelta(hours=30)).isoformat(), 300)
+    _snap("v_nodate_bd", (now - timedelta(hours=1)).isoformat(), 400)
+
+    # Eligible video A: gained 75 views in 24h
+    db.upsert_video(
+        video_id="v_a",
+        channel_id="ch_bd",
+        title="Video A",
+        published_at="2026-11-20T12:00:00+00:00",
+        content_type="short",
+        views=275,
+        record_snapshot=False,
+    )
+    _snap("v_a", (now - timedelta(hours=26)).isoformat(), 200)
+    _snap("v_a", (now - timedelta(hours=1)).isoformat(), 275)
+
+    # Eligible video B: published within last 24h, 25 views
+    db.upsert_video(
+        video_id="v_b",
+        channel_id="ch_bd",
+        title="Video B",
+        published_at=(now - timedelta(hours=5)).isoformat(),
+        content_type="long_form",
+        views=25,
+        record_snapshot=False,
+    )
+
+    # Eligible video C: 0 views gained in 24h -> omitted from breakdown
+    db.upsert_video(
+        video_id="v_zero",
+        channel_id="ch_bd",
+        title="Flat Video",
+        published_at="2026-11-18T12:00:00+00:00",
+        content_type="short",
+        views=100,
+        record_snapshot=False,
+    )
+    _snap("v_zero", (now - timedelta(hours=30)).isoformat(), 100)
+    _snap("v_zero", (now - timedelta(hours=1)).isoformat(), 100)
+
+    db.update_settings({"video_min_published_date": "2026-11-01"})
+    ov = get_overview(db, channel_id="ch_bd", date_range="28d", now=now)
+
+    assert ov.kpis.views_last_24h == 100
+    assert [item.video_id for item in ov.views_24h_breakdown] == ["v_a", "v_b"]
+    assert sum(item.views_gained_24h for item in ov.views_24h_breakdown) == ov.kpis.views_last_24h
+    assert ov.views_24h_breakdown[0].views_gained_24h == 75
+    assert ov.views_24h_breakdown[0].share_pct == 75.0
+    assert ov.views_24h_breakdown[1].views_gained_24h == 25
+    assert ov.views_24h_breakdown[1].share_pct == 25.0
+
+
+
 
 

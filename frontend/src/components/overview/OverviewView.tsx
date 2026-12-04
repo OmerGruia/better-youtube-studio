@@ -4,9 +4,11 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
+import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
@@ -50,9 +52,12 @@ import {
 import {
   formatCompactNumber,
   formatDuration,
+  formatExactNumber,
   formatOutlier,
   formatPercent,
+  formatShortDate,
   formatSignedCompact,
+  formatSignedExact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
@@ -129,6 +134,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
   const [heartError, setHeartError] = useState<string | null>(null);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
 
   const visibilityMap = useMemo(() => {
     const saved = layoutQuery.data?.widgets ?? [];
@@ -212,6 +218,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }
 
   const kpis = data?.kpis;
+  const breakdown = data?.views_24h_breakdown ?? [];
+  const totalViews24h = kpis?.views_last_24h ?? 0;
   const trends = data?.daily_trends ?? [];
   const minRateViews = kpis?.rate_metrics_min_views ?? 100;
   const excludedLowViewCount = kpis?.rate_metrics_excluded_count ?? 0;
@@ -260,9 +268,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     {
       id: 'kpi_metric_views_24h',
       label: 'Views (24h)',
-      value: formatCompactNumber(kpis?.views_last_24h ?? 0),
-      sub: 'Last 24 hours',
+      value: formatCompactNumber(totalViews24h),
+      sub:
+        breakdown.length > 0
+          ? `${breakdown.length} video${breakdown.length === 1 ? '' : 's'} · View breakdown`
+          : 'Last 24 hours · View breakdown',
       tooltip: METRIC_TOOLTIPS.views24h,
+      onClick: () => setBreakdownOpen(true),
     },
     {
       id: 'kpi_metric_watch_hours',
@@ -412,22 +424,38 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             } as React.CSSProperties
           }
         >
-          {visibleKpiCells.map((cell) => (
-            <div key={cell.id} className="bys-stat-cell">
-              <div className="bys-stat-label">
-                {cell.tooltip ? (
-                  <Tooltip content={cell.tooltip}>
-                    <span className="bys-help-underline">{cell.label}</span>
-                  </Tooltip>
-                ) : (
-                  <span>{cell.label}</span>
-                )}
-                {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
+          {visibleKpiCells.map((cell) => {
+            const content = (
+              <>
+                <div className="bys-stat-label">
+                  {cell.tooltip ? (
+                    <Tooltip content={cell.tooltip}>
+                      <span className="bys-help-underline">{cell.label}</span>
+                    </Tooltip>
+                  ) : (
+                    <span>{cell.label}</span>
+                  )}
+                  {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
+                </div>
+                <div className="bys-stat-value">{cell.value}</div>
+                <div className="bys-stat-sub">{cell.sub}</div>
+              </>
+            );
+            return cell.onClick ? (
+              <button
+                key={cell.id}
+                type="button"
+                className="bys-stat-cell bys-stat-cell-btn"
+                onClick={cell.onClick}
+              >
+                {content}
+              </button>
+            ) : (
+              <div key={cell.id} className="bys-stat-cell">
+                {content}
               </div>
-              <div className="bys-stat-value">{cell.value}</div>
-              <div className="bys-stat-sub">{cell.sub}</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -774,6 +802,88 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
       )}
+      <Drawer
+        isOpen={breakdownOpen}
+        onOpenChange={setBreakdownOpen}
+        side="end"
+        width={520}
+        padding={5}
+        label="Views (24h) Breakdown"
+      >
+        <Layout
+          height="fill"
+          header={
+            <DrawerHeader
+              title="Views (24h) Breakdown"
+              subtitle={
+                breakdown.length > 0
+                  ? `${formatExactNumber(totalViews24h)} views gained across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
+                  : 'Last 24 hours'
+              }
+              hasDivider
+              onOpenChange={setBreakdownOpen}
+            />
+          }
+          content={
+            <LayoutContent>
+              <div style={{ paddingTop: 12, paddingBottom: 16 }}>
+                {breakdown.length === 0 ? (
+                  <EmptyState
+                    isCompact
+                    title="No views gained in the last 24 hours"
+                    description="Videos that gain views or are published within the last 24 hours will appear here."
+                  />
+                ) : (
+                  <div className="bys-list">
+                    {breakdown.map((item) => {
+                      const isYouTube = item.platform === 'youtube';
+                      const thumbSrc =
+                        item.thumbnail_url ||
+                        (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
+                      return (
+                        <button
+                          key={item.video_id}
+                          type="button"
+                          className="bys-list-row-btn"
+                          onClick={() => {
+                            setBreakdownOpen(false);
+                            onSelectVideo(item.video_id);
+                          }}
+                        >
+                          <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
+                            {thumbSrc ? (
+                              <img src={thumbSrc} alt="" className="bys-thumb" />
+                            ) : (
+                              <div className="bys-thumb" aria-hidden="true" />
+                            )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+                                {item.title}
+                              </div>
+                              <Text type="supporting" color="secondary" size="xsm">
+                                {formatShortDate(item.published_at)}
+                              </Text>
+                            </div>
+                          </HStack>
+
+                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                              {formatSignedExact(item.views_gained_24h)}
+                            </div>
+                            <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
+                              {formatPercent(item.share_pct, 1)}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </LayoutContent>
+          }
+        />
+      </Drawer>
     </VStack>
   );
 };

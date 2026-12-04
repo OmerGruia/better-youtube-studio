@@ -201,11 +201,24 @@ export interface DailyTrendPoint {
   viewed_pct: number | null;
 }
 
+export interface Views24hBreakdownItem {
+  video_id: string;
+  title: string;
+  thumbnail_url: string | null;
+  published_at: string | null;
+  content_type: string;
+  platform: PlatformType;
+  views_gained_24h: number;
+  current_views: number;
+  share_pct: number;
+}
+
 export interface OverviewResponse {
   kpis: KpiSummary;
   daily_trends: DailyTrendPoint[];
   live_watchlist: VideoRow[];
   top_performers: VideoRow[];
+  views_24h_breakdown?: Views24hBreakdownItem[];
 }
 
 export interface ExperimentVariant {

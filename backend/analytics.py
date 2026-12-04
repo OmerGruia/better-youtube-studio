@@ -30,6 +30,7 @@ from backend.models import (
     VelocityMilestones,
     VideoDetailOut,
     VideoRowOut,
+    Views24hBreakdownItem,
     YppChannelProgressOut,
 )
 
@@ -660,18 +661,22 @@ def _build_platform_breakdown(
     return sorted(by_plat.values(), key=lambda x: order.get(x.platform, 99))
 
 
-def _compute_views_last_24h(
+def _compute_views_last_24h_breakdown(
     db: Database,
     *,
     channel_id: str | None = None,
     platform: PlatformFilter = "all",
     content_type: ContentFilter = "all",
     now: datetime,
-) -> int:
-    """Compute views gained in the last 24 hours across matching videos (independent of date_range)."""
+) -> tuple[int, list[Views24hBreakdownItem]]:
+    """Compute views gained in the last 24 hours and per-video breakdown (independent of date_range)."""
     cutoff_24h = now - timedelta(hours=24)
     cutoff_iso = cutoff_24h.isoformat()
     now_iso = now.isoformat()
+
+    settings = db.get_settings()
+    min_pub_raw = str(settings.get("video_min_published_date", "") or "").strip()
+    min_pub_cutoff = parse_iso_dt(f"{min_pub_raw}T00:00:00+00:00") if min_pub_raw else None
 
     where_parts: list[str] = []
     params: list[Any] = []
@@ -689,7 +694,14 @@ def _compute_views_last_24h(
     with db.connection() as conn:
         video_rows = conn.execute(
             f"""
-            SELECT v.video_id, v.views, v.published_at
+            SELECT
+                v.video_id,
+                v.title,
+                v.thumbnail_url,
+                v.published_at,
+                v.content_type,
+                v.views,
+                COALESCE(c.platform, v.platform, 'youtube') AS resolved_platform
             FROM videos v
             JOIN channels c ON c.id = v.channel_id
             {where_sql}
@@ -697,10 +709,17 @@ def _compute_views_last_24h(
             params,
         ).fetchall()
 
-        if not video_rows:
-            return 0
+        filtered_rows: list[tuple[Any, datetime | None]] = []
+        for row in video_rows:
+            pub_dt = parse_iso_dt(row["published_at"])
+            if min_pub_cutoff is not None and (pub_dt is None or pub_dt < min_pub_cutoff):
+                continue
+            filtered_rows.append((row, pub_dt))
 
-        video_ids = [r["video_id"] for r in video_rows]
+        if not filtered_rows:
+            return 0, []
+
+        video_ids = [r["video_id"] for r, _ in filtered_rows]
         snap_stats: dict[str, tuple[int | None, int | None, int | None]] = {}
         chunk_size = 500
         for start in range(0, len(video_ids), chunk_size):
@@ -728,20 +747,60 @@ def _compute_views_last_24h(
                 )
 
     total_24h = 0
-    for row in video_rows:
+    contributors: list[tuple[Any, int, int]] = []
+    for row, pub_dt in filtered_rows:
         vid = row["video_id"]
         v_views = int(row["views"] or 0)
-        max_before, max_after, min_after = snap_stats.get(vid, (None, None, None))
-        current_views = max(v_views, int(max_after or 0))
-        pub_dt = parse_iso_dt(row["published_at"])
+        max_before, _max_after, min_after = snap_stats.get(vid, (None, None, None))
+        current_views = max(v_views, int(_max_after or 0))
 
+        delta = 0
         if pub_dt is not None and cutoff_24h <= pub_dt <= now:
-            total_24h += max(0, current_views)
+            delta = max(0, current_views)
         elif max_before is not None:
-            total_24h += max(0, current_views - int(max_before))
+            delta = max(0, current_views - int(max_before))
         elif min_after is not None:
-            total_24h += max(0, current_views - int(min_after))
+            delta = max(0, current_views - int(min_after))
 
+        if delta > 0:
+            total_24h += delta
+            contributors.append((row, delta, current_views))
+
+    contributors.sort(key=lambda item: (item[1], item[2], item[0]["video_id"]), reverse=True)
+    breakdown = [
+        Views24hBreakdownItem(
+            video_id=row["video_id"],
+            title=row["title"],
+            thumbnail_url=row["thumbnail_url"],
+            published_at=row["published_at"],
+            content_type=row["content_type"] or "short",
+            platform=(row["resolved_platform"] or "youtube"),  # type: ignore[arg-type]
+            views_gained_24h=delta,
+            current_views=current_views,
+            share_pct=round((delta / total_24h) * 100.0, 1) if total_24h > 0 else 0.0,
+        )
+        for row, delta, current_views in contributors
+    ]
+
+    return total_24h, breakdown
+
+
+def _compute_views_last_24h(
+    db: Database,
+    *,
+    channel_id: str | None = None,
+    platform: PlatformFilter = "all",
+    content_type: ContentFilter = "all",
+    now: datetime,
+) -> int:
+    """Compute views gained in the last 24 hours across matching videos (independent of date_range)."""
+    total_24h, _ = _compute_views_last_24h_breakdown(
+        db,
+        channel_id=channel_id,
+        platform=platform,
+        content_type=content_type,
+        now=now,
+    )
     return total_24h
 
 
@@ -779,7 +838,7 @@ def get_overview(
     min_views = _get_min_views_for_rate_metrics(db)
     rate_videos = _filter_rate_qualified(videos, min_views)
 
-    views_last_24h = _compute_views_last_24h(
+    views_last_24h, views_24h_breakdown = _compute_views_last_24h_breakdown(
         db,
         channel_id=channel_id,
         platform=platform,
@@ -967,6 +1026,7 @@ def get_overview(
         daily_trends=daily_trends,
         live_watchlist=live_watchlist[:12],
         top_performers=top_performers,
+        views_24h_breakdown=views_24h_breakdown,
     )
 
 

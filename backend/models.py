@@ -244,11 +244,24 @@ class DailyTrendPoint(BaseModel):
     viewed_pct: float | None = None
 
 
+class Views24hBreakdownItem(BaseModel):
+    video_id: str
+    title: str
+    thumbnail_url: str | None = None
+    published_at: str | None = None
+    content_type: str = "short"
+    platform: PlatformType = "youtube"
+    views_gained_24h: int = 0
+    current_views: int = 0
+    share_pct: float = 0.0
+
+
 class OverviewResponse(BaseModel):
     kpis: KpiSummary
     daily_trends: list[DailyTrendPoint] = Field(default_factory=list)
     live_watchlist: list[VideoRowOut] = Field(default_factory=list)
     top_performers: list[VideoRowOut] = Field(default_factory=list)
+    views_24h_breakdown: list[Views24hBreakdownItem] = Field(default_factory=list)
 
 
 class ExperimentVariantOut(BaseModel):

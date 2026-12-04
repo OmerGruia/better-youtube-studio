@@ -351,3 +351,87 @@ def test_persist_provider_result_skips_deleted_channel(db: Database) -> None:
         assert conn.execute("SELECT 1 FROM videos WHERE video_id = ?", ("v_gone",)).fetchone() is None
 
 
+def test_overview_views_last_24h(db: Database) -> None:
+    now = datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch_24h", "24h Test Channel", add_source_type="studio_session")
+
+    def _insert_snap(video_id: str, captured_at: str, views: int, source: str = "studio_session") -> None:
+        with db.connection() as conn:
+            conn.execute(
+                "INSERT INTO video_snapshots (video_id, channel_id, captured_at, source, views) VALUES (?, ?, ?, ?, ?)",
+                (video_id, "ch_24h", captured_at, source, views),
+            )
+
+    # 1. Video published within last 24h -> all views count (even if first snapshot was higher than 0)
+    db.upsert_video(
+        video_id="v_fresh",
+        channel_id="ch_24h",
+        title="Fresh Short",
+        published_at=(now - timedelta(hours=4)).isoformat(),
+        content_type="short",
+        views=350,
+        record_snapshot=False,
+    )
+    _insert_snap("v_fresh", (now - timedelta(hours=2)).isoformat(), 200)
+    _insert_snap("v_fresh", (now - timedelta(minutes=10)).isoformat(), 350)
+
+    # 2. Older video (outside 7d date_range!) with pre-24h snapshots including a sawtooth dip
+    db.upsert_video(
+        video_id="v_catalog",
+        channel_id="ch_24h",
+        title="Catalog Short",
+        published_at=(now - timedelta(days=40)).isoformat(),
+        content_type="short",
+        views=1500,
+        record_snapshot=False,
+    )
+    _insert_snap(
+        "v_catalog",
+        (now - timedelta(hours=26)).isoformat(),
+        1200,
+        source="studio_session_history",
+    )
+    # Lagging lower snapshot before cutoff must not inflate 24h delta
+    _insert_snap(
+        "v_catalog",
+        (now - timedelta(hours=24, minutes=5)).isoformat(),
+        1150,
+        source="studio_session",
+    )
+    _insert_snap(
+        "v_catalog",
+        (now - timedelta(hours=1)).isoformat(),
+        1500,
+        source="studio_session",
+    )
+
+    # 3. Long-form video with views gained only inside 24h (no pre-24h baseline)
+    db.upsert_video(
+        video_id="v_long",
+        channel_id="ch_24h",
+        title="Long Video",
+        published_at=(now - timedelta(days=10)).isoformat(),
+        content_type="long_form",
+        views=580,
+        record_snapshot=False,
+    )
+    _insert_snap("v_long", (now - timedelta(hours=12)).isoformat(), 500)
+    _insert_snap("v_long", (now - timedelta(hours=1)).isoformat(), 580)
+
+    # All content types, even with date_range='7d' (catalog video still contributes its 300 24h views)
+    ov_all = get_overview(db, channel_id="ch_24h", date_range="7d", now=now)
+    assert ov_all.kpis.views_last_24h == 350 + 300 + 80
+
+    # Content type filter applies to views_last_24h
+    ov_shorts = get_overview(
+        db, channel_id="ch_24h", content_type="short", date_range="7d", now=now
+    )
+    assert ov_shorts.kpis.views_last_24h == 350 + 300
+
+    ov_long = get_overview(
+        db, channel_id="ch_24h", content_type="long_form", date_range="7d", now=now
+    )
+    assert ov_long.kpis.views_last_24h == 80
+
+
+

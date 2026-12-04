@@ -213,6 +213,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       tooltip: undefined,
     },
     {
+      label: 'Views (24h)',
+      value: formatCompactNumber(kpis?.views_last_24h ?? 0),
+      sub: 'Last 24 hours',
+      tooltip: METRIC_TOOLTIPS.views24h,
+    },
+    {
       label: 'Watch Hours',
       value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
       sub: 'Total watch time',

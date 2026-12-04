@@ -131,6 +131,7 @@ export interface PlatformSummary {
 
 export interface KpiSummary {
   total_views: number;
+  views_last_24h?: number;
   total_watch_hours: number;
   total_subs_gained: number;
   total_subscribers: number | null;

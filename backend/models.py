@@ -174,6 +174,7 @@ class PlatformSummaryOut(BaseModel):
 
 class KpiSummary(BaseModel):
     total_views: int = 0
+    views_last_24h: int = 0
     total_watch_hours: float = 0.0
     total_subs_gained: int = 0
     total_subscribers: int | None = None

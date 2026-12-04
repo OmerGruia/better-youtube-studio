@@ -1,4 +1,5 @@
 export const METRIC_TOOLTIPS = {
+  views24h: 'Views (24h) — views gained across matching videos in the last 24 hours',
   vvsa: 'Viewed vs. Swiped Away — % of Shorts viewers who stayed to watch',
   swipedAway: 'Swiped Away — % of Shorts viewers who swiped past immediately',
   ctr: 'Click-Through Rate — % of thumbnail impressions that resulted in a view',

@@ -68,7 +68,7 @@ body,
 /* Hairline unified KPI stat bar */
 .bys-stat-strip {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   border: 1px solid var(--color-border);
   border-radius: var(--radius-container);
   background-color: var(--color-background-card);
@@ -77,7 +77,7 @@ body,
 
 @media (max-width: 1120px) {
   .bys-stat-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -145,8 +145,14 @@ body,
     border-right: none;
   }
 
-  .bys-stat-strip .bys-stat-cell:nth-last-child(-n + 2) {
+  .bys-stat-strip .bys-stat-cell:nth-child(odd):nth-last-child(2),
+  .bys-stat-strip .bys-stat-cell:last-child {
     border-bottom: none;
+  }
+
+  .bys-stat-strip .bys-stat-cell:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    border-right: none;
   }
 }
 

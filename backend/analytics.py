@@ -655,6 +655,91 @@ def _build_platform_breakdown(
     return sorted(by_plat.values(), key=lambda x: order.get(x.platform, 99))
 
 
+def _compute_views_last_24h(
+    db: Database,
+    *,
+    channel_id: str | None = None,
+    platform: PlatformFilter = "all",
+    content_type: ContentFilter = "all",
+    now: datetime,
+) -> int:
+    """Compute views gained in the last 24 hours across matching videos (independent of date_range)."""
+    cutoff_24h = now - timedelta(hours=24)
+    cutoff_iso = cutoff_24h.isoformat()
+    now_iso = now.isoformat()
+
+    where_parts: list[str] = []
+    params: list[Any] = []
+    if channel_id and channel_id != "all":
+        where_parts.append("v.channel_id = ?")
+        params.append(channel_id)
+    if platform != "all":
+        where_parts.append("COALESCE(c.platform, v.platform, 'youtube') = ?")
+        params.append(platform)
+    if content_type != "all":
+        where_parts.append("v.content_type = ?")
+        params.append(content_type)
+
+    where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+    with db.connection() as conn:
+        video_rows = conn.execute(
+            f"""
+            SELECT v.video_id, v.views, v.published_at
+            FROM videos v
+            JOIN channels c ON c.id = v.channel_id
+            {where_sql}
+            """,
+            params,
+        ).fetchall()
+
+        if not video_rows:
+            return 0
+
+        video_ids = [r["video_id"] for r in video_rows]
+        snap_stats: dict[str, tuple[int | None, int | None, int | None]] = {}
+        chunk_size = 500
+        for start in range(0, len(video_ids), chunk_size):
+            chunk = video_ids[start : start + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            agg_rows = conn.execute(
+                f"""
+                SELECT
+                    video_id,
+                    MAX(CASE WHEN captured_at <= ? THEN views END) AS max_before,
+                    MAX(CASE WHEN captured_at >  ? THEN views END) AS max_after,
+                    MIN(CASE WHEN captured_at >  ? THEN views END) AS min_after
+                FROM video_snapshots
+                WHERE video_id IN ({placeholders})
+                  AND captured_at <= ?
+                GROUP BY video_id
+                """,
+                [cutoff_iso, cutoff_iso, cutoff_iso, *chunk, now_iso],
+            ).fetchall()
+            for r in agg_rows:
+                snap_stats[r["video_id"]] = (
+                    r["max_before"],
+                    r["max_after"],
+                    r["min_after"],
+                )
+
+    total_24h = 0
+    for row in video_rows:
+        vid = row["video_id"]
+        v_views = int(row["views"] or 0)
+        max_before, max_after, min_after = snap_stats.get(vid, (None, None, None))
+        current_views = max(v_views, int(max_after or 0))
+        pub_dt = parse_iso_dt(row["published_at"])
+
+        if pub_dt is not None and cutoff_24h <= pub_dt <= now:
+            total_24h += max(0, current_views)
+        elif max_before is not None:
+            total_24h += max(0, current_views - int(max_before))
+        elif min_after is not None:
+            total_24h += max(0, current_views - int(min_after))
+
+    return total_24h
+
+
 def get_overview(
     db: Database,
     *,
@@ -689,8 +774,17 @@ def get_overview(
     min_views = _get_min_views_for_rate_metrics(db)
     rate_videos = _filter_rate_qualified(videos, min_views)
 
+    views_last_24h = _compute_views_last_24h(
+        db,
+        channel_id=channel_id,
+        platform=platform,
+        content_type=content_type,
+        now=ref_now,
+    )
+
     kpis = KpiSummary(
         total_views=sum(v.views for v in videos),
+        views_last_24h=views_last_24h,
         total_watch_hours=round(sum(v.watch_time_hours for v in videos), 2),
         total_subs_gained=sum(v.subs_gained for v in videos),
         total_subscribers=total_subscribers,

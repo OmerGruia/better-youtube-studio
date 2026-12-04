@@ -362,6 +362,7 @@ class SettingsOut(BaseModel):
     outlier_breakout_threshold: float = 1.8
     outlier_flatlined_threshold: float = 0.5
     min_views_for_rate_metrics: int = 100
+    video_min_published_date: str = ""
     default_channel_id: str = ""
 
 
@@ -376,6 +377,7 @@ class SettingsUpdateRequest(BaseModel):
     outlier_breakout_threshold: float | None = Field(default=None, ge=1.1, le=10.0)
     outlier_flatlined_threshold: float | None = Field(default=None, ge=0.05, le=0.95)
     min_views_for_rate_metrics: int | None = Field(default=None, ge=0, le=100000)
+    video_min_published_date: str | None = None
     default_channel_id: str | None = None
 
 

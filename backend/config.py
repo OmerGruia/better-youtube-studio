@@ -88,6 +88,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "outlier_breakout_threshold": "1.8",
     "outlier_flatlined_threshold": "0.5",
     "min_views_for_rate_metrics": "100",
+    "video_min_published_date": "",
     "default_channel_id": "",
     "overview_layout_json": "",
 }

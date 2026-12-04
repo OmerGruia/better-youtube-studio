@@ -57,6 +57,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [breakoutTh, setBreakoutTh] = useState(1.8);
   const [flatlinedTh, setFlatlinedTh] = useState(0.5);
   const [minRateViews, setMinRateViews] = useState(100);
+  const [minPublishedDate, setMinPublishedDate] = useState('');
   const [defaultChannelId, setDefaultChannelId] = useState('');
 
   const [saving, setSaving] = useState(false);
@@ -82,6 +83,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setBreakoutTh(settings.outlier_breakout_threshold);
     setFlatlinedTh(settings.outlier_flatlined_threshold);
     setMinRateViews(settings.min_views_for_rate_metrics ?? 100);
+    setMinPublishedDate(settings.video_min_published_date ?? '');
     setDefaultChannelId(settings.default_channel_id ?? '');
   }, [settings]);
 
@@ -100,6 +102,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         outlier_breakout_threshold: Number(breakoutTh),
         outlier_flatlined_threshold: Number(flatlinedTh),
         min_views_for_rate_metrics: Math.max(0, Math.round(Number(minRateViews) || 0)),
+        video_min_published_date: minPublishedDate.trim(),
         default_channel_id: defaultChannelId,
       });
       setApiKeyInput('');
@@ -714,6 +717,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }}
                 options={defaultChannelOptions}
                 description="Selected automatically on dashboard load"
+              />
+            </div>
+
+            <div className="bys-form-grid-4">
+              <TextInput
+                label="Show Videos Published After"
+                size="sm"
+                placeholder="YYYY-MM-DD"
+                value={minPublishedDate}
+                onChange={setMinPublishedDate}
+                description="Hide older videos across views & analytics (clear to show all)"
               />
             </div>
           </VStack>

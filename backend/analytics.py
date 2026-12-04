@@ -417,6 +417,8 @@ def get_enriched_videos(
     breakout_th = float(settings.get("outlier_breakout_threshold", "1.8") or 1.8)
     breakout_min_views = int(float(settings.get("outlier_breakout_min_views", "300") or 300))
     flatlined_th = float(settings.get("outlier_flatlined_threshold", "0.5") or 0.5)
+    min_pub_raw = str(settings.get("video_min_published_date", "") or "").strip()
+    min_pub_cutoff = parse_iso_dt(f"{min_pub_raw}T00:00:00+00:00") if min_pub_raw else None
 
     with db.connection() as conn:
         all_rows = [
@@ -426,7 +428,7 @@ def get_enriched_videos(
                 SELECT v.*, c.name AS channel_name, COALESCE(c.platform, v.platform, 'youtube') AS resolved_platform
                 FROM videos v
                 JOIN channels c ON c.id = v.channel_id
-                ORDER BY COALESCE(v.published_at, v.created_at) DESC
+                ORDER BY (v.published_at IS NULL) ASC, COALESCE(v.published_at, v.created_at) DESC
                 """
             ).fetchall()
         ]
@@ -447,8 +449,11 @@ def get_enriched_videos(
             continue
         if content_type != "all" and row["content_type"] != content_type:
             continue
+        pub = parse_iso_dt(row.get("published_at"))
+        if min_pub_cutoff is not None:
+            if pub is None or pub < min_pub_cutoff:
+                continue
         if cutoff is not None:
-            pub = parse_iso_dt(row.get("published_at"))
             if pub is not None and pub < cutoff:
                 continue
         if search_lower:

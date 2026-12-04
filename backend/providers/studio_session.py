@@ -1736,6 +1736,12 @@ class StudioSessionProvider(DataProvider):
                     channel["id"],
                     expected_youtube_channel_id=uc_id,
                 )
+                # Drop dateless stub rows emitted only by yta_web/join for ancient videos outside list_creator_videos
+                videos = [
+                    v
+                    for v in videos
+                    if not (v.published_at is None and (not v.title or v.title == v.video_id))
+                ]
                 scheduled_videos = extract_scheduled_videos_from_payloads(
                     captured_payloads, channel["id"]
                 )

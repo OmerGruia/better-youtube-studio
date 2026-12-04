@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -75,6 +76,7 @@ def _serialize_settings(raw: dict[str, str]) -> SettingsOut:
             if not str(raw.get("min_views_for_rate_metrics", "")).strip()
             else max(0, int(raw["min_views_for_rate_metrics"]))
         ),
+        video_min_published_date=raw.get("video_min_published_date", "").strip(),
         default_channel_id=raw.get("default_channel_id", "").strip(),
     )
 
@@ -95,6 +97,15 @@ def update_settings(
     data = payload.model_dump(exclude_none=True)
     for key, val in data.items():
         updates[key] = str(val).strip() if isinstance(val, str) else str(val)
+
+    if "video_min_published_date" in updates and updates["video_min_published_date"]:
+        try:
+            datetime.strptime(updates["video_min_published_date"], "%Y-%m-%d")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="video_min_published_date must be YYYY-MM-DD or empty.",
+            ) from exc
 
     if "queue_feed_source" in updates and updates["queue_feed_source"]:
         try:

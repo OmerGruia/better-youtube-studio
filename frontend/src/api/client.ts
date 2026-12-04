@@ -280,6 +280,7 @@ export const api = {
     outlier_breakout_threshold: number;
     outlier_flatlined_threshold: number;
     min_views_for_rate_metrics: number;
+    video_min_published_date: string;
     default_channel_id: string;
   }>) =>
     requestJson<AppSettings>('/api/settings', {

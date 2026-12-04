@@ -434,4 +434,39 @@ def test_overview_views_last_24h(db: Database) -> None:
     assert ov_long.kpis.views_last_24h == 80
 
 
+def test_video_min_published_date_cap_and_null_sort_order(db: Database) -> None:
+    db.upsert_channel("ch_cap", "Cap Channel")
+    db.upsert_video(
+        video_id="v_old",
+        channel_id="ch_cap",
+        title="Old Video",
+        published_at="2026-10-15T12:00:00+00:00",
+        views=500,
+    )
+    db.upsert_video(
+        video_id="v_new",
+        channel_id="ch_cap",
+        title="New Video",
+        published_at="2026-11-10T12:00:00+00:00",
+        views=400,
+    )
+    db.upsert_video(
+        video_id="v_nodate",
+        channel_id="ch_cap",
+        title="Dateless Video",
+        published_at=None,
+        views=300,
+    )
+
+    # Without cap: dateless video sorts LAST, not first
+    all_vids = get_enriched_videos(db, channel_id="ch_cap", date_range="all")
+    assert [v.video_id for v in all_vids] == ["v_new", "v_old", "v_nodate"]
+
+    # With editable Nov 1 2026 cap: only videos on/after 2026-11-01 appear
+    db.update_settings({"video_min_published_date": "2026-11-01"})
+    capped = get_enriched_videos(db, channel_id="ch_cap", date_range="all")
+    assert [v.video_id for v in capped] == ["v_new"]
+
+
+
 

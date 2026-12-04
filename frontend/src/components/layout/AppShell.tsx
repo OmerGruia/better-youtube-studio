@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppShell as AstryxAppShell } from '@astryxdesign/core/AppShell';
 import {
   SideNav,
@@ -22,11 +22,13 @@ import {
   MessageSquare,
   Monitor,
   Moon,
+  RefreshCw,
   Settings,
   Sun,
 } from 'lucide-react';
 import type { NavView, SyncStatus } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { formatRelativeTime } from '../../utils/format';
 
 interface AppShellProps {
@@ -38,6 +40,7 @@ interface AppShellProps {
   onChangeThemeMode: (mode: ThemeMode) => void;
   syncStatus?: SyncStatus;
   isSyncing?: boolean;
+  onQuickRefresh?: () => Promise<void> | void;
   banner?: React.ReactNode;
   topBar: React.ReactNode;
   mobileDock?: React.ReactNode;
@@ -74,12 +77,27 @@ export const AppShell: React.FC<AppShellProps> = ({
   onChangeThemeMode,
   syncStatus,
   isSyncing = false,
+  onQuickRefresh,
   banner,
   topBar,
   mobileDock,
   children,
 }) => {
   const isMobile = useIsMobile();
+  const mobileMainRef = useRef<HTMLElement | null>(null);
+
+  const {
+    state: pullState,
+    pullDistance,
+    progress: pullProgress,
+    isDragging: isPullDragging,
+  } = usePullToRefresh({
+    containerRef: mobileMainRef,
+    enabled: isMobile && Boolean(onQuickRefresh),
+    onRefresh: async () => {
+      await onQuickRefresh?.();
+    },
+  });
 
   useEffect(() => {
     if (isMobile) {
@@ -220,6 +238,15 @@ export const AppShell: React.FC<AppShellProps> = ({
       return rel === 'Just now' ? 'Synced just now' : `Synced ${rel}`;
     })();
 
+    const pullLabel =
+      pullState === 'refreshing'
+        ? 'Refreshing…'
+        : pullState === 'ready'
+          ? 'Release to refresh'
+          : pullState === 'pulling'
+            ? 'Pull to refresh'
+            : '';
+
     return (
       <div className="bys-mobile-shell">
         <header className="bys-mobile-topbar">
@@ -244,7 +271,36 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {banner && <div className="bys-mobile-banner">{banner}</div>}
 
-        <main className="bys-mobile-main">
+        <main ref={mobileMainRef} className="bys-mobile-main">
+          <div
+            className={`bys-ptr-slot ${isPullDragging ? 'is-dragging' : ''} ${pullState !== 'idle' ? `is-${pullState}` : ''}`}
+            style={{ height: `${pullDistance}px` }}
+            aria-live="polite"
+            aria-hidden={pullState === 'idle'}
+          >
+            {pullState !== 'idle' && (
+              <div
+                className="bys-ptr-pill"
+                style={{
+                  opacity: pullState === 'refreshing' ? 1 : Math.min(1, pullProgress * 1.15),
+                  transform: `scale(${pullState === 'refreshing' ? 1 : 0.9 + pullProgress * 0.1})`,
+                }}
+              >
+                <RefreshCw
+                  size={14}
+                  strokeWidth={2}
+                  className={pullState === 'refreshing' ? 'bys-spin' : undefined}
+                  style={
+                    pullState === 'refreshing'
+                      ? undefined
+                      : { transform: `rotate(${Math.round(pullProgress * 180)}deg)` }
+                  }
+                  aria-hidden="true"
+                />
+                <span>{pullLabel}</span>
+              </div>
+            )}
+          </div>
           <div className="bys-page bys-page-mobile">{children}</div>
         </main>
 

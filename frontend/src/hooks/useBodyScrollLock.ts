@@ -3,6 +3,10 @@ import { useEffect } from 'react';
 let lockCount = 0;
 let savedOverflow = '';
 
+export function isBodyScrollLocked(): boolean {
+  return lockCount > 0;
+}
+
 export function useBodyScrollLock(locked: boolean): void {
   useEffect(() => {
     if (!locked || typeof document === 'undefined') return;

@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -38,6 +39,7 @@ interface AppProps {
 
 export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const showToast = useToast();
+  const queryClient = useQueryClient();
   const [activeView, setActiveView] = useState<NavView>('overview');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
@@ -178,6 +180,10 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     );
   };
 
+  const handleQuickRefresh = useCallback(async () => {
+    await queryClient.refetchQueries({ type: 'active' });
+  }, [queryClient]);
+
   const renderMainContent = () => {
     if (channelsQuery.isError) {
       return (
@@ -317,6 +323,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         onChangeThemeMode={onChangeThemeMode}
         syncStatus={syncStatusQuery.data}
         isSyncing={syncMutation.isPending}
+        onQuickRefresh={handleQuickRefresh}
         banner={expiredBanner}
         topBar={
           <TopBar

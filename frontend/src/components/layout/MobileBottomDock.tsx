@@ -19,6 +19,7 @@ import {
   Moon,
   MoreHorizontal,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   SlidersHorizontal,
@@ -461,6 +462,25 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     />
                   </SegmentedControl>
                 </VStack>
+
+                <div className="bys-sheet-nav-list">
+                  <button
+                    type="button"
+                    className="bys-sheet-list-item"
+                    onClick={() => {
+                      setOpenSheet(null);
+                      window.location.reload();
+                    }}
+                  >
+                    <HStack gap={3} vAlign="center">
+                      <RotateCw size={18} strokeWidth={1.75} />
+                      <Text size="sm" weight="medium">
+                        Reload App
+                      </Text>
+                    </HStack>
+                    <ChevronRight size={16} className="bys-text-secondary" />
+                  </button>
+                </div>
               </VStack>
             </div>
           </div>

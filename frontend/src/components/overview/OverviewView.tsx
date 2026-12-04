@@ -95,6 +95,18 @@ const CURATED_SECTIONS: SectionSpec[] = [
   { id: 'kpi_comments', label: 'Recent Comments' },
 ];
 
+const KPI_METRIC_SPECS: SectionSpec[] = [
+  { id: 'kpi_metric_views', label: 'Views' },
+  { id: 'kpi_metric_views_24h', label: 'Views (24h)' },
+  { id: 'kpi_metric_watch_hours', label: 'Watch Hours' },
+  { id: 'kpi_metric_subs_gained', label: 'Subs Gained' },
+  { id: 'kpi_metric_hook', label: 'Avg CTR / VVSA' },
+  { id: 'kpi_metric_retention', label: 'Retention' },
+  { id: 'kpi_metric_breakouts', label: 'Breakouts' },
+];
+
+const ALL_LAYOUT_SPECS: SectionSpec[] = [...CURATED_SECTIONS, ...KPI_METRIC_SPECS];
+
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
   monetizationData,
@@ -122,7 +134,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     const saved = layoutQuery.data?.widgets ?? [];
     const savedById = new Map(saved.map((w) => [w.id, w.visible]));
     const result = new Map<string, boolean>();
-    for (const sec of CURATED_SECTIONS) {
+    for (const sec of ALL_LAYOUT_SPECS) {
       result.set(sec.id, savedById.get(sec.id) ?? true);
     }
     return result;
@@ -130,29 +142,59 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const isVisible = (id: string) => visibilityMap.get(id) ?? true;
 
-  const toggleSection = (id: string, nextVisible: boolean) => {
+  const persistVisibility = (overrides: Record<string, boolean>) => {
     const existing = layoutQuery.data?.widgets ?? [];
     const existingMap = new Map(existing.map((w) => [w.id, w]));
-    const nextWidgets: OverviewWidgetConfig[] = CURATED_SECTIONS.map((sec) => {
+    const nextWidgets: OverviewWidgetConfig[] = ALL_LAYOUT_SPECS.map((sec) => {
       const prev = existingMap.get(sec.id);
+      const isKpiMetric = sec.id.startsWith('kpi_metric_');
       return {
         id: sec.id,
-        size: prev?.size ?? 'half',
-        height: prev?.height ?? 'md',
-        visible: sec.id === id ? nextVisible : (visibilityMap.get(sec.id) ?? true),
+        size: prev?.size ?? (isKpiMetric ? 'compact' : 'half'),
+        height: prev?.height ?? (isKpiMetric ? 'sm' : 'md'),
+        visible: sec.id in overrides ? overrides[sec.id] : (visibilityMap.get(sec.id) ?? true),
       };
     });
     saveLayout.mutate({ widgets: nextWidgets });
   };
 
+  const toggleSection = (id: string, nextVisible: boolean) => {
+    const overrides: Record<string, boolean> = { [id]: nextVisible };
+    // Turning the Key Metrics Strip back on when all metrics were hidden restores all metrics
+    if (
+      id === 'kpi_views' &&
+      nextVisible &&
+      KPI_METRIC_SPECS.every((m) => !isVisible(m.id))
+    ) {
+      for (const m of KPI_METRIC_SPECS) {
+        overrides[m.id] = true;
+      }
+    }
+    persistVisibility(overrides);
+  };
+
+  const toggleKpiMetric = (metricId: string, nextVisible: boolean) => {
+    const overrides: Record<string, boolean> = { [metricId]: nextVisible };
+    const anyMetricVisibleAfter = KPI_METRIC_SPECS.some((m) =>
+      m.id === metricId ? nextVisible : isVisible(m.id),
+    );
+    if (!anyMetricVisibleAfter) {
+      overrides.kpi_views = false;
+    }
+    persistVisibility(overrides);
+  };
+
   const resetSections = () => {
     saveLayout.mutate({
-      widgets: CURATED_SECTIONS.map((sec) => ({
-        id: sec.id,
-        size: 'half',
-        height: 'md',
-        visible: true,
-      })),
+      widgets: ALL_LAYOUT_SPECS.map((sec) => {
+        const isKpiMetric = sec.id.startsWith('kpi_metric_');
+        return {
+          id: sec.id,
+          size: isKpiMetric ? 'compact' : 'half',
+          height: isKpiMetric ? 'sm' : 'md',
+          visible: true,
+        };
+      }),
     });
   };
 
@@ -202,41 +244,49 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const shownComments = comments.slice(0, 5);
   const unheartedCount = comments.filter((c) => !c.is_hearted).length;
 
-  const hiddenCount = CURATED_SECTIONS.filter((s) => !isVisible(s.id)).length;
-  const anyVisible = hiddenCount < CURATED_SECTIONS.length;
+  const hiddenSectionCount = CURATED_SECTIONS.filter((s) => !isVisible(s.id)).length;
+  const hiddenKpiMetricCount = KPI_METRIC_SPECS.filter((m) => !isVisible(m.id)).length;
+  const hasCustomVisibility = hiddenSectionCount > 0 || hiddenKpiMetricCount > 0;
+  const anyVisible = hiddenSectionCount < CURATED_SECTIONS.length;
 
   const kpiCells = [
     {
+      id: 'kpi_metric_views',
       label: 'Views',
       value: formatCompactNumber(kpis?.total_views ?? 0),
       sub: `${kpis?.video_count ?? 0} videos in window`,
       tooltip: undefined,
     },
     {
+      id: 'kpi_metric_views_24h',
       label: 'Views (24h)',
       value: formatCompactNumber(kpis?.views_last_24h ?? 0),
       sub: 'Last 24 hours',
       tooltip: METRIC_TOOLTIPS.views24h,
     },
     {
+      id: 'kpi_metric_watch_hours',
       label: 'Watch Hours',
       value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
       sub: 'Total watch time',
       tooltip: METRIC_TOOLTIPS.watchHours,
     },
     {
+      id: 'kpi_metric_subs_gained',
       label: 'Subs Gained',
       value: formatSignedCompact(kpis?.total_subs_gained ?? 0),
       sub: 'Net new subscribers',
       tooltip: METRIC_TOOLTIPS.subs,
     },
     {
+      id: 'kpi_metric_hook',
       label: isLong ? 'Avg CTR' : 'Avg VVSA',
       value: formatPercent(hookVal),
       sub: isLong ? 'Impressions CTR' : 'Viewed vs swiped',
       tooltip: hookTooltip,
     },
     {
+      id: 'kpi_metric_retention',
       label: 'Retention',
       value: formatPercent(kpis?.avg_pct_viewed),
       sub:
@@ -246,6 +296,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       tooltip: retTooltip,
     },
     {
+      id: 'kpi_metric_breakouts',
       label: 'Breakouts',
       value: String(kpis?.breakout_count ?? 0),
       sub: 'Above outlier median',
@@ -253,6 +304,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       accent: (kpis?.breakout_count ?? 0) > 0,
     },
   ];
+  const visibleKpiCells = kpiCells.filter((cell) => isVisible(cell.id));
+  const showKpiStrip = isVisible('kpi_views') && visibleKpiCells.length > 0;
 
   const showRowGrowth = isVisible('subscribers') || isVisible('ypp_progress');
   const showRowTrends = isVisible('chart_daily_views') || isVisible('chart_watch_hours');
@@ -274,39 +327,64 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           label="Customize visible sections"
           placement="below"
           alignment="end"
-          width={260}
+          width={280}
           content={
             <VStack gap={3}>
               <HStack hAlign="between" vAlign="center">
                 <Text size="sm" weight="semibold">
                   Visible Sections
                 </Text>
-                {hiddenCount > 0 && (
+                {hasCustomVisibility && (
                   <Button size="sm" variant="ghost" label="Reset" onClick={resetSections} />
                 )}
               </HStack>
               <Divider />
-              <VStack gap={2}>
-                {CURATED_SECTIONS.map((sec) => (
-                  <Switch
-                    key={sec.id}
-                    size="sm"
-                    label={sec.label}
-                    labelPosition="start"
-                    labelSpacing="spread"
-                    width="100%"
-                    value={isVisible(sec.id)}
-                    onChange={(checked) => toggleSection(sec.id, checked)}
-                  />
-                ))}
-              </VStack>
+              <div className="bys-sections-popover-list">
+                <VStack gap={2}>
+                  {CURATED_SECTIONS.map((sec) => (
+                    <React.Fragment key={sec.id}>
+                      <Switch
+                        size="sm"
+                        label={sec.label}
+                        labelPosition="start"
+                        labelSpacing="spread"
+                        width="100%"
+                        value={isVisible(sec.id)}
+                        onChange={(checked) => toggleSection(sec.id, checked)}
+                      />
+                      {sec.id === 'kpi_views' && isVisible('kpi_views') && (
+                        <div className="bys-section-sublist">
+                          {kpiCells.map((cell) => (
+                            <Switch
+                              key={cell.id}
+                              size="sm"
+                              label={cell.label}
+                              labelPosition="start"
+                              labelSpacing="spread"
+                              width="100%"
+                              value={isVisible(cell.id)}
+                              onChange={(checked) => toggleKpiMetric(cell.id, checked)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </VStack>
+              </div>
             </VStack>
           }
         >
           <Button
             size="sm"
             variant="secondary"
-            label={hiddenCount > 0 ? `Sections (${CURATED_SECTIONS.length - hiddenCount}/${CURATED_SECTIONS.length})` : 'Sections'}
+            label={
+              hiddenSectionCount > 0
+                ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
+                : hiddenKpiMetricCount > 0
+                  ? `Sections (${visibleKpiCells.length}/${kpiCells.length} KPIs)`
+                  : 'Sections'
+            }
             icon={<SlidersHorizontal size={14} strokeWidth={1.75} />}
           />
         </Popover>
@@ -323,10 +401,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
 
       {/* 1. Unified Hairline KPI Strip */}
-      {isVisible('kpi_views') && (
-        <div className="bys-stat-strip">
-          {kpiCells.map((cell) => (
-            <div key={cell.label} className="bys-stat-cell">
+      {showKpiStrip && (
+        <div
+          className="bys-stat-strip"
+          style={
+            {
+              '--bys-kpi-cols': visibleKpiCells.length,
+              '--bys-kpi-cols-tablet': Math.min(visibleKpiCells.length, 4),
+              '--bys-kpi-cols-mobile': Math.min(visibleKpiCells.length, 2),
+            } as React.CSSProperties
+          }
+        >
+          {visibleKpiCells.map((cell) => (
+            <div key={cell.id} className="bys-stat-cell">
               <div className="bys-stat-label">
                 {cell.tooltip ? (
                   <Tooltip content={cell.tooltip}>

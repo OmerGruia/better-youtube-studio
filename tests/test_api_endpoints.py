@@ -237,12 +237,14 @@ def test_overview_layout_persistence(client: TestClient) -> None:
         {"id": "subscribers", "size": "compact", "height": "sm", "visible": False},
         {"id": "unknown_widget", "size": "compact", "height": "sm", "visible": True},
         {"id": "kpi_views", "size": "compact", "height": "sm", "visible": False},
+        {"id": "kpi_metric_views_24h", "size": "compact", "height": "sm", "visible": False},
     ]
     saved = client.put("/api/settings/overview-layout", json={"widgets": custom})
     assert saved.status_code == 200
     expected = [
         {"id": "subscribers", "size": "full", "height": "md", "visible": True},
         {"id": "kpi_views", "size": "compact", "height": "sm", "visible": False},
+        {"id": "kpi_metric_views_24h", "size": "compact", "height": "sm", "visible": False},
     ]
     assert saved.json()["widgets"] == expected
 

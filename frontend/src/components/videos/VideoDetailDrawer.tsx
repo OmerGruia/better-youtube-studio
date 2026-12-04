@@ -502,7 +502,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                           label="Tag key"
                           isLabelHidden
                           size="sm"
-                          placeholder="Key (e.g. cold_open)"
+                          placeholder="Key"
                           value={newTagKey}
                           onChange={setNewTagKey}
                         />
@@ -512,7 +512,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                           label="Tag value"
                           isLabelHidden
                           size="sm"
-                          placeholder="Value (e.g. visual_hook)"
+                          placeholder="Value"
                           value={newTagValue}
                           onChange={setNewTagValue}
                         />
@@ -658,7 +658,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     label="Creator notes"
                     isLabelHidden
                     rows={4}
-                    placeholder="Write retention observations, thumbnail/hook notes, or next-iteration takeaways…"
+                    placeholder="Notes…"
                     value={notesDraft}
                     onChange={setNotesDraft}
                   />
@@ -690,7 +690,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           className="bys-bottom-sheet bys-video-detail-sheet"
           role="dialog"
           aria-modal="true"
-          aria-label="Video Deep-Dive"
+          aria-label="Video"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="bys-sheet-handle-wrap">
@@ -699,7 +699,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
           <div className="bys-sheet-header">
             <Text weight="semibold">
-              Video Deep-Dive
+              Video
             </Text>
             <IconButton
               size="sm"
@@ -749,13 +749,13 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
       side="end"
       width={640}
       padding={5}
-      label="Video Deep-Dive"
+      label="Video"
     >
       <Layout
         height="fill"
         header={
           <DrawerHeader
-            title="Video Deep-Dive"
+            title="Video"
             hasDivider
             onOpenChange={(open) => {
               if (!open) onClose();

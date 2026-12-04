@@ -50,8 +50,7 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
         {visibleVideos.length === 0 ? (
           <EmptyState
             isCompact
-            title="No uploads in the last 24 hours"
-            description="Newly published Shorts and Long-form videos appear here with live views/hr velocity."
+            title="No recent uploads"
           />
         ) : (
           <div className="bys-list">

@@ -134,15 +134,10 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
   return (
     <VStack gap={5}>
       <div className="bys-page-header">
-        <VStack gap={0.5}>
-          <Heading level={1}>Cross-Platform Comparison</Heading>
-          <Text type="supporting" color="secondary">
-            Compare the same Short side-by-side across YouTube Shorts and TikTok
-          </Text>
-        </VStack>
+        <Heading level={1}>Cross-Platform</Heading>
         <Badge
           variant="neutral"
-          label={`${matched} matched clip${matched === 1 ? '' : 's'}`}
+          label={`${matched} matched`}
         />
       </div>
 
@@ -188,8 +183,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
           emptyState={
             <EmptyState
               isCompact
-              title="No short-form clips in this date range"
-              description="Upload clips across YouTube Shorts and TikTok to compare performance side-by-side."
+              title="No clips"
             />
           }
         />

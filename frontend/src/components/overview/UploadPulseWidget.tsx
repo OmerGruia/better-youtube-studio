@@ -293,8 +293,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
         {points.length === 0 ? (
           <EmptyState
             isCompact
-            title="No published uploads in this window"
-            description="Adjust your channel or date range filter to see chronological upload views."
+            title="No uploads"
           />
         ) : (
           <div style={{ width: '100%', height: 240 }}>

@@ -396,7 +396,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     <HStack gap={3} vAlign="center">
                       <FlaskConical size={18} strokeWidth={1.75} />
                       <Text size="sm" weight={activeView === 'experiments' ? 'semibold' : 'medium'}>
-                        A/B Experiments
+                        Experiments
                       </Text>
                     </HStack>
                     <ChevronRight size={16} className="bys-text-secondary" />

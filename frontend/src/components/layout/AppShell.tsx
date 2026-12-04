@@ -49,20 +49,20 @@ interface AppShellProps {
 
 const VIEW_TITLES: Record<NavView, string> = {
   overview: 'Overview',
-  videos: 'Videos & Shorts',
+  videos: 'Videos',
   comments: 'Comments',
-  experiments: 'A/B Experiments',
-  queue: 'Queue Feed',
+  experiments: 'Experiments',
+  queue: 'Queue',
   cross_platform: 'Cross-Platform',
   settings: 'Settings',
 };
 
 const PRIMARY_NAV: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} strokeWidth={1.75} /> },
-  { id: 'videos', label: 'Videos & Shorts', icon: <Film size={16} strokeWidth={1.75} /> },
+  { id: 'videos', label: 'Videos', icon: <Film size={16} strokeWidth={1.75} /> },
   { id: 'comments', label: 'Comments', icon: <MessageSquare size={16} strokeWidth={1.75} /> },
-  { id: 'experiments', label: 'A/B Experiments', icon: <FlaskConical size={16} strokeWidth={1.75} /> },
-  { id: 'queue', label: 'Queue Feed', icon: <CalendarClock size={16} strokeWidth={1.75} /> },
+  { id: 'experiments', label: 'Experiments', icon: <FlaskConical size={16} strokeWidth={1.75} /> },
+  { id: 'queue', label: 'Queue', icon: <CalendarClock size={16} strokeWidth={1.75} /> },
   { id: 'cross_platform', label: 'Cross-Platform', icon: <Layers size={16} strokeWidth={1.75} /> },
 ];
 

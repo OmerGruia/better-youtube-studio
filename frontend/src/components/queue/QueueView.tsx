@@ -233,14 +233,14 @@ export const QueueView: React.FC<QueueViewProps> = ({
       <Card padding={6} maxWidth={720} style={{ margin: '16px auto' }}>
         <EmptyState
           icon={<CalendarClock size={26} />}
-          title="External Queue Feed (Optional, Read-Only)"
-          description="Point Better YouTube Studio to a local JSON file (e.g. queue/feed.json inside ./data/) or an HTTP JSON endpoint to monitor upcoming scheduled uploads and queue runway alongside live performance."
+          title="No queue feed"
+          description="Point to a local JSON file or URL in Settings."
           actions={
             <Button
               variant="primary"
               size="sm"
               icon={<Settings size={14} />}
-              label="Configure Queue Feed in Settings"
+              label="Configure in Settings"
               onClick={onOpenSettings}
             />
           }
@@ -265,16 +265,11 @@ export const QueueView: React.FC<QueueViewProps> = ({
     <VStack gap={5}>
       <div className="bys-page-header">
         <VStack gap={0.5}>
-          <Heading level={1}>Queue Feed</Heading>
-          <HStack gap={1.5} vAlign="center" wrap="wrap">
-            <Text type="supporting" color="secondary" size="xsm">
-              Read-only source:
-            </Text>
-            <Code>{data.source}</Code>
-          </HStack>
+          <Heading level={1}>Queue</Heading>
+          <Code>{data.source}</Code>
         </VStack>
 
-        <Button variant="secondary" size="sm" label="Change Source" onClick={onOpenSettings} />
+        <Button variant="secondary" size="sm" label="Source" onClick={onOpenSettings} />
       </div>
 
       {data.status === 'error' && (
@@ -300,7 +295,7 @@ export const QueueView: React.FC<QueueViewProps> = ({
           density="balanced"
           dividers="rows"
           hasHover
-          emptyState={<EmptyState isCompact title="Queue feed is empty" />}
+          emptyState={<EmptyState isCompact title="Queue is empty" />}
         />
       </Card>
     </VStack>

@@ -89,43 +89,43 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     add(
       'view:overview',
       'Overview',
-      { group: 'Views', subtitle: 'KPIs & Live Watchlist', icon: <BarChart3 size={15} strokeWidth={1.75} /> },
+      { group: 'Views', icon: <BarChart3 size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('overview'),
     );
     add(
       'view:videos',
-      'Videos & Shorts',
-      { group: 'Views', subtitle: 'Outliers & Sparklines', icon: <Film size={15} strokeWidth={1.75} /> },
+      'Videos',
+      { group: 'Views', icon: <Film size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('videos'),
     );
     add(
       'view:comments',
       'Comments',
-      { group: 'Views', subtitle: 'View & Heart Comments', icon: <MessageSquare size={15} strokeWidth={1.75} /> },
+      { group: 'Views', icon: <MessageSquare size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('comments'),
     );
     add(
       'view:experiments',
-      'A/B Experiments & Tags',
-      { group: 'Views', subtitle: 'Dimension Comparison', icon: <FlaskConical size={15} strokeWidth={1.75} /> },
+      'Experiments',
+      { group: 'Views', icon: <FlaskConical size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('experiments'),
     );
     add(
       'view:queue',
-      'Queue Feed',
-      { group: 'Views', subtitle: 'Read-only Schedule', icon: <CalendarClock size={15} strokeWidth={1.75} /> },
+      'Queue',
+      { group: 'Views', icon: <CalendarClock size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('queue'),
     );
     add(
       'view:cross_platform',
       'Cross-Platform',
-      { group: 'Views', subtitle: 'YouTube vs TikTok', icon: <Layers size={15} strokeWidth={1.75} /> },
+      { group: 'Views', icon: <Layers size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('cross_platform'),
     );
     add(
       'view:settings',
-      'Settings & Sources',
-      { group: 'Views', subtitle: 'Sync Tiers & Imports', icon: <Settings size={15} strokeWidth={1.75} /> },
+      'Settings',
+      { group: 'Views', icon: <Settings size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('settings'),
     );
 
@@ -160,7 +160,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         `video:${v.video_id}`,
         v.title,
         {
-          group: 'Videos & Shorts',
+          group: 'Videos',
           subtitle: `${formatCompactNumber(v.views)} views`,
           keywords: `${v.video_id} ${v.channel_name}`,
           icon: <Film size={14} strokeWidth={1.75} />,
@@ -175,7 +175,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       'Sync Now',
       {
         group: 'Actions',
-        subtitle: 'Trigger manual sync',
         icon: <RefreshCw size={15} strokeWidth={1.75} />,
       },
       () => handlersRef.current.onSyncNow(),
@@ -207,7 +206,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         actions.get(id)?.();
       }}
       label="Better YouTube Studio Command Palette"
-      emptySearchText="No matching channels, videos, or commands."
+      emptySearchText="No results"
       renderItem={(item) => (
         <HStack
           gap={2}

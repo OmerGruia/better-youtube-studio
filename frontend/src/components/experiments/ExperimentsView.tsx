@@ -276,10 +276,10 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
     <VStack gap={5}>
       <div className="bys-page-header">
         <VStack gap={0.5}>
-          <Heading level={1}>A/B Experiments &amp; Tags</Heading>
+          <Heading level={1}>Experiments</Heading>
           <Text type="supporting" color="secondary" hasTabularNumbers>
-            Compare performance across creative or scheduling dimensions ({data?.tagged_video_count ?? 0} tagged videos
-            {minRateViews > 0 ? ` · rate metrics require ≥${formatCompactNumber(minRateViews)} views` : ''})
+            {data?.tagged_video_count ?? 0} tagged
+            {minRateViews > 0 ? ` · ≥${formatCompactNumber(minRateViews)} views` : ''}
           </Text>
         </VStack>
 
@@ -347,13 +347,13 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
         <Card padding={6}>
           <EmptyState
             icon={<FlaskConical size={24} />}
-            title="No custom tags recorded yet"
-            description="Open any video in Videos & Shorts to add key-value tags (like framing=tight or cold_open=visual_hook), or bulk-import JSON."
+            title="No tags yet"
+            description="Tag videos in the drawer or import JSON."
             actions={
               <Button
                 variant="secondary"
                 size="sm"
-                label="Open Bulk JSON Importer"
+                label="Import JSON"
                 onClick={() => setShowImport(true)}
               />
             }

@@ -172,7 +172,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
             <TextInput
               label="Channel Name"
               size="sm"
-              placeholder="e.g. Main Shorts Channel"
+              placeholder="Channel name"
               value={csvChannelName}
               onChange={setCsvChannelName}
             />
@@ -259,7 +259,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               <TextInput
                 label="Account / Channel Label"
                 size="sm"
-                placeholder="e.g. Main Channel"
+                placeholder="Channel name"
                 value={cookieAccount}
                 onChange={setCookieAccount}
               />
@@ -330,7 +330,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               <TextInput
                 label="YouTube Channel ID or @handle"
                 size="sm"
-                placeholder="@yourchannel or UC..."
+                placeholder="@handle or UC..."
                 value={apiChannelId}
                 onChange={setApiChannelId}
               />
@@ -338,8 +338,8 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
                 label="Google Cloud API Key"
                 type="password"
                 size="sm"
-                placeholder="AIzaSy..."
-                description="Stored locally in SQLite. Never committed or shared."
+                placeholder="API key"
+                description="Stored locally in SQLite."
                 value={apiKey}
                 onChange={setApiKey}
               />

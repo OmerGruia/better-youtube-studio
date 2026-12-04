@@ -9,8 +9,8 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
+import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
+import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
@@ -91,17 +91,12 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   return (
     <VStack gap={5}>
       <div className="bys-page-header">
-        <VStack gap={0.5}>
-          <Heading level={1}>Comments</Heading>
-          <Text type="supporting" color="secondary">
-            View comments from YouTube Studio and toggle Creator Hearts directly
-          </Text>
-        </VStack>
+        <Heading level={1}>Comments</Heading>
 
         <Button
           variant="primary"
           size="sm"
-          label={syncMutation.isPending ? 'Fetching…' : 'Sync Comments'}
+          label={syncMutation.isPending ? 'Syncing…' : 'Sync'}
           isLoading={syncMutation.isPending}
           icon={<RefreshCw size={14} />}
           onClick={handleSync}
@@ -140,19 +135,12 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       )}
 
       <div className="bys-toolbar">
-        <div style={{ flex: '1 1 240px', maxWidth: isMobile ? '100%' : 360 }}>
-          <TextInput
-            label="Search comments"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            hasClear
-            startIcon={<Search size={14} strokeWidth={1.75} />}
-            placeholder="Search comment text, author, or video title…"
-            value={search}
-            onChange={setSearch}
-          />
-        </div>
+        <ExpandableSearch
+          label="Search comments"
+          value={search}
+          onChange={setSearch}
+          maxWidth={isMobile ? '100%' : 260}
+        />
 
         <SegmentedControl
           label="Filter comments by heart status"
@@ -180,18 +168,13 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         <Card padding={6}>
           <EmptyState
             icon={<MessageSquare size={24} />}
-            title={comments.length === 0 ? 'No comments cached yet' : 'No comments match your filter'}
-            description={
-              comments.length === 0
-                ? 'Click Sync Comments to pull your latest comments directly from YouTube Studio.'
-                : 'Try switching the filter or clearing your search query.'
-            }
+            title={comments.length === 0 ? 'No comments' : 'No matches'}
             actions={
               comments.length === 0 ? (
                 <Button
                   variant="secondary"
                   size="sm"
-                  label="Sync Comments Now"
+                  label="Sync"
                   isLoading={syncMutation.isPending}
                   onClick={handleSync}
                 />

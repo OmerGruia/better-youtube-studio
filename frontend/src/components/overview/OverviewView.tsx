@@ -328,12 +328,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     <VStack gap={6}>
       {/* Page Header */}
       <div className="bys-page-header">
-        <VStack gap={0.5}>
-          <Heading level={1}>Overview</Heading>
-          <Text type="supporting" color="secondary">
-            Channel performance, upload velocity, and monetization runway
-          </Text>
-        </VStack>
+        <Heading level={1}>Overview</Heading>
 
         <Popover
           label="Customize visible sections"
@@ -405,8 +400,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {!anyVisible && (
         <Card padding={6}>
           <EmptyState
-            title="All Overview sections are hidden"
-            description="Restore the default curated layout to view your metrics and charts."
+            title="All sections hidden"
             actions={<Button variant="primary" label="Restore Defaults" onClick={resetSections} />}
           />
         </Card>
@@ -508,7 +502,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </HStack>
 
                 {trends.length === 0 ? (
-                  <EmptyState isCompact title="No daily time-series yet" />
+                  <EmptyState isCompact title="No data" />
                 ) : (
                   <div style={{ width: '100%', height: 215, marginTop: 'auto', color: CHART_TOKENS.primaryFill }}>
                     <ResponsiveContainer width="100%" height="100%">
@@ -567,7 +561,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </VStack>
 
                 {trends.length === 0 ? (
-                  <EmptyState isCompact title="No daily watch-time data yet" />
+                  <EmptyState isCompact title="No data" />
                 ) : (
                   <div style={{ width: '100%', height: 215, marginTop: 'auto' }}>
                     <ResponsiveContainer width="100%" height="100%">
@@ -632,7 +626,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </HStack>
 
                 {topOutliers.length === 0 ? (
-                  <EmptyState isCompact title="No videos in this date range" />
+                  <EmptyState isCompact title="No videos" />
                 ) : (
                   <div className="bys-list">
                     {topOutliers.map((v) => (
@@ -712,8 +706,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {shownComments.length === 0 ? (
                   <EmptyState
                     isCompact
-                    title="No recent comments cached"
-                    description="Open the Comments inbox to sync viewer comments from YouTube Studio."
+                    title="No comments"
                     actions={
                       <Button size="sm" variant="secondary" label="Open Comments" onClick={onNavigateComments} />
                     }
@@ -830,8 +823,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {breakdown.length === 0 ? (
                   <EmptyState
                     isCompact
-                    title="No views gained in the last 24 hours"
-                    description="Videos that gain views or are published within the last 24 hours will appear here."
+                    title="No 24h views"
                   />
                 ) : (
                   <div className="bys-list">

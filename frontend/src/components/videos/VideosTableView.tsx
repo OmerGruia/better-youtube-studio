@@ -17,8 +17,8 @@ import {
   type TableSortState,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ExpandableSearch } from '../common/ExpandableSearch';
 import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
@@ -498,18 +498,13 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
     return (
       <VStack gap={4}>
         <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-          {filteredVideos.length} of {videos.length} uploads · tap to inspect
+          {filteredVideos.length} / {videos.length}
         </Text>
 
-        <TextInput
+        <ExpandableSearch
           label="Search videos"
-          isLabelHidden
-          size="sm"
-          width="100%"
-          hasClear
-          startIcon={<Search size={14} strokeWidth={1.75} />}
-          placeholder="Search title, ID, channel, or tag…"
           value={searchText}
+          maxWidth="100%"
           onChange={(val) => {
             setSearchText(val);
             setPage(1);
@@ -582,8 +577,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
           <Card padding={5}>
             <EmptyState
               isCompact
-              title="No videos match your filters"
-              description="Try clearing your search query or switching the status filter."
+              title="No matching videos"
             />
           </Card>
         ) : (
@@ -715,30 +709,22 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
     <VStack gap={5}>
       <div className="bys-page-header">
         <VStack gap={0.5}>
-          <Heading level={1}>Videos &amp; Shorts</Heading>
+          <Heading level={1}>Videos</Heading>
           <Text type="supporting" color="secondary" hasTabularNumbers>
-            {filteredVideos.length} of {videos.length} uploads · click any title to inspect velocity, tags, and comments
+            {filteredVideos.length} / {videos.length}
           </Text>
         </VStack>
       </div>
 
       <div className="bys-toolbar">
-        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
-          <TextInput
-            label="Search videos"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            hasClear
-            startIcon={<Search size={14} strokeWidth={1.75} />}
-            placeholder="Search title, ID, channel, or tag (e.g. framing:tight)…"
-            value={searchText}
-            onChange={(val) => {
-              setSearchText(val);
-              setPage(1);
-            }}
-          />
-        </div>
+        <ExpandableSearch
+          label="Search videos"
+          value={searchText}
+          onChange={(val) => {
+            setSearchText(val);
+            setPage(1);
+          }}
+        />
 
         <SegmentedControl
           label="Filter by performance status"
@@ -775,8 +761,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
             emptyState={
               <EmptyState
                 isCompact
-                title="No videos match your filters"
-                description="Try clearing your search query or switching the status filter."
+                title="No matching videos"
               />
             }
           />

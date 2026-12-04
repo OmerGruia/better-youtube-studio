@@ -73,8 +73,7 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
         {upcoming.length === 0 ? (
           <EmptyState
             isCompact
-            title="No upcoming scheduled videos"
-            description="Scheduled uploads from YouTube Studio or an external Queue Feed appear here automatically."
+            title="No queued videos"
           />
         ) : (
           <>

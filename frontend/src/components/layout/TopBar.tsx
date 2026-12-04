@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { Button } from '@astryxdesign/core/Button';
-import { Kbd } from '@astryxdesign/core/Kbd';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -57,9 +57,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const syncLabel = (() => {
     if (syncing) return 'Syncing…';
-    if (!syncStatus?.last_synced_at) return 'Not synced';
+    if (!syncStatus?.last_synced_at) return 'Idle';
     const rel = formatRelativeTime(syncStatus.last_synced_at);
-    return rel === 'Just now' ? 'Synced just now' : `Synced ${rel}`;
+    return rel === 'Just now' ? 'Just now' : rel;
   })();
 
   const syncTooltip = syncStatus?.last_synced_at
@@ -72,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     const base: SelectorOptionData[] = [
       {
         value: 'all',
-        label: `All Channels (${channels.length})`,
+        label: `All (${channels.length})`,
       },
     ];
     for (const ch of channels) {
@@ -132,20 +132,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
           />
 
-          <Button
+          <IconButton
             variant="ghost"
             size="sm"
-            label="Search…"
-            icon={<Search size={14} strokeWidth={1.75} />}
+            label="Search"
+            tooltip="Search (⌘K)"
+            icon={<Search size={15} strokeWidth={1.75} />}
             onClick={onOpenCommandPalette}
-          >
-            <HStack gap={2} vAlign="center">
-              <Text size="sm" color="secondary">
-                Jump to…
-              </Text>
-              <Kbd keys="⌘K" />
-            </HStack>
-          </Button>
+          />
         </div>
       }
       centerContent={
@@ -200,7 +194,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <HStack gap={1.5} vAlign="center">
                 <StatusDot variant="warning" label="Session expired" />
                 <Text size="xsm" color="primary">
-                  Session Expired
+                  Expired
                 </Text>
               </HStack>
             </Button>

@@ -329,12 +329,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <VStack gap={6}>
       <div className="bys-page-header">
-        <VStack gap={0.5}>
-          <Heading level={1}>Settings &amp; Sources</Heading>
-          <Text type="supporting" color="secondary">
-            Manage connected channels, Studio sessions, tiered sync intervals, and outlier thresholds
-          </Text>
-        </VStack>
+        <Heading level={1}>Settings</Heading>
       </div>
 
       {/* Connected Channels */}
@@ -617,7 +612,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? `Configured (${settings.youtube_api_key_masked}) — enter new key to replace`
                     : 'AIzaSy...'
                 }
-                description="Enables 1-minute batched videos.list live pulse (1 unit per 50 videos)."
+                description="Enables 1-minute live pulse"
               />
 
               <TextInput
@@ -627,7 +622,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={queueSource}
                 onChange={setQueueSource}
                 placeholder="queue/feed.json or https://example.com/queue.json"
-                description="Local JSON files must live in ./data/queue/. Leave blank to disable."
+                description="Local JSON in ./data/queue/ or URL"
               />
             </div>
 
@@ -640,7 +635,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={setApiInterval}
                 min={30}
                 max={3600}
-                description="Videos ≤ 24h old"
+                description="Videos ≤ 24h"
               />
               <NumberInput
                 label="Live Pulse (Studio, sec)"
@@ -650,7 +645,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={setStudioInterval}
                 min={60}
                 max={3600}
-                description="Default 150s (+jitter)"
+                description="Default 150s"
               />
               <NumberInput
                 label="Deep Studio (min)"
@@ -660,7 +655,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={setDeepInterval}
                 min={5}
                 max={720}
-                description="Videos ≤ 48h (VVSA/CTR)"
+                description="Videos ≤ 48h"
               />
               <NumberInput
                 label="Historical Sync (min)"
@@ -670,7 +665,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={setHistInterval}
                 min={30}
                 max={2880}
-                description="Videos > 48h (default 360m)"
+                description="Videos > 48h"
               />
             </div>
 
@@ -702,7 +697,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 min={0}
                 max={100000}
                 step={25}
-                description="Exclude below count from averages (0 = all)"
+                description="Min views for rate averages (0 = all)"
               />
               <Selector
                 label="Default Channel on Load"
@@ -716,7 +711,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 }}
                 options={defaultChannelOptions}
-                description="Selected automatically on dashboard load"
+                description="Selected on load"
               />
             </div>
 
@@ -727,7 +722,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 placeholder="YYYY-MM-DD"
                 value={minPublishedDate}
                 onChange={setMinPublishedDate}
-                description="Hide older videos across views & analytics (clear to show all)"
+                description="Hide uploads before this date"
               />
             </div>
           </VStack>
@@ -758,7 +753,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           if (!open && !deletingChannelId) setPendingDeleteChannel(null);
         }}
         title={pendingDeleteChannel ? `Remove "${pendingDeleteChannel.name}"?` : 'Remove channel?'}
-        description="This deletes the channel, its local video metrics, snapshots, experiment tags, creator notes, cached comments, and stored session cookies. This action cannot be undone."
+        description="Deletes this channel, metrics, notes, comments, and cookies. Cannot be undone."
         cancelLabel="Cancel"
         actionLabel="Remove Channel"
         actionVariant="destructive"

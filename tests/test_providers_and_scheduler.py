@@ -572,3 +572,59 @@ async def test_studio_provider_uses_direct_http_and_falls_back_on_401(tmp_path, 
     res2 = await provider.fetch_channel_data(channel, tier="live_pulse")
     assert fallback_called is True
     assert res2.warnings == ["fallback-ok"]
+
+
+@pytest.mark.asyncio
+async def test_find_deleted_video_ids_and_db_prune(tmp_path, db: Database, monkeypatch) -> None:
+    import json
+    import httpx
+
+    session_file = tmp_path / "sessions" / "main.json"
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "SAPISID", "value": "sapisid-val", "domain": ".youtube.com", "expires": 9999999999},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _VerifyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            req = httpx.Request("POST", url)
+            return httpx.Response(
+                200,
+                request=req,
+                json={"videos": [{"videoId": "aliveVid001", "status": "VIDEO_STATUS_PROCESSED"}]},
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", _VerifyClient)
+    provider = StudioSessionProvider(data_dir=tmp_path)
+    channel = {
+        "id": "studio-del",
+        "name": "Del Channel",
+        "youtube_channel_id": "UCO4qXpA7l_RNsAr8Pmh2rYw",
+        "studio_session_path": "sessions/main.json",
+    }
+    deleted = await provider.find_deleted_video_ids(channel, ["aliveVid001", "goneVid0002"])
+    assert deleted == ["goneVid0002"]
+
+    db.upsert_channel("studio-del", "Del Channel")
+    db.upsert_video(video_id="aliveVid001", channel_id="studio-del", title="Alive", views=10)
+    db.upsert_video(video_id="goneVid0002", channel_id="studio-del", title="Deleted", views=0)
+    assert db.delete_videos("studio-del", deleted) == 1
+    with db.connection() as conn:
+        rem = [r["video_id"] for r in conn.execute("SELECT video_id FROM videos WHERE channel_id = 'studio-del'").fetchall()]
+    assert rem == ["aliveVid001"]

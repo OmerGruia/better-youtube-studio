@@ -371,6 +371,31 @@ class SyncService:
                         channel, tier=tier, target_video_ids=target_ids
                     )
                     updated, snaps = self._persist_provider_result(channel_id, res)
+                    # Prune recent DB videos that disappeared from Studio lists (verified via get_creator_videos)
+                    if res.scheduled_videos_fetched and channel_videos:
+                        fetched_ids = {v.video_id for v in res.videos}
+                        now_utc = datetime.now(timezone.utc)
+                        missing_recent: list[str] = []
+                        for cv in channel_videos:
+                            vid = cv["video_id"]
+                            if vid in fetched_ids:
+                                continue
+                            pub_dt = parse_iso_dt(cv.get("published_at"))
+                            if pub_dt is not None and (now_utc - pub_dt).total_seconds() <= 30 * 86400:
+                                missing_recent.append(vid)
+                        if missing_recent:
+                            deleted_ids = await self.studio_provider.find_deleted_video_ids(
+                                channel, missing_recent
+                            )
+                            if deleted_ids:
+                                pruned = self.db.delete_videos(channel_id, deleted_ids)
+                                if pruned:
+                                    logger.info(
+                                        "Pruned %d deleted YouTube video(s) for %s: %s",
+                                        pruned,
+                                        channel_id,
+                                        deleted_ids,
+                                    )
                     total_updated += updated
                     total_snapshots += snaps
                     self.db.update_channel_sync_meta(

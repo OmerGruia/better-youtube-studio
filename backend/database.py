@@ -809,6 +809,23 @@ class Database:
                         ),
                     )
 
+    def delete_videos(self, channel_id: str, video_ids: list[str]) -> int:
+        """Delete removed videos (and cascading snapshots/tags) for a channel."""
+        cleaned = [vid for vid in dict.fromkeys(video_ids) if vid]
+        if not cleaned:
+            return 0
+        deleted = 0
+        with self.transaction() as conn:
+            for start in range(0, len(cleaned), 200):
+                chunk = cleaned[start : start + 200]
+                placeholders = ",".join("?" for _ in chunk)
+                cur = conn.execute(
+                    f"DELETE FROM videos WHERE channel_id = ? AND video_id IN ({placeholders})",
+                    (channel_id, *chunk),
+                )
+                deleted += int(cur.rowcount or 0)
+        return deleted
+
     def upsert_historical_snapshots(
         self,
         video_id: str,

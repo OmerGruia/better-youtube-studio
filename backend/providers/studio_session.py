@@ -1748,8 +1748,15 @@ class StudioSessionProvider(DataProvider):
 
                 hub_videos: dict[str, NormalizedVideo] = {}
                 if tier in ("manual", "deep_studio", "live_pulse"):
+                    fetched_id_set = {v.video_id for v in videos}
+                    # When both Shorts + Uploads lists succeeded, don't resurrect deleted DB videos via hub_overview
+                    safe_target_ids = (
+                        [tid for tid in target_video_ids if tid in fetched_id_set]
+                        if (target_video_ids and list_videos_ok == 2)
+                        else target_video_ids
+                    )
                     hub_ids = _select_recent_hub_video_ids(
-                        videos, tier=tier, target_video_ids=target_video_ids
+                        videos, tier=tier, target_video_ids=safe_target_ids
                     )
                     if hub_ids:
                         sem = asyncio.Semaphore(4)
@@ -1849,6 +1856,67 @@ class StudioSessionProvider(DataProvider):
                 return ProviderSyncResult(provider=self.name, videos=[hv])
         except Exception:
             return None
+
+    async def find_deleted_video_ids(
+        self,
+        channel: dict[str, Any],
+        candidate_video_ids: list[str],
+    ) -> list[str]:
+        """Verify candidate video IDs via creator/get_creator_videos; return confirmed deleted IDs."""
+        candidates = [vid for vid in dict.fromkeys(candidate_video_ids) if vid]
+        if not candidates:
+            return []
+        session_path_raw = channel.get("studio_session_path")
+        uc_id = channel.get("youtube_channel_id")
+        if not session_path_raw or not uc_id or not str(uc_id).startswith("UC"):
+            return []
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        if not session_path.exists():
+            return []
+        cookies = _load_youtube_cookies_from_session(session_path)
+        built = _build_youtubei_headers_and_context(str(uc_id), cookies)
+        if built is None:
+            return []
+        headers, ctx = built
+
+        deleted: list[str] = []
+        try:
+            async with httpx.AsyncClient(
+                cookies=cookies,
+                timeout=httpx.Timeout(15.0, connect=8.0),
+                http2=False,
+            ) as client:
+                for start in range(0, len(candidates), 50):
+                    batch = candidates[start : start + 50]
+                    r = await client.post(
+                        f"{_YOUTUBEI_ORIGIN}/youtubei/v1/creator/get_creator_videos?alt=json",
+                        headers=headers,
+                        json={
+                            "context": ctx,
+                            "videoIds": batch,
+                            "mask": {"videoId": True, "status": True, "privacy": True},
+                        },
+                    )
+                    if r.status_code != 200:
+                        return []
+                    data = r.json()
+                    if not isinstance(data, dict) or (data.get("error") or {}).get("code"):
+                        return []
+                    alive_ids: set[str] = set()
+                    for v in data.get("videos") or []:
+                        if not isinstance(v, dict):
+                            continue
+                        vid = v.get("videoId")
+                        status = str(v.get("status") or "").upper()
+                        if isinstance(vid, str) and "DELETED" not in status:
+                            alive_ids.add(vid)
+                    for vid in batch:
+                        if vid not in alive_ids:
+                            deleted.append(vid)
+        except Exception as exc:
+            logger.debug("Deleted-video verification skipped for %s: %s", channel.get("id"), exc)
+            return []
+        return deleted
 
     async def fetch_channel_data(
         self,

@@ -429,3 +429,146 @@ def test_extract_scheduled_videos_from_studio_payload() -> None:
     assert scheduled[0].video_id == "5YhByKJiRfM"
     assert scheduled[0].content_type == "short"
     assert scheduled[0].scheduled_for.startswith("2026-11-")
+
+
+def test_youtubei_direct_http_encoders_and_auth_header(tmp_path) -> None:
+    import json
+    from backend.providers.studio_session import (
+        _build_sapisidhash_header,
+        _encode_delegation_context,
+        _encode_hub_overview_params,
+        _load_youtube_cookies_from_session,
+    )
+
+    assert _encode_delegation_context("UCO4qXpA7l_RNsAr8Pmh2rYw") == "EhhVQ080cVhwQTdsX1JOc0FyOFBtaDJyWXcqAggI"
+    assert _encode_hub_overview_params("G_I58BEn1sY") == "wgwPCg0KC0dfSTU4QkVuMXNZ"
+
+    header = _build_sapisidhash_header(
+        {"SAPISID": "abc", "__Secure-1PAPISID": "def", "__Secure-3PAPISID": "ghi"},
+        now_ts=1700000000,
+    )
+    assert header is not None
+    assert "SAPISIDHASH 1700000000_" in header
+    assert "SAPISID1PHASH 1700000000_" in header
+    assert "SAPISID3PHASH 1700000000_" in header
+    assert _build_sapisidhash_header({}) is None
+
+    session_file = tmp_path / "session.json"
+    session_file.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "SAPISID", "value": "live-token", "domain": ".youtube.com", "expires": 9999999999},
+                    {"name": "OLD", "value": "expired", "domain": ".youtube.com", "expires": 1000},
+                    {"name": "OTHER", "value": "ignore", "domain": ".example.com", "expires": 9999999999},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = _load_youtube_cookies_from_session(session_file)
+    assert loaded == {"SAPISID": "live-token"}
+
+
+@pytest.mark.asyncio
+async def test_studio_provider_uses_direct_http_and_falls_back_on_401(tmp_path, monkeypatch) -> None:
+    import json
+    import httpx
+
+    session_file = tmp_path / "sessions" / "main.json"
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "SAPISID", "value": "sapisid-val", "domain": ".youtube.com", "expires": 9999999999},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    channel = {
+        "id": "studio-main",
+        "name": "Main",
+        "youtube_channel_id": "UCO4qXpA7l_RNsAr8Pmh2rYw",
+        "studio_session_path": "sessions/main.json",
+    }
+
+    # Case 1: Direct HTTP succeeds -> Playwright fallback is never called
+    class _OkClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            req = httpx.Request("POST", url)
+            if "list_creator_videos" in url:
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json={
+                        "videos": [
+                            {
+                                "videoId": "vidFast0001",
+                                "title": "Fast HTTP Short",
+                                "privacy": "VIDEO_PRIVACY_PUBLIC",
+                                "timePublishedSeconds": "1795700000",
+                                "lengthSeconds": "20",
+                                "publicMetrics": {"viewCount": "1234", "likeCount": "50"},
+                            }
+                        ]
+                    },
+                )
+            if "get_creator_channels" in url:
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json={
+                        "channels": [
+                            {
+                                "channelId": "UCO4qXpA7l_RNsAr8Pmh2rYw",
+                                "title": "Main",
+                                "metric": {"subscriberCount": "361"},
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, request=req, json={})
+
+    monkeypatch.setattr(httpx, "AsyncClient", _OkClient)
+    provider = StudioSessionProvider(data_dir=tmp_path)
+
+    async def _fail_if_playwright(*args, **kwargs):
+        raise AssertionError("Playwright fallback should not be called when direct HTTP succeeds")
+
+    monkeypatch.setattr(provider, "_fetch_channel_data_playwright", _fail_if_playwright)
+    res = await provider.fetch_channel_data(channel, tier="live_pulse")
+    assert len(res.videos) == 1
+    assert res.videos[0].video_id == "vidFast0001"
+    assert res.videos[0].views == 1234
+    assert res.channel is not None and res.channel.subscriber_count == 361
+    assert res.scheduled_videos_fetched is True
+
+    # Case 2: Direct HTTP returns 401 -> transparently falls back to Playwright
+    class _UnauthClient(_OkClient):
+        async def post(self, url, **kwargs):
+            return httpx.Response(401, request=httpx.Request("POST", url), json={"error": {"code": 401}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", _UnauthClient)
+    fallback_called = False
+
+    async def _fake_playwright(*args, **kwargs):
+        nonlocal fallback_called
+        fallback_called = True
+        return ProviderSyncResult(provider="studio_session", warnings=["fallback-ok"])
+
+    monkeypatch.setattr(provider, "_fetch_channel_data_playwright", _fake_playwright)
+    res2 = await provider.fetch_channel_data(channel, tier="live_pulse")
+    assert fallback_called is True
+    assert res2.warnings == ["fallback-ok"]

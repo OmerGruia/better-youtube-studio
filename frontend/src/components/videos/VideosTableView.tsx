@@ -18,8 +18,9 @@ import {
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   formatCompactNumber,
   formatDuration,
@@ -60,6 +61,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   minViewsForRates = 100,
   onSelectVideo,
 }) => {
+  const isMobile = useIsMobile();
   const [searchText, setSearchText] = useState('');
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'breakout' | 'flatlined'>('all');
   const [page, setPage] = useState(1);
@@ -467,6 +469,247 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
 
   const breakoutCount = videos.filter((v) => v.status_badge === 'breakout').length;
   const flatlinedCount = videos.filter((v) => v.status_badge === 'flatlined').length;
+  const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize));
+  const activeSortKey = sortState[0]?.sortKey ?? 'views';
+  const activeSortDir = sortState[0]?.direction ?? 'descending';
+
+  const handleToggleMobileSort = (key: string) => {
+    setPage(1);
+    if (activeSortKey === key) {
+      setSortState([
+        { sortKey: key, direction: activeSortDir === 'descending' ? 'ascending' : 'descending' },
+      ]);
+    } else {
+      setSortState([{ sortKey: key, direction: 'descending' }]);
+    }
+  };
+
+  if (isMobile) {
+    const mobileSortOptions: Array<{ key: string; label: string }> = [
+      { key: 'views', label: 'Views' },
+      { key: 'outlier_score', label: 'Outlier' },
+      { key: 'published_at', label: 'Newest' },
+      contentType === 'long_form'
+        ? { key: 'ctr_pct', label: 'CTR' }
+        : { key: 'viewed_pct', label: 'VVSA' },
+      { key: 'avg_pct_viewed', label: 'Retention' },
+    ];
+
+    return (
+      <VStack gap={4}>
+        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+          {filteredVideos.length} of {videos.length} uploads · tap to inspect
+        </Text>
+
+        <TextInput
+          label="Search videos"
+          isLabelHidden
+          size="sm"
+          width="100%"
+          hasClear
+          startIcon={<Search size={14} strokeWidth={1.75} />}
+          placeholder="Search title, ID, channel, or tag…"
+          value={searchText}
+          onChange={(val) => {
+            setSearchText(val);
+            setPage(1);
+          }}
+        />
+
+        {/* Horizontally scrollable status & sort chips */}
+        <div className="bys-mobile-chips-scroll" role="toolbar" aria-label="Filter and sort videos">
+          <button
+            type="button"
+            className={`bys-mobile-chip ${badgeFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => {
+              setBadgeFilter('all');
+              setPage(1);
+            }}
+          >
+            All ({videos.length})
+          </button>
+          <button
+            type="button"
+            className={`bys-mobile-chip ${badgeFilter === 'breakout' ? 'is-active' : ''}`}
+            onClick={() => {
+              setBadgeFilter('breakout');
+              setPage(1);
+            }}
+          >
+            Breakout ({breakoutCount})
+          </button>
+          <button
+            type="button"
+            className={`bys-mobile-chip ${badgeFilter === 'flatlined' ? 'is-active' : ''}`}
+            onClick={() => {
+              setBadgeFilter('flatlined');
+              setPage(1);
+            }}
+          >
+            Flatlined ({flatlinedCount})
+          </button>
+
+          <span className="bys-mobile-chip-divider" aria-hidden="true" />
+
+          {mobileSortOptions.map((opt) => {
+            const isActive = activeSortKey === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                className={`bys-mobile-chip ${isActive ? 'is-active' : ''}`}
+                onClick={() => handleToggleMobileSort(opt.key)}
+              >
+                <span>{opt.label}</span>
+                {isActive &&
+                  (activeSortDir === 'descending' ? (
+                    <ArrowDown size={12} strokeWidth={2.2} />
+                  ) : (
+                    <ArrowUp size={12} strokeWidth={2.2} />
+                  ))}
+              </button>
+            );
+          })}
+        </div>
+
+        {loading && videos.length === 0 ? (
+          <VStack gap={3}>
+            <Skeleton height={116} />
+            <Skeleton height={116} />
+            <Skeleton height={116} />
+          </VStack>
+        ) : pageRows.length === 0 ? (
+          <Card padding={5}>
+            <EmptyState
+              isCompact
+              title="No videos match your filters"
+              description="Try clearing your search query or switching the status filter."
+            />
+          </Card>
+        ) : (
+          <div className="bys-video-feed">
+            {pageRows.map((v) => {
+              const thumbSrc =
+                v.thumbnail_url ||
+                ((v.platform ?? 'youtube') === 'youtube'
+                  ? `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg`
+                  : '');
+              const pubDate = formatShortDate(v.published_at);
+              const pubTime = formatShortTime(v.published_at);
+              const isShort = v.content_type === 'short';
+              const rateLabel = isShort ? 'VVSA' : 'CTR';
+              const rateValue = isShort ? formatPercent(v.viewed_pct) : formatPercent(v.ctr_pct);
+              const isLowSample = minViewsForRates > 0 && v.views < minViewsForRates;
+              const outlierClass =
+                v.status_badge === 'breakout'
+                  ? 'bys-text-success'
+                  : v.status_badge === 'flatlined'
+                    ? 'bys-text-error'
+                    : '';
+
+              return (
+                <button
+                  key={v.video_id}
+                  type="button"
+                  className="bys-video-card"
+                  onClick={() => onSelectVideo(v.video_id)}
+                >
+                  <div className="bys-video-card-top">
+                    {thumbSrc ? (
+                      <img src={thumbSrc} alt="" loading="lazy" className="bys-video-card-thumb" />
+                    ) : (
+                      <div className="bys-video-card-thumb" aria-hidden="true" />
+                    )}
+
+                    <div className="bys-video-card-info">
+                      <div className="bys-video-card-title bys-line-clamp-2">{v.title}</div>
+                      <div className="bys-video-card-meta">
+                        <span className="bys-truncate">
+                          {v.channel_name} · {pubDate}
+                          {pubTime ? ` ${pubTime}` : ''}
+                        </span>
+                        {v.status_badge === 'breakout' && (
+                          <span className="bys-status-pill is-breakout">
+                            <StatusDot variant="success" label="Breakout" />
+                            <span>Breakout</span>
+                          </span>
+                        )}
+                        {v.status_badge === 'flatlined' && (
+                          <span className="bys-status-pill is-flatlined">
+                            <StatusDot variant="error" label="Flatlined" />
+                            <span>Flatlined</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bys-video-card-metrics tabular-nums">
+                    <div className="bys-video-card-metric">
+                      <span className="bys-video-card-metric-label">Views</span>
+                      <span className="bys-video-card-metric-val">
+                        {formatCompactNumber(v.views)}
+                      </span>
+                    </div>
+                    <div className="bys-video-card-metric">
+                      <span className="bys-video-card-metric-label">{rateLabel}</span>
+                      <span
+                        className={`bys-video-card-metric-val ${isLowSample ? 'bys-text-disabled' : ''}`}
+                      >
+                        {rateValue}
+                      </span>
+                    </div>
+                    <div className="bys-video-card-metric">
+                      <span className="bys-video-card-metric-label">Subs / Outlier</span>
+                      <span className="bys-video-card-metric-val">
+                        <span>{v.subs_gained ? formatSignedCompact(v.subs_gained) : '0'}</span>
+                        {' · '}
+                        <span className={outlierClass}>{formatOutlier(v.outlier_score)}</span>
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            {totalPages > 1 && (
+              <div className="bys-mobile-pagination tabular-nums">
+                <button
+                  type="button"
+                  className="bys-mobile-page-btn"
+                  disabled={safePage <= 1}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft size={16} />
+                  <span>Prev</span>
+                </button>
+                <Text size="xsm" color="secondary" hasTabularNumbers>
+                  Page {safePage} of {totalPages}
+                </Text>
+                <button
+                  type="button"
+                  className="bys-mobile-page-btn"
+                  disabled={safePage >= totalPages}
+                  onClick={() => {
+                    setPage((p) => Math.min(totalPages, p + 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  aria-label="Next page"
+                >
+                  <span>Next</span>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </VStack>
+    );
+  }
 
   return (
     <VStack gap={5}>

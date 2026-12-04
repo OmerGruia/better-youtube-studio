@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   useComments,
   useDeleteVideoTag,
@@ -71,6 +73,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   videoId,
   onClose,
 }) => {
+  const isMobile = useIsMobile();
   const qc = useQueryClient();
   const showToast = useToast();
   const velGradId = `bysVelFill-${useId().replace(/:/g, '')}`;
@@ -177,82 +180,74 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     );
   };
 
+  useBodyScrollLock(isMobile && Boolean(videoId));
+
+  useEffect(() => {
+    if (!isMobile || !videoId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isMobile, videoId, onClose]);
+
   const isYouTube = (video?.platform ?? 'youtube') === 'youtube';
   const thumbSrc =
     video?.thumbnail_url ||
     (video && isYouTube ? `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg` : '');
 
-  return (
-    <Drawer
-      isOpen={Boolean(videoId)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      side="end"
-      width={640}
-      padding={5}
-      label="Video Deep-Dive"
-    >
-      <Layout
-        height="fill"
-        header={
-          <DrawerHeader
-            title="Video Deep-Dive"
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
-          />
-        }
-        content={
-          <LayoutContent>
-            <div style={{ paddingTop: 16, paddingBottom: 16 }}>
-            {isError ? (
-              <Banner
-                status="error"
-                role="alert"
-                title="Could not load video details"
-                description={error instanceof Error ? error.message : 'Failed to fetch video metrics.'}
-                endContent={
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label="Retry"
-                    onClick={() => refetch()}
-                  />
-                }
-              />
-            ) : isLoading || !video ? (
-              <VStack gap={4}>
-                <Skeleton height={84} />
-                <Skeleton height={220} />
-                <Skeleton height={160} />
-              </VStack>
-            ) : (
-              <VStack gap={6}>
-                {/* Video Identity */}
-                <VStack gap={3}>
-                  {isYouTube && (
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                        isLoading={deepRefreshMutation.isPending}
-                        icon={<RefreshCw size={13} />}
-                        onClick={() => deepRefreshMutation.mutate(video.video_id)}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        label="YouTube"
-                        href={`https://www.youtube.com/watch?v=${video.video_id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        icon={<ExternalLink size={13} />}
-                      />
-                    </HStack>
-                  )}
+  const detailBody = (
+    <div style={{ paddingTop: 16, paddingBottom: 16 }}>
+      {isError ? (
+        <Banner
+          status="error"
+          role="alert"
+          title="Could not load video details"
+          description={error instanceof Error ? error.message : 'Failed to fetch video metrics.'}
+          endContent={
+            <Button
+              size="sm"
+              variant="secondary"
+              label="Retry"
+              onClick={() => refetch()}
+            />
+          }
+        />
+      ) : isLoading || !video ? (
+        <VStack gap={4}>
+          <Skeleton height={84} />
+          <Skeleton height={220} />
+          <Skeleton height={160} />
+        </VStack>
+      ) : (
+        <VStack gap={6}>
+          {/* Video Identity */}
+          <VStack gap={3}>
+            {!isMobile && isYouTube && (
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                  isLoading={deepRefreshMutation.isPending}
+                  icon={<RefreshCw size={13} />}
+                  onClick={() => deepRefreshMutation.mutate(video.video_id)}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label="YouTube"
+                  href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  icon={<ExternalLink size={13} />}
+                />
+              </HStack>
+            )}
                   <HStack gap={3} vAlign="center">
                     {thumbSrc ? (
                       <img src={thumbSrc} alt="" className="bys-thumb-lg" />
@@ -595,7 +590,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                               <Text
                                 size="sm"
                                 color="secondary"
-                                style={{ whiteSpace: 'pre-wrap' }}
+                                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
                               >
                                 {c.text}
                               </Text>
@@ -678,11 +673,96 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     />
                   </HStack>
                 </div>
-              </VStack>
-            )}
+        </VStack>
+      )}
+    </div>
+  );
+
+  if (isMobile) {
+    if (!videoId) return null;
+    return (
+      <div
+        className="bys-sheet-backdrop bys-sheet-backdrop-elevated"
+        onClick={onClose}
+        role="presentation"
+      >
+        <div
+          className="bys-bottom-sheet bys-video-detail-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Video Deep-Dive"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="bys-sheet-handle-wrap">
+            <div className="bys-sheet-handle" />
+          </div>
+
+          <div className="bys-sheet-header">
+            <Text weight="semibold">
+              Video Deep-Dive
+            </Text>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label="Close"
+              icon={<X size={16} />}
+              onClick={onClose}
+            />
+          </div>
+
+          <div className="bys-sheet-body bys-video-detail-sheet-body">{detailBody}</div>
+
+          {video && isYouTube && (
+            <div className="bys-video-detail-sheet-footer">
+              <Button
+                size="lg"
+                width="100%"
+                variant="secondary"
+                label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                isLoading={deepRefreshMutation.isPending}
+                icon={<RefreshCw size={14} />}
+                onClick={() => deepRefreshMutation.mutate(video.video_id)}
+              />
+              <Button
+                size="lg"
+                width="100%"
+                variant="primary"
+                label="YouTube"
+                href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                target="_blank"
+                rel="noreferrer"
+                icon={<ExternalLink size={14} />}
+              />
             </div>
-          </LayoutContent>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Drawer
+      isOpen={Boolean(videoId)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      side="end"
+      width={640}
+      padding={5}
+      label="Video Deep-Dive"
+    >
+      <Layout
+        height="fill"
+        header={
+          <DrawerHeader
+            title="Video Deep-Dive"
+            hasDivider
+            onOpenChange={(open) => {
+              if (!open) onClose();
+            }}
+          />
         }
+        content={<LayoutContent>{detailBody}</LayoutContent>}
       />
     </Drawer>
   );

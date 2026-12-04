@@ -19,6 +19,7 @@ import {
 } from './hooks/useDashboardData';
 import { AppShell } from './components/layout/AppShell';
 import { CommandPalette } from './components/layout/CommandPalette';
+import { MobileBottomDock } from './components/layout/MobileBottomDock';
 import { TopBar } from './components/layout/TopBar';
 import { ConnectOnboarding } from './components/onboarding/ConnectOnboarding';
 import { OverviewView } from './components/overview/OverviewView';
@@ -314,6 +315,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
         themeMode={themeMode}
         onChangeThemeMode={onChangeThemeMode}
+        syncStatus={syncStatusQuery.data}
+        isSyncing={syncMutation.isPending}
         banner={expiredBanner}
         topBar={
           <TopBar
@@ -331,6 +334,28 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             onSyncNow={() => handleSyncNow()}
             onOpenCommandPalette={() => setCmdOpen(true)}
             onNavigateSettings={() => setActiveView('settings')}
+          />
+        }
+        mobileDock={
+          <MobileBottomDock
+            activeView={activeView}
+            onSelectView={setActiveView}
+            hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
+            themeMode={themeMode}
+            onChangeThemeMode={onChangeThemeMode}
+            channels={platformChannels}
+            platform={platform}
+            onChangePlatform={handleChangePlatform}
+            selectedChannelId={effectiveChannelId}
+            onSelectChannel={handleSelectChannel}
+            contentType={effectiveContentType}
+            onChangeContentType={setContentType}
+            dateRange={dateRange}
+            onChangeDateRange={setDateRange}
+            syncStatus={syncStatusQuery.data}
+            isSyncing={syncMutation.isPending}
+            onSyncNow={() => handleSyncNow()}
+            onOpenCommandPalette={() => setCmdOpen(true)}
           />
         }
       >

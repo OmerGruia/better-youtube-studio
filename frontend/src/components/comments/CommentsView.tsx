@@ -12,6 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 
@@ -30,6 +31,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   dateRange,
   onSelectVideo,
 }) => {
+  const isMobile = useIsMobile();
   const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
   const [search, setSearch] = useState('');
   const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
@@ -138,7 +140,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       )}
 
       <div className="bys-toolbar">
-        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
+        <div style={{ flex: '1 1 240px', maxWidth: isMobile ? '100%' : 360 }}>
           <TextInput
             label="Search comments"
             isLabelHidden
@@ -155,6 +157,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         <SegmentedControl
           label="Filter comments by heart status"
           size="sm"
+          layout={isMobile ? 'fill' : 'hug'}
           value={filterMode}
           onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
         >
@@ -197,12 +200,12 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
           />
         </Card>
       ) : (
-        <Card padding={5}>
+        <Card padding={isMobile ? 3 : 5}>
           <div className="bys-list">
             {filtered.map((c) => {
               const isToggling = busyCommentIds.has(c.comment_id);
               return (
-                <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
+                <div key={c.comment_id} className="bys-list-row bys-comment-row" style={{ alignItems: 'flex-start' }}>
                   <HStack gap={3} vAlign="start" style={{ flex: 1, minWidth: 0 }}>
                     <Avatar
                       src={c.author_avatar_url ?? undefined}
@@ -210,7 +213,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                       size="md"
                     />
                     <VStack gap={1.5} style={{ flex: 1, minWidth: 0 }}>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
+                      <HStack gap={2} vAlign="center" wrap="wrap" style={{ minWidth: 0 }}>
                         <Text size="sm" weight="semibold">
                           {c.author_name}
                         </Text>
@@ -220,16 +223,18 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                           </Text>
                         )}
                         {c.video_id && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            label={c.video_title || c.video_id}
-                            onClick={() => onSelectVideo(c.video_id!)}
-                          />
+                          <div className="bys-comment-video-link">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              label={c.video_title || c.video_id}
+                              onClick={() => onSelectVideo(c.video_id!)}
+                            />
+                          </div>
                         )}
                       </HStack>
 
-                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                         {c.text}
                       </Text>
 
@@ -241,26 +246,28 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                           </Text>
                         </HStack>
 
-                        <Button
-                          size="sm"
-                          variant={c.is_hearted ? 'secondary' : 'ghost'}
-                          isDisabled={isToggling}
-                          label={isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                          tooltip={
-                            c.is_hearted
-                              ? 'Remove Creator Heart on YouTube'
-                              : 'Give Creator Heart on YouTube'
-                          }
-                          icon={
-                            <Heart
-                              size={13}
-                              strokeWidth={2}
-                              fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                              color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
-                            />
-                          }
-                          onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
-                        />
+                        <div className="bys-comment-heart-wrap">
+                          <Button
+                            size="sm"
+                            variant={c.is_hearted ? 'secondary' : 'ghost'}
+                            isDisabled={isToggling}
+                            label={isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
+                            tooltip={
+                              c.is_hearted
+                                ? 'Remove Creator Heart on YouTube'
+                                : 'Give Creator Heart on YouTube'
+                            }
+                            icon={
+                              <Heart
+                                size={13}
+                                strokeWidth={2}
+                                fill={c.is_hearted ? 'var(--color-error)' : 'none'}
+                                color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                              />
+                            }
+                            onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
+                          />
+                        </div>
                       </HStack>
                     </VStack>
                   </HStack>

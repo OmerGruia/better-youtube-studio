@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell as AstryxAppShell } from '@astryxdesign/core/AppShell';
 import {
   SideNav,
@@ -25,7 +25,9 @@ import {
   Settings,
   Sun,
 } from 'lucide-react';
-import type { NavView } from '../../api/types';
+import type { NavView, SyncStatus } from '../../api/types';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { formatRelativeTime } from '../../utils/format';
 
 interface AppShellProps {
   activeView: NavView;
@@ -34,10 +36,23 @@ interface AppShellProps {
   hasExpiredSessions: boolean;
   themeMode: ThemeMode;
   onChangeThemeMode: (mode: ThemeMode) => void;
+  syncStatus?: SyncStatus;
+  isSyncing?: boolean;
   banner?: React.ReactNode;
   topBar: React.ReactNode;
+  mobileDock?: React.ReactNode;
   children: React.ReactNode;
 }
+
+const VIEW_TITLES: Record<NavView, string> = {
+  overview: 'Overview',
+  videos: 'Videos & Shorts',
+  comments: 'Comments',
+  experiments: 'A/B Experiments',
+  queue: 'Queue Feed',
+  cross_platform: 'Cross-Platform',
+  settings: 'Settings',
+};
 
 const PRIMARY_NAV: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} strokeWidth={1.75} /> },
@@ -57,10 +72,20 @@ export const AppShell: React.FC<AppShellProps> = ({
   hasExpiredSessions,
   themeMode,
   onChangeThemeMode,
+  syncStatus,
+  isSyncing = false,
   banner,
   topBar,
+  mobileDock,
   children,
 }) => {
+  const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (isMobile) {
+      window.scrollTo(0, 0);
+    }
+  }, [activeView, isMobile]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === 'true';
@@ -183,6 +208,50 @@ export const AppShell: React.FC<AppShellProps> = ({
       </SideNavSection>
     </SideNav>
   );
+
+  if (isMobile) {
+    const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
+    const expired = hasExpiredSessions || Boolean(syncStatus?.has_expired_sessions);
+    const mobileSyncLabel = (() => {
+      if (syncing) return 'Syncing…';
+      if (expired) return 'Session expired';
+      if (!syncStatus?.last_synced_at) return 'Not synced';
+      const rel = formatRelativeTime(syncStatus.last_synced_at);
+      return rel === 'Just now' ? 'Synced just now' : `Synced ${rel}`;
+    })();
+
+    return (
+      <div className="bys-mobile-shell">
+        <header className="bys-mobile-topbar">
+          <Text weight="semibold" maxLines={1}>
+            {VIEW_TITLES[activeView]}
+          </Text>
+
+          <button
+            type="button"
+            className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''}`}
+            onClick={() => onSelectView('settings')}
+            aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
+          >
+            <StatusDot
+              variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
+              isPulsing={syncing}
+              label={mobileSyncLabel}
+            />
+            <span>{mobileSyncLabel}</span>
+          </button>
+        </header>
+
+        {banner && <div className="bys-mobile-banner">{banner}</div>}
+
+        <main className="bys-mobile-main">
+          <div className="bys-page bys-page-mobile">{children}</div>
+        </main>
+
+        {mobileDock}
+      </div>
+    );
+  }
 
   return (
     <AstryxAppShell

@@ -279,3 +279,75 @@ def test_low_view_videos_excluded_from_rate_metrics(db: Database) -> None:
     assert ov_raw.kpis.rate_metrics_excluded_count == 0
     assert ov_raw.kpis.avg_pct_viewed == 88.1
 
+
+def test_studio_short_and_live_views_preserved_on_api_and_csv_upserts(db: Database) -> None:
+    db.upsert_channel("ch_short", "Shorts Channel", add_source_type="studio_session")
+    db.upsert_video(
+        video_id="short_90s",
+        channel_id="ch_short",
+        title="90s Short",
+        duration_seconds=90,
+        content_type="short",
+        views=5000,
+        source="studio_session",
+    )
+
+    # Heuristic API sync (<=60s) must not downgrade Studio-verified Short to long_form
+    db.upsert_video(
+        video_id="short_90s",
+        channel_id="ch_short",
+        title="90s Short",
+        duration_seconds=90,
+        content_type="long_form",
+        views=4900,
+        source="youtube_api",
+    )
+    with db.connection() as conn:
+        row = conn.execute("SELECT * FROM videos WHERE video_id = ?", ("short_90s",)).fetchone()
+    assert row is not None
+    assert row["content_type"] == "short"
+    assert row["views"] == 5000
+
+    # Older CSV import must not roll back views or downgrade studio_session source
+    db.upsert_video(
+        video_id="short_90s",
+        channel_id="ch_short",
+        title="90s Short",
+        duration_seconds=90,
+        content_type="long_form",
+        views=3200,
+        source="csv",
+    )
+    with db.connection() as conn:
+        row = conn.execute("SELECT * FROM videos WHERE video_id = ?", ("short_90s",)).fetchone()
+    assert row is not None
+    assert row["content_type"] == "short"
+    assert row["views"] == 5000
+    assert row["source"] == "studio_session"
+
+
+def test_csv_importer_rejects_all_channel_id(db: Database) -> None:
+    import pytest
+    from backend.providers.csv_importer import import_studio_files
+
+    with pytest.raises(ValueError, match="cannot be 'all'"):
+        import_studio_files(db, [("Table data.csv", b"Content,Views\nabc,10\n")], channel_id="all")
+
+
+def test_persist_provider_result_skips_deleted_channel(db: Database) -> None:
+    from backend.providers.base import NormalizedChannel, NormalizedVideo, ProviderSyncResult
+    from backend.services.sync_service import SyncService
+
+    svc = SyncService(db)
+    res = ProviderSyncResult(
+        provider="studio_session",
+        channel=NormalizedChannel(channel_id="ch_deleted", name="Gone Channel"),
+        videos=[NormalizedVideo(video_id="v_gone", channel_id="ch_deleted", title="Gone", views=10)],
+    )
+    updated, snaps = svc._persist_provider_result("ch_deleted", res)
+    assert (updated, snaps) == (0, 0)
+    assert db.get_channel("ch_deleted") is None
+    with db.connection() as conn:
+        assert conn.execute("SELECT 1 FROM videos WHERE video_id = ?", ("v_gone",)).fetchone() is None
+
+

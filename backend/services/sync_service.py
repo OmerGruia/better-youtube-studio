@@ -82,6 +82,11 @@ class SyncService:
     def _persist_provider_result(
         self, channel_id: str, result: ProviderSyncResult
     ) -> tuple[int, int]:
+        # Skip persistence if the channel was deleted while the sync was in flight
+        if self.db.get_channel(channel_id) is None:
+            logger.info("Skipping sync persistence for deleted channel %s", channel_id)
+            return 0, 0
+
         if result.channel is not None:
             ch = result.channel
             self.db.upsert_channel(

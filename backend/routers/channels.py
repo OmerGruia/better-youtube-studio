@@ -21,6 +21,7 @@ from backend.providers.studio_session import (
     refresh_studio_session,
     resolve_session_path,
     save_session_storage_state,
+    session_lock,
 )
 from backend.providers.youtube_api import YouTubeApiProvider
 from backend.routers.deps import get_config, get_db, get_scheduler
@@ -53,7 +54,7 @@ def list_channels(
 
 
 @router.post("/import-cookies", response_model=ChannelOut)
-def import_studio_cookies(
+async def import_studio_cookies(
     payload: CookieImportRequest,
     db: Database = Depends(get_db),
     config: AppConfig = Depends(get_config),
@@ -79,13 +80,15 @@ def import_studio_cookies(
 
     # Derive unique storage filename from channel_id so two accounts with similar display names never clobber each other
     file_slug = channel_id if channel_id.startswith(f"{slug_prefix}-") else f"{slug_prefix}-{channel_id}"
+    target_session_path = config.sessions_dir / f"{_slugify(file_slug)}.json"
     try:
-        saved_path, cookie_count = save_session_storage_state(
-            config.sessions_dir,
-            file_slug,
-            payload.cookies_json,
-            platform=plat,
-        )
+        async with session_lock(target_session_path):
+            saved_path, cookie_count = save_session_storage_state(
+                config.sessions_dir,
+                file_slug,
+                payload.cookies_json,
+                platform=plat,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

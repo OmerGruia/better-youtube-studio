@@ -78,6 +78,9 @@ async def upload_studio_csv(
     if not file_tuples:
         raise HTTPException(status_code=400, detail="Uploaded files were empty.")
 
+    if channel_id and channel_id.strip().lower() == "all":
+        raise HTTPException(status_code=400, detail="channel_id cannot be 'all'.")
+
     def _archive_and_import():
         for fname, content in file_tuples:
             unique = uuid.uuid4().hex[:8]
@@ -90,7 +93,10 @@ async def upload_studio_csv(
             channel_name=channel_name,
         )
 
-    summary = await asyncio.to_thread(_archive_and_import)
+    try:
+        summary = await asyncio.to_thread(_archive_and_import)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "channel_id": summary.channel_id,
         "channel_name": summary.channel_name,

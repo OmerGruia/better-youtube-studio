@@ -1721,6 +1721,7 @@ class StudioSessionProvider(DataProvider):
         *,
         comment_id: str,
         comment_text: str,
+        author_name: str | None = None,
         video_id: str | None = None,
         heart: bool = True,
     ) -> bool:
@@ -1735,7 +1736,10 @@ class StudioSessionProvider(DataProvider):
         from playwright.async_api import async_playwright
 
         uc_cid = channel.get("youtube_channel_id")
-        snippet = comment_text.strip()[:48]
+        normalized_target = " ".join(comment_text.split()).strip()
+        normalized_author = " ".join((author_name or "").split()).strip().lstrip("@").lower()
+        if not normalized_target:
+            raise RuntimeError(f"Comment ({comment_id}) has empty text and cannot be matched safely.")
 
         async with session_lock(session_path):
             async with async_playwright() as p:
@@ -1778,18 +1782,39 @@ class StudioSessionProvider(DataProvider):
 
                     threads = page.locator("ytcp-comment-thread")
                     count = await threads.count()
-                    matched_thread = None
+                    exact_matches = []
+                    fallback_matches = []
                     for i in range(min(count, 40)):
                         t = threads.nth(i)
-                        txt = (await t.inner_text()).strip()
-                        if snippet and snippet in txt:
-                            matched_thread = t
-                            break
+                        body_loc = t.locator("#content-text").first
+                        if await body_loc.count() > 0:
+                            body_txt = " ".join((await body_loc.inner_text()).split()).strip()
+                        else:
+                            body_txt = ""
+                        thread_txt = " ".join((await t.inner_text()).split()).strip()
 
-                    if matched_thread is None:
+                        author_ok = True
+                        if normalized_author:
+                            author_ok = normalized_author in thread_txt.lower()
+
+                        if body_txt and body_txt == normalized_target:
+                            if author_ok:
+                                exact_matches.append(t)
+                            else:
+                                fallback_matches.append(t)
+                        elif not body_txt and author_ok and normalized_target in thread_txt:
+                            fallback_matches.append(t)
+
+                    candidates = exact_matches or fallback_matches
+                    if not candidates:
                         raise RuntimeError(
                             f"Could not locate comment ({comment_id}) on the Studio comments page."
                         )
+                    if len(candidates) > 1:
+                        raise RuntimeError(
+                            f"Multiple matching comments found for ({comment_id}); refusing to toggle heart ambiguously."
+                        )
+                    matched_thread = candidates[0]
 
                     heart_btn = matched_thread.locator(
                         'ytcp-icon-button[aria-label="Heart"], ytcp-icon-button[aria-label="Remove heart"]'

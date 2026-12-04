@@ -656,13 +656,32 @@ class Database:
                 if (
                     views is not None
                     and snapshot_time is None
-                    and source in ("studio_session", "youtube_api", "tiktok_session", "instagram_api")
+                    and source
+                    in ("studio_session", "youtube_api", "tiktok_session", "instagram_api", "csv")
                 ):
                     resolved_views: int | None = max(
                         int(views), int(existing["views"] or 0)
                     )
                 else:
                     resolved_views = views
+
+                # Preserve Short classification against heuristic API/CSV <=60s overwrites
+                if (
+                    existing["content_type"] == "short"
+                    and content_type == "long_form"
+                    and source in ("youtube_api", "csv")
+                ):
+                    resolved_content_type = existing["content_type"]
+                else:
+                    resolved_content_type = content_type
+
+                # Don't downgrade an active Studio-synced video's source label to csv or api
+                resolved_source = (
+                    existing["source"]
+                    if existing["source"] == "studio_session" and source in ("youtube_api", "csv")
+                    else source
+                )
+
                 conn.execute(
                     """
                     UPDATE videos SET
@@ -705,7 +724,7 @@ class Database:
                         thumbnail_url,
                         published_at,
                         duration_seconds,
-                        content_type,
+                        resolved_content_type,
                         resolved_views,
                         realtime_views_48h,
                         realtime_views_60m,
@@ -724,7 +743,7 @@ class Database:
                         viewed_pct,
                         derived_swiped,
                         derived_loop,
-                        source,
+                        resolved_source,
                         now,
                         now,
                         video_id,

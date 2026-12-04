@@ -421,17 +421,22 @@ def import_studio_files(
     """Import one or more YouTube Studio CSV or ZIP exports with deduplicated upserts."""
     resolved_name = (channel_name or "").strip() or "Studio Import"
     resolved_channel_id = (channel_id or "").strip()
+    if resolved_channel_id.lower() == "all":
+        raise ValueError("channel_id cannot be 'all'.")
 
+    resolved_platform = "youtube"
     if resolved_channel_id:
         existing = db.get_channel(resolved_channel_id)
         if existing:
             resolved_name = existing["name"]
+            resolved_platform = str(existing.get("platform") or "youtube")
     else:
         resolved_channel_id = f"csv-{_slugify(resolved_name)}"
 
     db.upsert_channel(
         resolved_channel_id,
         resolved_name,
+        platform=resolved_platform,
         add_source_type="csv",
     )
 
@@ -507,6 +512,7 @@ def import_studio_files(
                 db.upsert_video(
                     video_id=v.video_id,
                     channel_id=resolved_channel_id,
+                    platform=resolved_platform,
                     title=v.title,
                     published_at=v.published_at,
                     duration_seconds=v.duration_seconds,

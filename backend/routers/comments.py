@@ -117,22 +117,39 @@ async def sync_comments(
             detail="No enabled YouTube channel with an active YouTube Studio session found to fetch comments.",
         )
 
+    succeeded = 0
+    last_expired: SessionExpiredError | None = None
+    last_error: Exception | None = None
     for ch in channels_with_studio:
         try:
             fetched = await sync_service.studio_provider.fetch_comments(
                 ch, video_id=req.video_id
             )
             db.upsert_comments(fetched)
+            succeeded += 1
         except SessionExpiredError as exc:
             db.update_channel_sync_meta(
                 ch["id"], session_status="expired", session_message=str(exc)
             )
-            raise HTTPException(status_code=401, detail=str(exc)) from exc
+            last_expired = exc
+            if len(channels_with_studio) == 1:
+                raise HTTPException(status_code=401, detail=str(exc)) from exc
         except Exception as exc:
+            last_error = exc
+            if len(channels_with_studio) == 1:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Failed to sync comments from YouTube Studio: {exc}",
+                ) from exc
+
+    if succeeded == 0:
+        if last_expired is not None:
+            raise HTTPException(status_code=401, detail=str(last_expired)) from last_expired
+        if last_error is not None:
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to sync comments from YouTube Studio: {exc}",
-            ) from exc
+                detail=f"Failed to sync comments from YouTube Studio: {last_error}",
+            ) from last_error
 
     rows = db.list_comments(
         channel_id=target_channel_id,
@@ -172,6 +189,7 @@ async def heart_comment(
             channel,
             comment_id=comment_id,
             comment_text=comment["text"],
+            author_name=comment.get("author_name"),
             video_id=comment.get("video_id"),
             heart=payload.heart,
         )

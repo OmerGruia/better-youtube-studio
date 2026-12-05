@@ -142,7 +142,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       <div
         role="region"
         aria-label="Mobile navigation and controls"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="bys-mobile-dock pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         {/* Floating Control Strip */}
         <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
@@ -174,7 +174,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             onClick={onSyncNow}
             disabled={channels.length === 0 || syncing}
             aria-label={syncing ? 'Syncing…' : 'Sync now'}
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#007AFF] text-white shadow-md active:scale-[0.96] disabled:opacity-40 dark:bg-[#0A84FF]"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-neutral-900 text-white shadow-md active:scale-[0.96] disabled:opacity-40 dark:bg-neutral-200 dark:text-neutral-950"
           >
             <RefreshCw
               size={16}
@@ -213,7 +213,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full py-1.5 transition-colors ${
                   isSelected
-                    ? 'bg-black/[0.07] text-[#007AFF] dark:bg-white/[0.12] dark:text-[#0A84FF]'
+                    ? 'bg-black/[0.08] text-neutral-950 dark:bg-white/[0.16] dark:text-white'
                     : 'text-[var(--lg-text-secondary)]'
                 }`}
               >
@@ -279,7 +279,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               <GlassButton
                 size="sm"
                 material="tinted"
-                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+                className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
                 onClick={() => setOpenSheet(null)}
               >
                 Done
@@ -304,7 +304,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                         All Channels ({channels.length})
                       </span>
                       {selectedChannelId === 'all' && (
-                        <Check size={16} strokeWidth={2.2} className="text-[#007AFF] dark:text-[#0A84FF]" />
+                        <Check size={16} strokeWidth={2.2} className="text-neutral-900 dark:text-white" />
                       )}
                     </button>
                     {channels.map((ch) => {
@@ -332,7 +332,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                             </span>
                           </span>
                           {isSelected && (
-                            <Check size={16} strokeWidth={2.2} className="text-[#007AFF] dark:text-[#0A84FF]" />
+                            <Check size={16} strokeWidth={2.2} className="text-neutral-900 dark:text-white" />
                           )}
                         </button>
                       );

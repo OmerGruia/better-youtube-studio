@@ -118,7 +118,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
               className="h-2 w-full overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
             >
               <div
-                className="h-full rounded-full bg-[#007AFF] transition-[width] duration-300 dark:bg-[#0A84FF]"
+                className="h-full rounded-full bg-neutral-700 transition-[width] duration-300 dark:bg-neutral-300"
                 style={{ width: `${milestone.pct}%` }}
               />
             </div>
@@ -144,7 +144,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                 />
                 <Bar
                   dataKey="subs_gained"
-                  fill="#007AFF"
+                  fill="var(--lg-accent)"
                   fillOpacity={0.78}
                   radius={[3, 3, 0, 0]}
                   isAnimationActive={!prefersReducedMotion}

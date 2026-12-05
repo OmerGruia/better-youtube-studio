@@ -11,7 +11,7 @@ const TONE_CLASSES: Record<StatusBadgeTone, string> = {
   neutral:
     'bg-black/[0.05] text-[var(--lg-text-secondary)] border-black/[0.08] dark:bg-white/[0.08] dark:border-white/[0.12]',
   info:
-    'bg-[#007AFF]/12 text-[#007AFF] border-[#007AFF]/20 dark:bg-[#0A84FF]/18 dark:text-[#64B5FF] dark:border-[#0A84FF]/30',
+    'bg-black/[0.06] text-neutral-700 border-black/[0.1] dark:bg-white/[0.1] dark:text-neutral-200 dark:border-white/[0.14]',
   success:
     'bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-400/16 dark:text-emerald-300 dark:border-emerald-400/25',
   warning:

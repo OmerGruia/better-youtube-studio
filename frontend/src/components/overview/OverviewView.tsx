@@ -145,15 +145,15 @@ function ToggleRow({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] ${
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)] ${
           checked
-            ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
+            ? 'bg-neutral-800 dark:bg-neutral-200'
             : 'bg-black/15 dark:bg-white/20'
         }`}
       >
         <span
-          className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-            checked ? 'translate-x-4.5' : 'translate-x-0.5'
+          className={`inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-200 ${
+            checked ? 'translate-x-4.5 bg-white dark:bg-neutral-950' : 'translate-x-0.5 bg-white'
           }`}
         />
       </button>
@@ -454,7 +454,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <button
                   type="button"
                   onClick={resetSections}
-                  className="cursor-pointer text-[12px] font-semibold text-[#007AFF] hover:underline dark:text-[#0A84FF]"
+                  className="cursor-pointer text-[12px] font-semibold text-[var(--lg-text-primary)] hover:underline"
                 >
                   Reset
                 </button>
@@ -498,7 +498,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <GlassButton
                 material="tinted"
                 size="sm"
-                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+                className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
                 onClick={resetSections}
               >
                 Restore Defaults
@@ -633,7 +633,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               {trends.length === 0 ? (
                 <EmptyState title="No data" />
               ) : (
-                <div className="mt-auto h-[215px] w-full text-[#007AFF] dark:text-[#0A84FF]">
+                <div className="mt-auto h-[215px] w-full text-neutral-700 dark:text-neutral-300">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                       <defs>
@@ -716,7 +716,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <Bar
                         dataKey="watch_time_hours"
                         name="Watch Hours"
-                        fill="#007AFF"
+                        fill="var(--lg-accent)"
                         fillOpacity={0.78}
                         radius={[4, 4, 0, 0]}
                         isAnimationActive={!prefersReducedMotion}

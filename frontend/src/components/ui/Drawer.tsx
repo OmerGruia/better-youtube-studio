@@ -29,6 +29,11 @@ export function Drawer({
   const titleId = useId();
   const panelRef = useRef<HTMLElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useBodyScrollLock(open);
 
@@ -48,7 +53,7 @@ export function Drawer({
       if (event.defaultPrevented || event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key === 'Tab' && panelRef.current) {
@@ -82,7 +87,7 @@ export function Drawer({
         previousFocusRef.current.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') {
     return null;
@@ -106,7 +111,7 @@ export function Drawer({
         tabIndex={-1}
         className={`relative z-10 flex h-full w-full ${widthClassName} flex-col border-l border-[var(--lg-border)] bg-[var(--lg-surface-elevated)] text-[var(--lg-text-primary)] backdrop-blur-2xl shadow-2xl outline-none`}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--lg-border)] px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--lg-border)] px-5 pt-[max(1rem,calc(env(safe-area-inset-top)+0.5rem))] pb-4">
           <div className="min-w-0">
             {title ? (
               <h2
@@ -126,12 +131,12 @@ export function Drawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[var(--lg-text-secondary)] transition-colors hover:bg-black/[0.06] hover:text-[var(--lg-text-primary)] dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--lg-border)] bg-black/[0.06] text-[var(--lg-text-primary)] transition-colors hover:bg-black/[0.11] dark:bg-white/[0.1] dark:hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
           >
             <X size={16} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
       </aside>
     </div>,
     document.body,

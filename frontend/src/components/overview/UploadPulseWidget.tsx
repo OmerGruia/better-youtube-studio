@@ -58,7 +58,7 @@ function readStoredView(): ChartView {
 function getPointColor(point: ChartPoint): string {
   if (point.isThrottled) return '#ef4444';
   if (point.isBreakout) return '#10b981';
-  return '#007AFF';
+  return 'var(--lg-accent)';
 }
 
 interface UploadPulseWidgetProps {
@@ -227,7 +227,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--lg-text-secondary)]">
             <span className="inline-flex items-center gap-1.5 tabular-nums">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#007AFF] dark:bg-[#0A84FF]" />
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-neutral-600 dark:bg-neutral-300" />
               Normal ({formatCompactNumber(normalAvg)} avg)
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -379,7 +379,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 <Line
                   type="linear"
                   dataKey="views"
-                  stroke="#007AFF"
+                  stroke="var(--lg-accent)"
                   strokeWidth={2}
                   isAnimationActive={false}
                   style={{ cursor: 'pointer' }}

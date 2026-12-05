@@ -169,7 +169,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-hidden="true"
             className={`h-2 w-2 rounded-full ${
               syncing
-                ? 'animate-pulse bg-[#007AFF] dark:bg-[#0A84FF]'
+                ? 'animate-pulse bg-neutral-500 dark:bg-neutral-300'
                 : expired
                   ? 'bg-amber-500'
                   : 'bg-emerald-500'

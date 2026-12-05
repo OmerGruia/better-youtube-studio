@@ -195,7 +195,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-hidden="true"
               className={`h-2 w-2 rounded-full ${
                 syncing
-                  ? 'animate-pulse bg-[#007AFF] dark:bg-[#0A84FF]'
+                  ? 'animate-pulse bg-neutral-500 dark:bg-neutral-300'
                   : expired
                     ? 'bg-amber-500'
                     : 'bg-emerald-500'
@@ -268,7 +268,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={() => onSelectView('overview')}
             className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2.5 rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3.5 text-[14px] font-semibold tracking-[-0.02em] text-[var(--lg-text-primary)] shadow-sm backdrop-blur-xl transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#007AFF] text-white dark:bg-[#0A84FF]">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-neutral-200 dark:text-neutral-950">
               <Activity size={14} strokeWidth={2.2} />
             </span>
             <span className="hidden xl:inline">Better Studio</span>
@@ -304,7 +304,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => onSelectView('experiments')}
                 className={`px-2.5! ${
                   activeView === 'experiments'
-                    ? 'bg-black/[0.08] text-[#007AFF] dark:bg-white/[0.14] dark:text-[#0A84FF]'
+                    ? 'bg-black/[0.08] text-neutral-950 dark:bg-white/[0.16] dark:text-white'
                     : ''
                 }`}
               >
@@ -318,7 +318,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => onSelectView('settings')}
                 className={`px-2.5! ${
                   activeView === 'settings'
-                    ? 'bg-black/[0.08] text-[#007AFF] dark:bg-white/[0.14] dark:text-[#0A84FF]'
+                    ? 'bg-black/[0.08] text-neutral-950 dark:bg-white/[0.16] dark:text-white'
                     : ''
                 }`}
               >
@@ -368,7 +368,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 />
               }
               iconPosition="start"
-              className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+              className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
             >
               {syncing ? 'Syncing…' : 'Sync'}
             </GlassButton>

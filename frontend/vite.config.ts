@@ -25,9 +25,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('@astryxdesign/') || id.includes('@stylexjs/')) {
-            return 'astryx';
-          }
           if (id.includes('recharts') || id.includes('d3-')) {
             return 'charts';
           }

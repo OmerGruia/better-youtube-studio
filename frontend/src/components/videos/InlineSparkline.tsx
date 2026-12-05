@@ -1,7 +1,5 @@
 import React from 'react';
-import { Text } from '@astryxdesign/core/Text';
 import type { SparklinePoint } from '../../api/types';
-import { CHART_TOKENS } from '../../theme';
 
 interface InlineSparklineProps {
   points: SparklinePoint[];
@@ -18,18 +16,18 @@ export const InlineSparkline: React.FC<InlineSparklineProps> = ({
 }) => {
   if (!points || points.length < 2) {
     return (
-      <Text type="supporting" color="disabled" size="xsm" hasTabularNumbers>
+      <span className="tabular-nums text-[12px] text-[var(--lg-text-muted)]">
         —
-      </Text>
+      </span>
     );
   }
 
   const stroke =
     status === 'breakout'
-      ? CHART_TOKENS.success
+      ? '#10b981'
       : status === 'flatlined'
-        ? CHART_TOKENS.error
-        : CHART_TOKENS.secondaryStroke;
+        ? '#f43f5e'
+        : 'var(--lg-text-secondary)';
 
   const padX = 2;
   const padY = 3;
@@ -57,7 +55,7 @@ export const InlineSparkline: React.FC<InlineSparklineProps> = ({
       viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label="24-hour velocity trend"
-      style={{ display: 'block', overflow: 'visible' }}
+      className="block overflow-visible"
     >
       <polyline
         fill="none"

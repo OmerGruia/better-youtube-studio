@@ -316,7 +316,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         onClick={() => executeItem(item)}
                         className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors outline-none ${
                           isActive
-                            ? 'bg-[#007AFF]/15 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64B5FF]'
+                            ? 'bg-black/[0.08] text-neutral-950 dark:bg-white/[0.14] dark:text-white'
                             : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.07]'
                         }`}
                       >

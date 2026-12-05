@@ -126,7 +126,7 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
                 >
                   <div
                     className={`h-full rounded-full transition-[width] duration-300 ${
-                      row.done ? 'bg-emerald-500' : 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                      row.done ? 'bg-emerald-500' : 'bg-neutral-700 dark:bg-neutral-300'
                     }`}
                     style={{ width: `${row.valuePct}%` }}
                   />

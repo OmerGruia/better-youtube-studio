@@ -1,20 +1,4 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
-import { Heading } from '@astryxdesign/core/Heading';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
 import {
   Area,
   AreaChart,
@@ -33,10 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import {
+  Drawer,
+  Input,
+  SkeletonPanel,
+  StatusBadge,
+  SurfacePanel,
+  useAppToast,
+} from '@/components/ui';
 import { api } from '../../api/client';
-import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
-import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
@@ -48,12 +38,6 @@ import {
   useUpdateVideoTags,
   useVideoDetail,
 } from '../../hooks/useDashboardData';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
 import {
   formatCompactNumber,
   formatDuration,
@@ -72,53 +56,61 @@ interface VideoDetailDrawerProps {
 
 const SUGGESTED_TAG_KEYS = ['framing', 'cold_open', 'music', 'publish_hour', 'hook_type'];
 
+const FROSTED_TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--lg-surface-elevated)',
+  backdropFilter: 'blur(16px)',
+  WebkitBackdropFilter: 'blur(16px)',
+  border: '1px solid var(--lg-border)',
+  borderRadius: '12px',
+  color: 'var(--lg-text-primary)',
+  fontSize: '12px',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.16)',
+};
+
+const FROSTED_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
+  color: 'var(--lg-text-primary)',
+  fontSize: '12px',
+};
+
+const FROSTED_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
+  color: 'var(--lg-text-secondary)',
+  fontSize: '11.5px',
+  marginBottom: '2px',
+};
+
 export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   videoId,
   onClose,
 }) => {
-  const isMobile = useIsMobile();
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [displayVideoId, setDisplayVideoId] = useState<string | null>(videoId);
-
-  useEffect(() => {
-    if (videoId) {
-      setDisplayVideoId(videoId);
-    }
-  }, [videoId]);
-
-  const mobileSheet = useAnimatedOpen(isMobile && Boolean(videoId));
-  const activeVideoId = isMobile ? (videoId ?? (mobileSheet.shouldRender ? displayVideoId : null)) : videoId;
-
   const qc = useQueryClient();
-  const showToast = useToast();
+  const { notify } = useAppToast();
   const velGradId = `bysVelFill-${useId().replace(/:/g, '')}`;
   const notesSavedTimerRef = useRef<number | null>(null);
 
-  const { data: video, isLoading, isError, error, refetch } = useVideoDetail(activeVideoId);
-  const notesMutation = useUpdateVideoNotes(activeVideoId ?? '');
-  const tagsMutation = useUpdateVideoTags(activeVideoId ?? '');
-  const deleteTagMutation = useDeleteVideoTag(activeVideoId ?? '');
+  const { data: video, isLoading, isError, error, refetch } = useVideoDetail(videoId);
+  const notesMutation = useUpdateVideoNotes(videoId ?? '');
+  const tagsMutation = useUpdateVideoTags(videoId ?? '');
+  const deleteTagMutation = useDeleteVideoTag(videoId ?? '');
   const deepRefreshMutation = useMutation({
     mutationFn: (vid: string) => api.refreshVideoStudio(vid),
     onSuccess: (_res, vid) => {
       qc.invalidateQueries({ queryKey: ['video-detail', vid] });
       qc.invalidateQueries({ queryKey: ['videos'] });
       qc.invalidateQueries({ queryKey: ['overview'] });
-      showToast({
-        type: 'info',
-        body: 'Deep Studio metrics refreshed.',
-        autoHideDuration: 3500,
+      notify({
+        tone: 'info',
+        title: 'Deep Studio metrics refreshed.',
       });
     },
     onError: (err) => {
-      showToast({
-        type: 'error',
-        body: err instanceof Error ? err.message : 'Deep Studio sync failed',
-        autoHideDuration: 5000,
+      notify({
+        tone: 'error',
+        title: err instanceof Error ? err.message : 'Deep Studio sync failed',
       });
     },
   });
-  const commentsQuery = useComments({ video_id: activeVideoId ?? undefined }, Boolean(activeVideoId));
+  const commentsQuery = useComments({ video_id: videoId ?? undefined }, Boolean(videoId));
   const syncCommentsMutation = useSyncComments();
   const heartCommentMutation = useHeartComment();
   const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
@@ -174,10 +166,9 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         }, 1800);
       },
       onError: (err) => {
-        showToast({
-          type: 'error',
-          body: err instanceof Error ? err.message : 'Failed to save creator notes',
-          autoHideDuration: 5000,
+        notify({
+          tone: 'error',
+          title: err instanceof Error ? err.message : 'Failed to save creator notes',
         });
       },
     });
@@ -196,30 +187,14 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           setNewTagValue('');
         },
         onError: (err) => {
-          showToast({
-            type: 'error',
-            body: err instanceof Error ? err.message : 'Failed to add experiment tag',
-            autoHideDuration: 5000,
+          notify({
+            tone: 'error',
+            title: err instanceof Error ? err.message : 'Failed to add experiment tag',
           });
         },
       },
     );
   };
-
-  useBodyScrollLock(isMobile && Boolean(videoId));
-
-  useEffect(() => {
-    if (!isMobile || !videoId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isMobile, videoId, onClose]);
 
   const shouldFade = useLoadedFade(Boolean(videoId) && (isLoading || !video));
 
@@ -228,588 +203,486 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     video?.thumbnail_url ||
     (video && isYouTube ? `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg` : '');
 
-  const detailBody = (
-    <div style={{ paddingTop: 16, paddingBottom: 16 }}>
-      {isError ? (
-        <Banner
-          status="error"
-          role="alert"
-          title="Could not load video details"
-          description={error instanceof Error ? error.message : 'Failed to fetch video metrics.'}
-          endContent={
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Retry"
-              onClick={() => refetch()}
-            />
-          }
-        />
-      ) : isLoading || !video ? (
-        <VStack gap={4}>
-          <Skeleton height={84} />
-          <Skeleton height={220} />
-          <Skeleton height={160} />
-        </VStack>
-      ) : (
-        <VStack gap={6} className={shouldFade ? 'bys-content-fade' : undefined}>
-          {/* Video Identity */}
-          <VStack gap={3}>
-            {!isMobile && isYouTube && (
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                  isLoading={deepRefreshMutation.isPending}
-                  icon={<RefreshCw size={13} />}
-                  onClick={() => deepRefreshMutation.mutate(video.video_id)}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label="YouTube"
-                  href={`https://www.youtube.com/watch?v=${video.video_id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  icon={<ExternalLink size={13} />}
-                />
-              </HStack>
-            )}
-                  <HStack gap={3} vAlign="center">
-                    {thumbSrc ? (
-                      <img src={thumbSrc} alt="" className="bys-thumb-lg" />
-                    ) : (
-                      <div className="bys-thumb-lg" aria-hidden="true" />
-                    )}
-                    <VStack gap={1.5} style={{ minWidth: 0, flex: 1 }}>
-                      <Heading level={3} weight="semibold">
-                        {video.title}
-                      </Heading>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <Badge
-                          variant="neutral"
-                          label={video.content_type === 'short' ? 'Short' : 'Long-form'}
-                        />
-                        {video.status_badge === 'breakout' && (
-                          <HStack gap={1.5} vAlign="center">
-                            <StatusDot variant="success" label="Breakout" />
-                            <Text size="xsm" weight="semibold" hasTabularNumbers className="bys-text-success">
-                              {formatOutlier(video.outlier_score)} Breakout
-                            </Text>
-                          </HStack>
-                        )}
-                        {video.status_badge === 'flatlined' && (
-                          <HStack gap={1.5} vAlign="center">
-                            <StatusDot variant="error" label="Flatlined" />
-                            <Text size="xsm" weight="semibold" hasTabularNumbers className="bys-text-error">
-                              {formatOutlier(video.outlier_score)} Flatlined
-                            </Text>
-                          </HStack>
-                        )}
-                      </HStack>
-                    </VStack>
-                  </HStack>
-
-                  <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-                    <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                      {video.channel_name} · {formatShortDateTime(video.published_at)}
-                    </Text>
-                    {video.channel_30d_median_views !== null && (
-                      <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                        30d median {formatCompactNumber(video.channel_30d_median_views)} · Outlier{' '}
-                        <strong style={{ color: 'var(--color-text-primary)' }}>
-                          {formatOutlier(video.outlier_score)}
-                        </strong>
-                      </Text>
-                    )}
-                  </HStack>
-                </VStack>
-
-                <Divider />
-
-                {/* Velocity Curve */}
-                <div className="bys-drawer-section">
-                  <Heading level={4} weight="semibold">
-                    Velocity Curve
-                  </Heading>
-
-                  <div className="bys-grid-4">
-                    {[
-                      { label: '1h Views', value: formatCompactNumber(video.milestones.views_1h) },
-                      { label: '6h Views', value: formatCompactNumber(video.milestones.views_6h) },
-                      { label: '24h Views', value: formatCompactNumber(video.milestones.views_24h) },
-                      { label: '48h Views', value: formatCompactNumber(video.milestones.views_48h) },
-                    ].map((m) => (
-                      <div key={m.label} className="bys-metric-tile">
-                        <Text type="supporting" color="secondary" size="xsm">
-                          {m.label}
-                        </Text>
-                        <Text size="sm" weight="semibold" hasTabularNumbers>
-                          {m.value}
-                        </Text>
-                      </div>
-                    ))}
-                  </div>
-
-                  {video.velocity_curve.length < 2 ? (
-                    <Text type="supporting" color="secondary" size="xsm">
-                      Waiting for additional sync snapshots to plot the velocity curve.
-                    </Text>
-                  ) : (
-                    <div style={{ width: '100%', height: 190, color: CHART_TOKENS.primaryFill }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={video.velocity_curve}
-                          margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id={velGradId} x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
-                              <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                          <XAxis
-                            dataKey="hours_since_publish"
-                            tickFormatter={(h) => `${h}h`}
-                            tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                            axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                            tickLine={false}
-                          />
-                          <YAxis
-                            tickFormatter={(v) => formatCompactNumber(Number(v))}
-                            tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                            axisLine={false}
-                            tickLine={false}
-                            width={46}
-                          />
-                          <RechartsTooltip
-                            contentStyle={RECHARTS_TOOLTIP_STYLE}
-                            itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                            labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                            labelFormatter={(h) => `${h}h since publish`}
-                            formatter={(val: number, name: string) => [
-                              formatExactNumber(val),
-                              name === 'views' ? 'Total Views' : 'Views/hr',
-                            ]}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="views"
-                            stroke={CHART_TOKENS.primaryStroke}
-                            strokeWidth={1.75}
-                            fill={`url(#${velGradId})`}
-                            isAnimationActive={!prefersReducedMotion}
-                            animationDuration={320}
-                            animationEasing="ease-out"
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  )}
-                </div>
-
-                <Divider />
-
-                {/* Full Metric Breakdown */}
-                <div className="bys-drawer-section">
-                  <Heading level={4} weight="semibold">
-                    Metric Breakdown
-                  </Heading>
-                  {video.age_hours !== null &&
-                    video.age_hours < 48 &&
-                    (video.avg_pct_viewed === null || video.avd_seconds === null) && (
-                      <Text type="supporting" color="secondary" size="xsm">
-                        YouTube Studio typically takes 24–48h to publish Retention and AVD for new uploads.
-                      </Text>
-                    )}
-
-                  <div className="bys-grid-4">
-                    {[
-                      { label: 'Views', value: formatExactNumber(video.views) },
-                      { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours), tooltip: METRIC_TOOLTIPS.watchHours },
-                      { label: 'Subs Gained', value: formatSignedExact(video.subs_gained), tooltip: METRIC_TOOLTIPS.subs },
-                      { label: 'VVSA', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
-                      { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
-                      { label: 'Retention', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
-                      { label: 'Loop %', value: formatPercent(video.loop_pct), tooltip: METRIC_TOOLTIPS.loopPct },
-                      { label: 'Impressions', value: formatCompactNumber(video.impressions), tooltip: METRIC_TOOLTIPS.impressions },
-                      { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },
-                      { label: 'AVD', value: formatDuration(video.avd_seconds), tooltip: METRIC_TOOLTIPS.avd },
-                      { label: 'Likes', value: formatExactNumber(video.likes) },
-                      { label: 'Comments', value: formatExactNumber(video.comments), tooltip: METRIC_TOOLTIPS.comments },
-                      { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct), tooltip: METRIC_TOOLTIPS.likesPerView },
-                    ].map((metric) => (
-                      <div key={metric.label} className="bys-metric-tile">
-                        {metric.tooltip ? (
-                          <Tooltip content={metric.tooltip}>
-                            <span
-                              className="bys-help-underline bys-text-secondary"
-                              style={{ fontSize: 11.5 }}
-                            >
-                              {metric.label}
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <span className="bys-text-secondary" style={{ fontSize: 11.5 }}>
-                            {metric.label}
-                          </span>
-                        )}
-                        <Text size="sm" weight="semibold" hasTabularNumbers>
-                          {metric.value}
-                        </Text>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <Divider />
-
-                {/* Custom Key-Value Tag Editor */}
-                <div className="bys-drawer-section">
-                  <Heading level={4} weight="semibold">
-                    Experiment Tags
-                  </Heading>
-
-                  <HStack gap={2} wrap="wrap" vAlign="center">
-                    {Object.entries(video.tags).length === 0 ? (
-                      <Text type="supporting" color="secondary" size="xsm">
-                        No tags yet. Add dimensions like framing, cold_open, or music to compare in A/B Experiments.
-                      </Text>
-                    ) : (
-                      Object.entries(video.tags).map(([k, v]) => (
-                        <HStack
-                          key={k}
-                          gap={1}
-                          vAlign="center"
-                          style={{
-                            padding: '2px 4px 2px 10px',
-                            borderRadius: 'var(--radius-element)',
-                            border: '1px solid var(--color-border)',
-                            backgroundColor: 'var(--color-background-surface)',
-                          }}
-                        >
-                          <Text size="xsm" weight="medium">
-                            {k}: {v}
-                          </Text>
-                          <IconButton
-                            size="sm"
-                            variant="ghost"
-                            label={`Delete tag ${k}`}
-                            icon={<X size={12} />}
-                            onClick={() =>
-                              deleteTagMutation.mutate(k, {
-                                onError: (err) =>
-                                  showToast({
-                                    type: 'error',
-                                    body: err instanceof Error ? err.message : `Failed to delete tag ${k}`,
-                                    autoHideDuration: 5000,
-                                  }),
-                              })
-                            }
-                          />
-                        </HStack>
-                      ))
-                    )}
-                  </HStack>
-
-                  <HStack gap={1.5} wrap="wrap">
-                    {SUGGESTED_TAG_KEYS.map((preset) => (
-                      <Button
-                        key={preset}
-                        size="sm"
-                        variant="ghost"
-                        label={`+ ${preset}`}
-                        onClick={() => setNewTagKey(preset)}
-                      />
-                    ))}
-                  </HStack>
-
-                  <form onSubmit={handleAddTag}>
-                    <HStack gap={2} vAlign="end" wrap="wrap">
-                      <div style={{ flex: 1, minWidth: 140 }}>
-                        <TextInput
-                          label="Tag key"
-                          isLabelHidden
-                          size="sm"
-                          placeholder="Key"
-                          value={newTagKey}
-                          onChange={setNewTagKey}
-                        />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 140 }}>
-                        <TextInput
-                          label="Tag value"
-                          isLabelHidden
-                          size="sm"
-                          placeholder="Value"
-                          value={newTagValue}
-                          onChange={setNewTagValue}
-                        />
-                      </div>
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="secondary"
-                        label="Add"
-                        icon={<Plus size={14} />}
-                        isDisabled={!newTagKey.trim() || !newTagValue.trim() || tagsMutation.isPending}
-                      />
-                    </HStack>
-                  </form>
-                </div>
-
-                <Divider />
-
-                {/* Per-Video Comments */}
-                <div className="bys-drawer-section">
-                  <HStack hAlign="between" vAlign="center" gap={2}>
-                    <Heading level={4} weight="semibold">
-                      Comments ({commentsQuery.data?.length ?? 0})
-                    </Heading>
-                    {isYouTube && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        label={syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
-                        isLoading={syncCommentsMutation.isPending}
-                        icon={<RefreshCw size={12} />}
-                        onClick={() =>
-                          syncCommentsMutation.mutate(
-                            {
-                              channel_id: video.channel_id,
-                              video_id: video.video_id,
-                            },
-                            {
-                              onError: (err) =>
-                                showToast({
-                                  type: 'error',
-                                  body: err instanceof Error ? err.message : 'Failed to fetch comments',
-                                  autoHideDuration: 5000,
-                                }),
-                            },
-                          )
-                        }
-                      />
-                    )}
-                  </HStack>
-
-                  {(commentsQuery.data ?? []).length === 0 ? (
-                    <Text type="supporting" color="secondary" size="xsm">
-                      {isYouTube
-                        ? 'No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.'
-                        : 'Comment syncing is currently supported for YouTube videos.'}
-                    </Text>
-                  ) : (
-                    <div className="bys-list">
-                      {(commentsQuery.data ?? []).slice(0, 15).map((c) => {
-                        const toggling = heartBusyIds.has(c.comment_id);
-                        return (
-                          <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <HStack gap={1.5} vAlign="center" style={{ marginBottom: 4 }}>
-                                <Text size="xsm" weight="semibold">
-                                  {c.author_name}
-                                </Text>
-                                {c.published_text && (
-                                  <Text type="supporting" color="secondary" size="xsm">
-                                    · {c.published_text}
-                                  </Text>
-                                )}
-                              </HStack>
-                              <Text
-                                size="sm"
-                                color="secondary"
-                                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                              >
-                                {c.text}
-                              </Text>
-                            </div>
-                            {isYouTube && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                isDisabled={toggling}
-                                label={toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                                icon={
-                                  <Heart
-                                    size={13}
-                                    className={
-                                      c.is_hearted && poppedHeartIds.has(c.comment_id)
-                                        ? 'bys-heart-pop'
-                                        : undefined
-                                    }
-                                    onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                                    fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                    color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
-                                  />
-                                }
-                                onClick={() => {
-                                  if (!c.is_hearted) {
-                                    setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
-                                  } else {
-                                    clearPoppedHeart(c.comment_id);
-                                  }
-                                  setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
-                                  heartCommentMutation.mutate(
-                                    { commentId: c.comment_id, heart: !c.is_hearted },
-                                    {
-                                      onError: (err) => {
-                                        clearPoppedHeart(c.comment_id);
-                                        showToast({
-                                          type: 'error',
-                                          body: err instanceof Error ? err.message : 'Could not update Creator Heart',
-                                          autoHideDuration: 5000,
-                                        });
-                                      },
-                                      onSettled: () =>
-                                        setHeartBusyIds((prev) => {
-                                          const next = new Set(prev);
-                                          next.delete(c.comment_id);
-                                          return next;
-                                        }),
-                                    },
-                                  );
-                                }}
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <Divider />
-
-                {/* Local Creator Notes */}
-                <div className="bys-drawer-section">
-                  <HStack hAlign="between" vAlign="center">
-                    <Heading level={4} weight="semibold">
-                      Local Creator Notes
-                    </Heading>
-                    {notesSaved && (
-                      <HStack gap={1} vAlign="center" className="bys-text-success">
-                        <Check size={13} />
-                        <Text size="xsm" weight="medium" className="bys-text-success">
-                          Saved
-                        </Text>
-                      </HStack>
-                    )}
-                  </HStack>
-                  <TextArea
-                    label="Creator notes"
-                    isLabelHidden
-                    rows={4}
-                    placeholder="Notes…"
-                    value={notesDraft}
-                    onChange={setNotesDraft}
-                  />
-                  <HStack hAlign="end">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      label={notesMutation.isPending ? 'Saving…' : 'Save Notes'}
-                      isLoading={notesMutation.isPending}
-                      isDisabled={notesDraft === (video.notes ?? '')}
-                      onClick={handleSaveNotes}
-                    />
-                  </HStack>
-                </div>
-        </VStack>
-      )}
-    </div>
-  );
-
-  if (isMobile) {
-    if (!mobileSheet.shouldRender) return null;
-    return (
-      <div
-        className="bys-sheet-backdrop bys-sheet-backdrop-elevated"
-        data-state={mobileSheet.state}
-        onClick={onClose}
-        role="presentation"
-      >
-        <div
-          className="bys-bottom-sheet bys-video-detail-sheet"
-          data-state={mobileSheet.state}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Video"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="bys-sheet-handle-wrap">
-            <div className="bys-sheet-handle" />
-          </div>
-
-          <div className="bys-sheet-header">
-            <Text weight="semibold">
-              Video
-            </Text>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label="Close"
-              icon={<X size={16} />}
-              onClick={onClose}
-            />
-          </div>
-
-          <div className="bys-sheet-body bys-video-detail-sheet-body">{detailBody}</div>
-
-          {video && isYouTube && (
-            <div className="bys-video-detail-sheet-footer">
-              <Button
-                size="lg"
-                width="100%"
-                variant="secondary"
-                label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                isLoading={deepRefreshMutation.isPending}
-                icon={<RefreshCw size={14} />}
-                onClick={() => deepRefreshMutation.mutate(video.video_id)}
-              />
-              <Button
-                size="lg"
-                width="100%"
-                variant="primary"
-                label="YouTube"
-                href={`https://www.youtube.com/watch?v=${video.video_id}`}
-                target="_blank"
-                rel="noreferrer"
-                icon={<ExternalLink size={14} />}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <Drawer
-      isOpen={Boolean(videoId)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      side="end"
-      width={640}
-      padding={5}
-      label="Video"
+      open={Boolean(videoId)}
+      onClose={onClose}
+      title="Video"
+      subtitle={video ? `${video.channel_name} · ${formatShortDateTime(video.published_at)}` : undefined}
+      widthClassName="max-w-2xl"
     >
-      <Layout
-        height="fill"
-        header={
-          <DrawerHeader
-            title="Video"
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
-          />
-        }
-        content={<LayoutContent>{detailBody}</LayoutContent>}
-      />
+      {isError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/12 dark:text-rose-300"
+        >
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold">Could not load video details</div>
+            <div className="text-[12px] opacity-85">
+              {error instanceof Error ? error.message : 'Failed to fetch video metrics.'}
+            </div>
+          </div>
+          <GlassButton size="sm" onClick={() => refetch()}>
+            Retry
+          </GlassButton>
+        </div>
+      ) : isLoading || !video ? (
+        <div className="flex flex-col gap-4">
+          <SkeletonPanel lines={2} />
+          <SkeletonPanel lines={5} />
+          <SkeletonPanel lines={4} />
+        </div>
+      ) : (
+        <div className={`flex flex-col gap-5 ${shouldFade ? 'bys-content-fade' : ''}`}>
+          {/* Video Identity & Actions */}
+          <div className="flex flex-col gap-3.5">
+            {isYouTube && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <GlassButton
+                  size="sm"
+                  disabled={deepRefreshMutation.isPending}
+                  icon={<RefreshCw size={13} className={deepRefreshMutation.isPending ? 'animate-spin' : ''} />}
+                  iconPosition="start"
+                  onClick={() => deepRefreshMutation.mutate(video.video_id)}
+                >
+                  {deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                </GlassButton>
+                <GlassButton
+                  asChild
+                  size="sm"
+                  material="tinted"
+                  icon={<ExternalLink size={13} />}
+                  iconPosition="start"
+                  className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
+                >
+                  <a
+                    href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    YouTube
+                  </a>
+                </GlassButton>
+              </div>
+            )}
+
+            <div className="flex items-start gap-3.5">
+              {thumbSrc ? (
+                <img
+                  src={thumbSrc}
+                  alt=""
+                  className="h-16 w-28 shrink-0 rounded-xl border border-[var(--lg-border)] bg-black/[0.05] object-cover dark:bg-white/[0.06]"
+                />
+              ) : (
+                <div
+                  className="h-16 w-28 shrink-0 rounded-xl border border-[var(--lg-border)] bg-black/[0.05] dark:bg-white/[0.06]"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-semibold leading-snug text-[var(--lg-text-primary)]">
+                  {video.title}
+                </h3>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <StatusBadge tone="neutral">
+                    {video.content_type === 'short' ? 'Short' : 'Long-form'}
+                  </StatusBadge>
+                  {video.status_badge === 'breakout' && (
+                    <StatusBadge tone="success" className="tabular-nums">
+                      {formatOutlier(video.outlier_score)} Breakout
+                    </StatusBadge>
+                  )}
+                  {video.status_badge === 'flatlined' && (
+                    <StatusBadge tone="danger" className="tabular-nums">
+                      {formatOutlier(video.outlier_score)} Flatlined
+                    </StatusBadge>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {video.channel_30d_median_views !== null && (
+              <div className="tabular-nums text-[12px] text-[var(--lg-text-secondary)]">
+                30d median {formatCompactNumber(video.channel_30d_median_views)} · Outlier{' '}
+                <strong className="font-semibold text-[var(--lg-text-primary)]">
+                  {formatOutlier(video.outlier_score)}
+                </strong>
+              </div>
+            )}
+          </div>
+
+          {/* Velocity Curve */}
+          <SurfacePanel variant="subtle" padding="md" className="flex flex-col gap-3.5">
+            <h4 className="text-[14px] font-semibold text-[var(--lg-text-primary)]">
+              Velocity Curve
+            </h4>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {[
+                { label: '1h Views', value: formatCompactNumber(video.milestones.views_1h) },
+                { label: '6h Views', value: formatCompactNumber(video.milestones.views_6h) },
+                { label: '24h Views', value: formatCompactNumber(video.milestones.views_24h) },
+                { label: '48h Views', value: formatCompactNumber(video.milestones.views_48h) },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-xl border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3 py-2.5"
+                >
+                  <div className="text-[11px] font-medium text-[var(--lg-text-secondary)]">
+                    {m.label}
+                  </div>
+                  <div className="mt-0.5 tabular-nums text-[14px] font-semibold text-[var(--lg-text-primary)]">
+                    {m.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {video.velocity_curve.length < 2 ? (
+              <p className="text-[12.5px] text-[var(--lg-text-secondary)]">
+                Waiting for additional sync snapshots to plot the velocity curve.
+              </p>
+            ) : (
+              <div className="h-[190px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={video.velocity_curve}
+                    margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id={velGradId} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--lg-accent)" stopOpacity={0.18} />
+                        <stop offset="100%" stopColor="var(--lg-accent)" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="var(--lg-border)" vertical={false} />
+                    <XAxis
+                      dataKey="hours_since_publish"
+                      tickFormatter={(h) => `${h}h`}
+                      tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                      axisLine={{ stroke: 'var(--lg-border)' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => formatCompactNumber(Number(v))}
+                      tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={46}
+                    />
+                    <RechartsTooltip
+                      contentStyle={FROSTED_TOOLTIP_STYLE}
+                      itemStyle={FROSTED_TOOLTIP_ITEM_STYLE}
+                      labelStyle={FROSTED_TOOLTIP_LABEL_STYLE}
+                      labelFormatter={(h) => `${h}h since publish`}
+                      formatter={(val: number, name: string) => [
+                        formatExactNumber(val),
+                        name === 'views' ? 'Total Views' : 'Views/hr',
+                      ]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="views"
+                      stroke="var(--lg-accent)"
+                      strokeWidth={1.75}
+                      fill={`url(#${velGradId})`}
+                      isAnimationActive={!prefersReducedMotion}
+                      animationDuration={320}
+                      animationEasing="ease-out"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </SurfacePanel>
+
+          {/* Full Metric Breakdown */}
+          <SurfacePanel variant="subtle" padding="md" className="flex flex-col gap-3">
+            <h4 className="text-[14px] font-semibold text-[var(--lg-text-primary)]">
+              Metric Breakdown
+            </h4>
+
+            {video.age_hours !== null &&
+              video.age_hours < 48 &&
+              (video.avg_pct_viewed === null || video.avd_seconds === null) && (
+                <p className="text-[12px] text-[var(--lg-text-secondary)]">
+                  YouTube Studio typically takes 24–48h to publish Retention and AVD for new uploads.
+                </p>
+              )}
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {[
+                { label: 'Views', value: formatExactNumber(video.views) },
+                { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours), tooltip: METRIC_TOOLTIPS.watchHours },
+                { label: 'Subs Gained', value: formatSignedExact(video.subs_gained), tooltip: METRIC_TOOLTIPS.subs },
+                { label: 'VVSA', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
+                { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
+                { label: 'Retention', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
+                { label: 'Loop %', value: formatPercent(video.loop_pct), tooltip: METRIC_TOOLTIPS.loopPct },
+                { label: 'Impressions', value: formatCompactNumber(video.impressions), tooltip: METRIC_TOOLTIPS.impressions },
+                { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },
+                { label: 'AVD', value: formatDuration(video.avd_seconds), tooltip: METRIC_TOOLTIPS.avd },
+                { label: 'Likes', value: formatExactNumber(video.likes) },
+                { label: 'Comments', value: formatExactNumber(video.comments), tooltip: METRIC_TOOLTIPS.comments },
+                { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct), tooltip: METRIC_TOOLTIPS.likesPerView },
+              ].map((metric) => (
+                <div
+                  key={metric.label}
+                  className="rounded-xl border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3 py-2.5"
+                >
+                  <div
+                    title={metric.tooltip}
+                    className={`text-[11px] font-medium text-[var(--lg-text-secondary)] ${
+                      metric.tooltip ? 'cursor-help underline decoration-dotted underline-offset-2' : ''
+                    }`}
+                  >
+                    {metric.label}
+                  </div>
+                  <div className="mt-0.5 tabular-nums text-[14px] font-semibold text-[var(--lg-text-primary)]">
+                    {metric.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SurfacePanel>
+
+          {/* Custom Key-Value Tag Editor */}
+          <SurfacePanel variant="subtle" padding="md" className="flex flex-col gap-3">
+            <h4 className="text-[14px] font-semibold text-[var(--lg-text-primary)]">
+              Experiment Tags
+            </h4>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {Object.entries(video.tags).length === 0 ? (
+                <p className="text-[12.5px] text-[var(--lg-text-secondary)]">
+                  No tags yet. Add dimensions like framing, cold_open, or music to compare in A/B Experiments.
+                </p>
+              ) : (
+                Object.entries(video.tags).map(([k, v]) => (
+                  <span
+                    key={k}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] py-1 pl-3 pr-1.5 text-[12px] font-medium text-[var(--lg-text-primary)]"
+                  >
+                    <span>
+                      {k}: {v}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Delete tag ${k}`}
+                      onClick={() =>
+                        deleteTagMutation.mutate(k, {
+                          onError: (err) =>
+                            notify({
+                              tone: 'error',
+                              title: err instanceof Error ? err.message : `Failed to delete tag ${k}`,
+                            }),
+                        })
+                      }
+                      className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--lg-text-secondary)] transition-colors hover:bg-black/[0.08] hover:text-[var(--lg-text-primary)] dark:hover:bg-white/[0.12]"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SUGGESTED_TAG_KEYS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setNewTagKey(preset)}
+                  className="cursor-pointer rounded-full border border-[var(--lg-border)] bg-black/[0.03] px-2.5 py-1 text-[11.5px] font-medium text-[var(--lg-text-secondary)] transition-colors hover:bg-black/[0.06] hover:text-[var(--lg-text-primary)] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleAddTag} className="flex flex-wrap items-center gap-2.5">
+              <div className="min-w-[130px] flex-1">
+                <Input
+                  aria-label="Tag key"
+                  placeholder="Key"
+                  value={newTagKey}
+                  onChange={(e) => setNewTagKey(e.target.value)}
+                />
+              </div>
+              <div className="min-w-[130px] flex-1">
+                <Input
+                  aria-label="Tag value"
+                  placeholder="Value"
+                  value={newTagValue}
+                  onChange={(e) => setNewTagValue(e.target.value)}
+                />
+              </div>
+              <GlassButton
+                type="submit"
+                size="sm"
+                icon={<Plus size={14} />}
+                iconPosition="start"
+                disabled={!newTagKey.trim() || !newTagValue.trim() || tagsMutation.isPending}
+              >
+                Add
+              </GlassButton>
+            </form>
+          </SurfacePanel>
+
+          {/* Per-Video Comments */}
+          <SurfacePanel variant="subtle" padding="md" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-[14px] font-semibold text-[var(--lg-text-primary)]">
+                Comments ({commentsQuery.data?.length ?? 0})
+              </h4>
+              {isYouTube && (
+                <GlassButton
+                  size="sm"
+                  disabled={syncCommentsMutation.isPending}
+                  icon={<RefreshCw size={12} className={syncCommentsMutation.isPending ? 'animate-spin' : ''} />}
+                  iconPosition="start"
+                  onClick={() =>
+                    syncCommentsMutation.mutate(
+                      {
+                        channel_id: video.channel_id,
+                        video_id: video.video_id,
+                      },
+                      {
+                        onError: (err) =>
+                          notify({
+                            tone: 'error',
+                            title: err instanceof Error ? err.message : 'Failed to fetch comments',
+                          }),
+                      },
+                    )
+                  }
+                >
+                  {syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
+                </GlassButton>
+              )}
+            </div>
+
+            {(commentsQuery.data ?? []).length === 0 ? (
+              <p className="text-[12.5px] text-[var(--lg-text-secondary)]">
+                {isYouTube
+                  ? 'No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.'
+                  : 'Comment syncing is currently supported for YouTube videos.'}
+              </p>
+            ) : (
+              <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+                {(commentsQuery.data ?? []).slice(0, 15).map((c) => {
+                  const toggling = heartBusyIds.has(c.comment_id);
+                  return (
+                    <div key={c.comment_id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0.5 last:pb-0.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[12.5px] font-semibold text-[var(--lg-text-primary)]">
+                            {c.author_name}
+                          </span>
+                          {c.published_text && (
+                            <span className="text-[11.5px] text-[var(--lg-text-secondary)]">
+                              · {c.published_text}
+                            </span>
+                          )}
+                        </div>
+                        <p className="whitespace-pre-wrap break-words text-[13px] text-[var(--lg-text-secondary)]">
+                          {c.text}
+                        </p>
+                      </div>
+
+                      {isYouTube && (
+                        <button
+                          type="button"
+                          disabled={toggling}
+                          onClick={() => {
+                            if (!c.is_hearted) {
+                              setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
+                            } else {
+                              clearPoppedHeart(c.comment_id);
+                            }
+                            setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
+                            heartCommentMutation.mutate(
+                              { commentId: c.comment_id, heart: !c.is_hearted },
+                              {
+                                onError: (err) => {
+                                  clearPoppedHeart(c.comment_id);
+                                  notify({
+                                    tone: 'error',
+                                    title: err instanceof Error ? err.message : 'Could not update Creator Heart',
+                                  });
+                                },
+                                onSettled: () =>
+                                  setHeartBusyIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.delete(c.comment_id);
+                                    return next;
+                                  }),
+                              },
+                            );
+                          }}
+                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            c.is_hearted
+                              ? 'border-rose-500/25 bg-rose-500/12 text-rose-600 hover:bg-rose-500/18 dark:border-rose-400/25 dark:bg-rose-400/14 dark:text-rose-300'
+                              : 'border-[var(--lg-border)] bg-[var(--lg-surface)] text-[var(--lg-text-secondary)] hover:bg-black/[0.06] dark:hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <Heart
+                            size={12}
+                            className={
+                              c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                ? 'bys-heart-pop'
+                                : undefined
+                            }
+                            onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
+                            fill={c.is_hearted ? 'currentColor' : 'none'}
+                          />
+                          <span>{toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SurfacePanel>
+
+          {/* Local Creator Notes */}
+          <SurfacePanel variant="subtle" padding="md" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-[14px] font-semibold text-[var(--lg-text-primary)]">
+                Local Creator Notes
+              </h4>
+              {notesSaved && (
+                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <Check size={13} />
+                  Saved
+                </span>
+              )}
+            </div>
+
+            <textarea
+              aria-label="Creator notes"
+              rows={4}
+              placeholder="Notes…"
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              className="w-full rounded-xl border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3 py-2 text-[13px] text-[var(--lg-text-primary)] placeholder:text-[var(--lg-text-muted)] backdrop-blur-md transition-[border-color,box-shadow] focus:border-[var(--lg-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--lg-accent)]/25"
+            />
+
+            <div className="flex justify-end">
+              <GlassButton
+                material="tinted"
+                size="sm"
+                disabled={notesMutation.isPending || notesDraft === (video.notes ?? '')}
+                onClick={handleSaveNotes}
+                className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
+              >
+                {notesMutation.isPending ? 'Saving…' : 'Save Notes'}
+              </GlassButton>
+            </div>
+          </SurfacePanel>
+        </div>
+      )}
     </Drawer>
   );
 };

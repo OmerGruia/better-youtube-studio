@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -43,6 +43,7 @@ import {
   useOverviewLayout,
   useSaveOverviewLayout,
 } from '../../hooks/useDashboardData';
+import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   CHART_TOKENS,
@@ -130,6 +131,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 }) => {
   const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
   const prefersReducedMotion = usePrefersReducedMotion();
+  const shouldFade = useLoadedFade(loading && !data);
+  const prevKpiValuesRef = useRef<Map<string, string>>(new Map());
+  const latestKpiValuesRef = useRef<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (latestKpiValuesRef.current.size > 0) {
+      prevKpiValuesRef.current = new Map(latestKpiValuesRef.current);
+    }
+  });
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const heartMutation = useHeartComment();
@@ -328,6 +337,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       accent: (kpis?.breakout_count ?? 0) > 0,
     },
   ];
+  latestKpiValuesRef.current = new Map(kpiCells.map((c) => [c.id, c.value]));
   const visibleKpiCells = kpiCells.filter((cell) => isVisible(cell.id));
   const showKpiStrip = isVisible('kpi_views') && visibleKpiCells.length > 0;
 
@@ -337,7 +347,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const showRowOps = isVisible('queued_videos') || isVisible('kpi_comments');
 
   return (
-    <VStack gap={6}>
+    <VStack gap={6} className={shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}>
       {/* Page Header */}
       <div className="bys-page-header">
         <Heading level={1}>Overview</Heading>
@@ -443,7 +453,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   )}
                   {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
                 </div>
-                <div className="bys-stat-value">{cell.value}</div>
+                <div
+                  key={`${cell.id}-${cell.value}`}
+                  className={
+                    prevKpiValuesRef.current.has(cell.id) &&
+                    prevKpiValuesRef.current.get(cell.id) !== cell.value
+                      ? 'bys-stat-value bys-kpi-tick'
+                      : 'bys-stat-value'
+                  }
+                >
+                  {cell.value}
+                </div>
                 <div className="bys-stat-sub">{cell.sub}</div>
               </>
             );

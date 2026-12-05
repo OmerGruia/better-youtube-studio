@@ -36,6 +36,8 @@ import type {
 import { platformMeta } from '../common/PlatformBadge';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import { scrollToTop } from '../../utils/scroll';
 
 export interface MobileBottomDockProps {
   activeView: NavView;
@@ -90,6 +92,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onOpenCommandPalette,
 }) => {
   const [openSheet, setOpenSheet] = useState<ActiveSheet>(null);
+  const [nudgedTab, setNudgedTab] = useState<NavView | null>(null);
+  const prefersReducedMotion = usePrefersReducedMotion();
   const filtersSheet = useAnimatedOpen(openSheet === 'filters');
   const moreSheet = useAnimatedOpen(openSheet === 'more');
 
@@ -190,11 +194,27 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 className={`bys-mobile-tab ${isSelected ? 'is-active' : ''}`}
                 aria-current={isSelected ? 'page' : undefined}
                 onClick={() => {
+                  if (tab.id === activeView) {
+                    if (openSheet !== null) {
+                      setOpenSheet(null);
+                    } else {
+                      scrollToTop(prefersReducedMotion);
+                      if (!prefersReducedMotion) {
+                        setNudgedTab(tab.id);
+                      }
+                    }
+                    return;
+                  }
                   setOpenSheet(null);
                   onSelectView(tab.id);
                 }}
               >
-                <span className="bys-mobile-tab-icon">{tab.icon}</span>
+                <span
+                  className={`bys-mobile-tab-icon ${nudgedTab === tab.id ? 'bys-tab-nudge' : ''}`}
+                  onAnimationEnd={() => setNudgedTab((prev) => (prev === tab.id ? null : prev))}
+                >
+                  {tab.icon}
+                </span>
                 <span className="bys-mobile-tab-label">{tab.label}</span>
               </button>
             );

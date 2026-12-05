@@ -75,7 +75,7 @@ export function createAnimatedOpenController(
   };
 }
 
-export function useAnimatedOpen(isOpen: boolean, exitMs = 200): AnimatedOpenResult {
+export function useAnimatedOpen(isOpen: boolean, exitMs = 220): AnimatedOpenResult {
   const prefersReducedMotion = usePrefersReducedMotion();
   const effectiveExitMs = prefersReducedMotion ? 0 : exitMs;
   const [snapshot, setSnapshot] = useState<AnimatedOpenResult>({

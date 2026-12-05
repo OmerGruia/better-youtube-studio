@@ -17,6 +17,7 @@ import type {
   SyncStatus,
 } from '../../api/types';
 import { formatRelativeTime } from '../../utils/format';
+import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { platformMeta } from '../common/PlatformBadge';
 
 interface TopBarProps {
@@ -61,6 +62,13 @@ export const TopBar: React.FC<TopBarProps> = ({
     const rel = formatRelativeTime(syncStatus.last_synced_at);
     return rel === 'Just now' ? 'Just now' : rel;
   })();
+
+  const { justSynced, shouldAnimateLabel } = useSyncFeedback({
+    syncing,
+    expired,
+    lastSyncedAt: syncStatus?.last_synced_at,
+    label: syncLabel,
+  });
 
   const syncTooltip = syncStatus?.last_synced_at
     ? `Last synced ${new Date(syncStatus.last_synced_at).toLocaleString()} · Live pulse: ${
@@ -201,13 +209,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
 
           <Tooltip content={syncTooltip} placement="below">
-            <span className="bys-sync-pill tabular-nums">
+            <span
+              className={`bys-sync-pill tabular-nums ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
+            >
               <StatusDot
                 variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
                 isPulsing={syncing}
                 label={syncLabel}
               />
-              <span>{syncLabel}</span>
+              <span className="bys-sync-label-clip">
+                <span key={syncLabel} className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}>
+                  {syncLabel}
+                </span>
+              </span>
             </span>
           </Tooltip>
 

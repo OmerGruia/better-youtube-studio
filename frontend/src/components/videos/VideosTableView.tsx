@@ -21,6 +21,9 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useLoadedFade } from '../../hooks/useLoadedFade';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import { scrollToTop } from '../../utils/scroll';
 import {
   formatCompactNumber,
   formatDuration,
@@ -62,6 +65,8 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   onSelectVideo,
 }) => {
   const isMobile = useIsMobile();
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const shouldFade = useLoadedFade(loading && videos.length === 0);
   const [searchText, setSearchText] = useState('');
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'breakout' | 'flatlined'>('all');
   const [page, setPage] = useState(1);
@@ -581,7 +586,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
             />
           </Card>
         ) : (
-          <div className="bys-video-feed">
+          <div className={shouldFade ? 'bys-video-feed bys-stagger bys-content-fade' : 'bys-video-feed bys-stagger'}>
             {pageRows.map((v) => {
               const thumbSrc =
                 v.thumbnail_url ||
@@ -674,7 +679,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                   disabled={safePage <= 1}
                   onClick={() => {
                     setPage((p) => Math.max(1, p - 1));
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    scrollToTop(prefersReducedMotion);
                   }}
                   aria-label="Previous page"
                 >
@@ -690,7 +695,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                   disabled={safePage >= totalPages}
                   onClick={() => {
                     setPage((p) => Math.min(totalPages, p + 1));
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    scrollToTop(prefersReducedMotion);
                   }}
                   aria-label="Next page"
                 >
@@ -747,7 +752,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
           <Skeleton height={420} />
         </VStack>
       ) : (
-        <Card padding={0}>
+        <Card padding={0} className={shouldFade ? 'bys-content-fade' : undefined}>
           <Table<VideoTableRow>
             data={pageRows}
             columns={columns}

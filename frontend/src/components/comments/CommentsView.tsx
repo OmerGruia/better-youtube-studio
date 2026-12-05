@@ -13,6 +13,7 @@ import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useLoadedFade } from '../../hooks/useLoadedFade';
 import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 
@@ -47,6 +48,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   });
   const syncMutation = useSyncComments();
   const heartMutation = useHeartComment();
+  const shouldFade = useLoadedFade(commentsQuery.isLoading && !commentsQuery.data);
 
   const comments = commentsQuery.data ?? [];
 
@@ -182,7 +184,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
           <Skeleton height={88} />
         </VStack>
       ) : filtered.length === 0 ? (
-        <Card padding={6}>
+        <Card padding={6} className={shouldFade ? 'bys-content-fade' : undefined}>
           <EmptyState
             icon={<MessageSquare size={24} />}
             title={comments.length === 0 ? 'No comments' : 'No matches'}
@@ -200,7 +202,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
           />
         </Card>
       ) : (
-        <Card padding={isMobile ? 3 : 5}>
+        <Card padding={isMobile ? 3 : 5} className={shouldFade ? 'bys-content-fade' : undefined}>
           <div className="bys-list">
             {filtered.map((c) => {
               const isToggling = busyCommentIds.has(c.comment_id);

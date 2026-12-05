@@ -37,6 +37,7 @@ import { api } from '../../api/client';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   useComments,
@@ -220,6 +221,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     };
   }, [isMobile, videoId, onClose]);
 
+  const shouldFade = useLoadedFade(Boolean(videoId) && (isLoading || !video));
+
   const isYouTube = (video?.platform ?? 'youtube') === 'youtube';
   const thumbSrc =
     video?.thumbnail_url ||
@@ -249,7 +252,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
           <Skeleton height={160} />
         </VStack>
       ) : (
-        <VStack gap={6}>
+        <VStack gap={6} className={shouldFade ? 'bys-content-fade' : undefined}>
           {/* Video Identity */}
           <VStack gap={3}>
             {!isMobile && isYouTube && (

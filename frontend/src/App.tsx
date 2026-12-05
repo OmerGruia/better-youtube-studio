@@ -37,10 +37,39 @@ interface AppProps {
   onChangeThemeMode: (mode: ThemeMode) => void;
 }
 
+interface ViewState {
+  view: NavView;
+  direction: 'forward' | 'backward' | null;
+}
+
+const VIEW_ORDER: NavView[] = [
+  'overview',
+  'videos',
+  'comments',
+  'queue',
+  'experiments',
+  'cross_platform',
+  'settings',
+];
+
 export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const showToast = useToast();
   const queryClient = useQueryClient();
-  const [activeView, setActiveView] = useState<NavView>('overview');
+  const [viewState, setViewState] = useState<ViewState>({
+    view: 'overview',
+    direction: null,
+  });
+  const activeView = viewState.view;
+  const navigateView = useCallback((next: NavView) => {
+    setViewState((prev) =>
+      prev.view === next
+        ? prev
+        : {
+            view: next,
+            direction: VIEW_ORDER.indexOf(next) >= VIEW_ORDER.indexOf(prev.view) ? 'forward' : 'backward',
+          },
+    );
+  }, []);
   const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>('all');
@@ -209,7 +238,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     }
 
     if (!channelsQuery.isLoading && !hasChannels && activeView !== 'settings' && activeView !== 'queue') {
-      return <ConnectOnboarding onConnected={() => setActiveView('overview')} />;
+      return <ConnectOnboarding onConnected={() => navigateView('overview')} />;
     }
 
     switch (activeView) {
@@ -227,8 +256,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
-            onNavigateComments={() => setActiveView('comments')}
-            onNavigateQueue={() => setActiveView('queue')}
+            onNavigateComments={() => navigateView('comments')}
+            onNavigateQueue={() => navigateView('queue')}
           />
         );
       case 'cross_platform':
@@ -277,7 +306,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           <QueueView
             data={queueQuery.data}
             loading={queueQuery.isLoading}
-            onOpenSettings={() => setActiveView('settings')}
+            onOpenSettings={() => navigateView('settings')}
             onSelectVideo={setSelectedVideoId}
           />
         );
@@ -306,7 +335,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             size="sm"
             variant="secondary"
             label="Fix in Settings"
-            onClick={() => setActiveView('settings')}
+            onClick={() => navigateView('settings')}
           />
         }
       />
@@ -316,7 +345,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     <>
       <AppShell
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={navigateView}
         channelCount={channels.length}
         hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
         themeMode={themeMode}
@@ -340,13 +369,13 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             isSyncing={syncMutation.isPending}
             onSyncNow={() => handleSyncNow()}
             onOpenCommandPalette={() => setCmdOpen(true)}
-            onNavigateSettings={() => setActiveView('settings')}
+            onNavigateSettings={() => navigateView('settings')}
           />
         }
         mobileDock={
           <MobileBottomDock
             activeView={activeView}
-            onSelectView={setActiveView}
+            onSelectView={navigateView}
             hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
             themeMode={themeMode}
             onChangeThemeMode={onChangeThemeMode}
@@ -366,7 +395,11 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           />
         }
       >
-        <div key={activeView} className="bys-view-enter">
+        <div
+          key={activeView}
+          className="bys-view-enter"
+          data-direction={viewState.direction ?? undefined}
+        >
           {renderMainContent()}
         </div>
       </AppShell>
@@ -381,7 +414,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         onOpenChange={setCmdOpen}
         channels={channels}
         videos={videosQuery.data ?? []}
-        onSelectView={setActiveView}
+        onSelectView={navigateView}
         onSelectChannel={handleSelectChannel}
         onSelectVideo={setSelectedVideoId}
         onSyncNow={handleSyncNow}

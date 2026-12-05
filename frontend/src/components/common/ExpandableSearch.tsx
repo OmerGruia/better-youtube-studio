@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Search } from 'lucide-react';
+import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 
 interface ExpandableSearchProps {
   value: string;
@@ -21,14 +22,15 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
   const [expanded, setExpanded] = useState(value.length > 0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isExpanded = expanded || value.length > 0;
+  const animated = useAnimatedOpen(isExpanded, 180);
 
   useEffect(() => {
-    if (expanded) {
+    if (isExpanded && animated.shouldRender) {
       containerRef.current?.querySelector('input')?.focus();
     }
-  }, [expanded]);
+  }, [isExpanded, animated.shouldRender]);
 
-  if (!isExpanded) {
+  if (!animated.shouldRender) {
     return (
       <IconButton
         size="sm"
@@ -44,7 +46,8 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
   return (
     <div
       ref={containerRef}
-      className="bys-search-enter"
+      className="bys-search-wrap"
+      data-state={animated.state}
       style={{ width: '100%', maxWidth, minWidth: 0 }}
       onFocus={() => setExpanded(true)}
       onKeyDown={(e) => {

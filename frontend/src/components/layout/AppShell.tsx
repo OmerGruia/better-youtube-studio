@@ -29,6 +29,7 @@ import {
 import type { NavView, SyncStatus } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
+import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { formatRelativeTime } from '../../utils/format';
 
 interface AppShellProps {
@@ -85,6 +86,23 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const mobileShellRef = useRef<HTMLDivElement | null>(null);
+
+  const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
+  const expired = hasExpiredSessions || Boolean(syncStatus?.has_expired_sessions);
+  const mobileSyncLabel = (() => {
+    if (syncing) return 'Syncing…';
+    if (expired) return 'Expired';
+    if (!syncStatus?.last_synced_at) return 'Idle';
+    const rel = formatRelativeTime(syncStatus.last_synced_at);
+    return rel === 'Just now' ? 'Just now' : rel;
+  })();
+
+  const { justSynced, shouldAnimateLabel } = useSyncFeedback({
+    syncing,
+    expired,
+    lastSyncedAt: syncStatus?.last_synced_at,
+    label: mobileSyncLabel,
+  });
 
   const {
     state: pullState,
@@ -228,16 +246,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   if (isMobile) {
-    const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
-    const expired = hasExpiredSessions || Boolean(syncStatus?.has_expired_sessions);
-    const mobileSyncLabel = (() => {
-      if (syncing) return 'Syncing…';
-      if (expired) return 'Session expired';
-      if (!syncStatus?.last_synced_at) return 'Not synced';
-      const rel = formatRelativeTime(syncStatus.last_synced_at);
-      return rel === 'Just now' ? 'Synced just now' : `Synced ${rel}`;
-    })();
-
     const pullLabel =
       pullState === 'refreshing'
         ? 'Refreshing…'
@@ -256,7 +264,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
           <button
             type="button"
-            className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''}`}
+            className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''} ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
             onClick={() => onSelectView('settings')}
             aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
           >
@@ -265,7 +273,11 @@ export const AppShell: React.FC<AppShellProps> = ({
               isPulsing={syncing}
               label={mobileSyncLabel}
             />
-            <span>{mobileSyncLabel}</span>
+            <span className="bys-sync-label-clip">
+              <span key={mobileSyncLabel} className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}>
+                {mobileSyncLabel}
+              </span>
+            </span>
           </button>
         </header>
 

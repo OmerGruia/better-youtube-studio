@@ -1,17 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AppShell as AstryxAppShell } from '@astryxdesign/core/AppShell';
-import {
-  SideNav,
-  SideNavHeading,
-  SideNavItem,
-  SideNavSection,
-} from '@astryxdesign/core/SideNav';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+import React, { useEffect, useRef } from 'react';
 import {
   Activity,
   BarChart3,
@@ -23,16 +10,25 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  Search,
   Settings,
   Sun,
 } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+} from '@/components/liquid-glass/glass-button-group';
+import { GlassTabs, type GlassTabOption } from '@/components/liquid-glass/glass-tabs';
 import type { NavView, SyncStatus } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
+import type { ThemeMode } from '../../theme';
 import { formatRelativeTime } from '../../utils/format';
 
-interface AppShellProps {
+export interface AppShellProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
   channelCount: number;
@@ -41,6 +37,8 @@ interface AppShellProps {
   onChangeThemeMode: (mode: ThemeMode) => void;
   syncStatus?: SyncStatus;
   isSyncing?: boolean;
+  onSyncNow: () => void;
+  onOpenCommandPalette: () => void;
   onQuickRefresh?: () => Promise<void> | void;
   banner?: React.ReactNode;
   topBar: React.ReactNode;
@@ -58,16 +56,43 @@ const VIEW_TITLES: Record<NavView, string> = {
   settings: 'Settings',
 };
 
-const PRIMARY_NAV: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-  { id: 'overview', label: 'Overview', icon: <BarChart3 size={16} strokeWidth={1.75} /> },
-  { id: 'videos', label: 'Videos', icon: <Film size={16} strokeWidth={1.75} /> },
-  { id: 'comments', label: 'Comments', icon: <MessageSquare size={16} strokeWidth={1.75} /> },
-  { id: 'experiments', label: 'Experiments', icon: <FlaskConical size={16} strokeWidth={1.75} /> },
-  { id: 'queue', label: 'Queue', icon: <CalendarClock size={16} strokeWidth={1.75} /> },
-  { id: 'cross_platform', label: 'Cross-Platform', icon: <Layers size={16} strokeWidth={1.75} /> },
+type CoreNavView = 'overview' | 'videos' | 'comments' | 'queue' | 'cross_platform';
+
+const CORE_NAV_OPTIONS: readonly GlassTabOption<CoreNavView>[] = [
+  {
+    value: 'overview',
+    label: 'Overview',
+    icon: <BarChart3 size={15} strokeWidth={1.85} />,
+  },
+  {
+    value: 'videos',
+    label: 'Videos',
+    icon: <Film size={15} strokeWidth={1.85} />,
+  },
+  {
+    value: 'comments',
+    label: 'Comments',
+    icon: <MessageSquare size={15} strokeWidth={1.85} />,
+  },
+  {
+    value: 'queue',
+    label: 'Queue',
+    icon: <CalendarClock size={15} strokeWidth={1.85} />,
+  },
+  {
+    value: 'cross_platform',
+    label: 'Cross-Platform',
+    icon: <Layers size={15} strokeWidth={1.85} />,
+  },
 ];
 
-const COLLAPSE_STORAGE_KEY = 'bys_sidebar_collapsed';
+const CORE_VIEW_SET = new Set<NavView>([
+  'overview',
+  'videos',
+  'comments',
+  'queue',
+  'cross_platform',
+]);
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeView,
@@ -78,6 +103,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   onChangeThemeMode,
   syncStatus,
   isSyncing = false,
+  onSyncNow,
+  onOpenCommandPalette,
   onQuickRefresh,
   banner,
   topBar,
@@ -122,128 +149,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       window.scrollTo(0, 0);
     }
   }, [activeView, isMobile]);
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleCollapsedChange = (next: boolean) => {
-    setCollapsed(next);
-    try {
-      window.localStorage.setItem(COLLAPSE_STORAGE_KEY, String(next));
-    } catch {
-      // ignore storage errors
-    }
-  };
 
   const cycleThemeMode = () => {
-    const order: ThemeMode[] = ['dark', 'light', 'system'];
+    const order: ThemeMode[] = ['light', 'dark', 'system'];
     const idx = order.indexOf(themeMode);
     onChangeThemeMode(order[(idx + 1) % order.length]);
   };
 
   const themeIcon =
     themeMode === 'light' ? (
-      <Sun size={15} strokeWidth={1.75} />
+      <Sun size={16} strokeWidth={1.8} />
     ) : themeMode === 'dark' ? (
-      <Moon size={15} strokeWidth={1.75} />
+      <Moon size={16} strokeWidth={1.8} />
     ) : (
-      <Monitor size={15} strokeWidth={1.75} />
+      <Monitor size={16} strokeWidth={1.8} />
     );
-
-  const sideNav = (
-    <SideNav
-      aria-label="Primary navigation"
-      collapsible={{
-        isCollapsed: collapsed,
-        onCollapsedChange: handleCollapsedChange,
-        hasButton: true,
-        buttonLabel: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-      }}
-      header={
-        <SideNavHeading
-          heading="Better YT Studio"
-          subheading="Local Studio"
-          icon={<Activity size={18} strokeWidth={2} />}
-        />
-      }
-      footer={
-        collapsed ? undefined : (
-          <VStack gap={3}>
-            <SegmentedControl
-              label="Appearance"
-              size="sm"
-              value={themeMode}
-              onChange={(val) => onChangeThemeMode(val as ThemeMode)}
-            >
-              <SegmentedControlItem
-                value="light"
-                label="Light"
-                isLabelHidden
-                icon={<Sun size={14} strokeWidth={1.75} />}
-              />
-              <SegmentedControlItem
-                value="dark"
-                label="Dark"
-                isLabelHidden
-                icon={<Moon size={14} strokeWidth={1.75} />}
-              />
-              <SegmentedControlItem
-                value="system"
-                label="System"
-                isLabelHidden
-                icon={<Monitor size={14} strokeWidth={1.75} />}
-              />
-            </SegmentedControl>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {channelCount} {channelCount === 1 ? 'channel' : 'channels'} connected
-            </Text>
-          </VStack>
-        )
-      }
-      footerIcons={
-        collapsed ? (
-          <IconButton
-            label={`Theme: ${themeMode} (click to switch)`}
-            tooltip={`Theme: ${themeMode}`}
-            variant="ghost"
-            size="sm"
-            icon={themeIcon}
-            onClick={cycleThemeMode}
-          />
-        ) : undefined
-      }
-    >
-      <SideNavSection title="Analytics" isHeaderHidden>
-        {PRIMARY_NAV.map((item) => (
-          <SideNavItem
-            key={item.id}
-            label={item.label}
-            icon={item.icon}
-            isSelected={activeView === item.id}
-            onClick={() => onSelectView(item.id)}
-          />
-        ))}
-      </SideNavSection>
-
-      <SideNavSection title="Workspace" isHeaderHidden>
-        <SideNavItem
-          label="Settings"
-          icon={<Settings size={16} strokeWidth={1.75} />}
-          isSelected={activeView === 'settings'}
-          onClick={() => onSelectView('settings')}
-          endContent={
-            hasExpiredSessions ? (
-              <StatusDot variant="warning" label="Session expired" />
-            ) : undefined
-          }
-        />
-      </SideNavSection>
-    </SideNav>
-  );
 
   if (isMobile) {
     const pullLabel =
@@ -256,11 +176,14 @@ export const AppShell: React.FC<AppShellProps> = ({
             : '';
 
     return (
-      <div ref={mobileShellRef} className="bys-mobile-shell">
+      <div
+        ref={mobileShellRef}
+        className="bys-mobile-shell lg-ambient-canvas min-h-screen w-full text-[var(--lg-text-primary)]"
+      >
         <header className="bys-mobile-topbar">
-          <Text weight="semibold" maxLines={1}>
+          <span className="truncate text-[17px] font-semibold tracking-[-0.02em] text-[var(--lg-text-primary)]">
             {VIEW_TITLES[activeView]}
-          </Text>
+          </span>
 
           <button
             type="button"
@@ -268,13 +191,21 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={() => onSelectView('settings')}
             aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
           >
-            <StatusDot
-              variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
-              isPulsing={syncing}
-              label={mobileSyncLabel}
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full ${
+                syncing
+                  ? 'animate-pulse bg-[#007AFF] dark:bg-[#0A84FF]'
+                  : expired
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
+              }`}
             />
             <span className="bys-sync-label-clip">
-              <span key={mobileSyncLabel} className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}>
+              <span
+                key={mobileSyncLabel}
+                className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}
+              >
                 {mobileSyncLabel}
               </span>
             </span>
@@ -321,16 +252,136 @@ export const AppShell: React.FC<AppShellProps> = ({
     );
   }
 
+  const showContextStrip = activeView !== 'settings';
+  const coreTabValue: CoreNavView | null = CORE_VIEW_SET.has(activeView)
+    ? (activeView as CoreNavView)
+    : null;
+
   return (
-    <AstryxAppShell
-      height="fill"
-      variant="surface"
-      contentPadding={0}
-      banner={banner}
-      topNav={topBar}
-      sideNav={sideNav}
-    >
-      <div className="bys-page">{children}</div>
-    </AstryxAppShell>
+    <div className="lg-ambient-canvas min-h-screen w-full text-[var(--lg-text-primary)]">
+      {/* Row 1: Sticky Floating Glass Nav Bar */}
+      <header className="pointer-events-none sticky top-0 z-30 w-full px-6 pt-4 pb-2">
+        <div className="pointer-events-auto mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-4">
+          {/* Brand Mark */}
+          <button
+            type="button"
+            onClick={() => onSelectView('overview')}
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2.5 rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3.5 text-[14px] font-semibold tracking-[-0.02em] text-[var(--lg-text-primary)] shadow-sm backdrop-blur-xl transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#007AFF] text-white dark:bg-[#0A84FF]">
+              <Activity size={14} strokeWidth={2.2} />
+            </span>
+            <span className="hidden xl:inline">Better Studio</span>
+          </button>
+
+          {/* Center Core Navigation Tabs */}
+          <nav
+            aria-label="Primary navigation"
+            className="flex min-w-0 items-center justify-center overflow-x-auto"
+          >
+            <GlassTabs
+              aria-label="Primary views"
+              size="md"
+              value={coreTabValue}
+              onValueChange={(next) => onSelectView(next)}
+              options={CORE_NAV_OPTIONS}
+              className="border border-black/[0.06] shadow-sm backdrop-blur-xl dark:border-white/[0.1]"
+            />
+          </nav>
+
+          {/* Right Workspace Actions + Sync */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <GlassButtonGroup
+              aria-label="Workspace tools"
+              size="md"
+              material="clear"
+              tempo="quick"
+            >
+              <GlassButtonGroupItem
+                aria-label="Experiments"
+                title="Experiments"
+                aria-current={activeView === 'experiments' ? 'page' : undefined}
+                onClick={() => onSelectView('experiments')}
+                className={`px-2.5! ${
+                  activeView === 'experiments'
+                    ? 'bg-black/[0.08] text-[#007AFF] dark:bg-white/[0.14] dark:text-[#0A84FF]'
+                    : ''
+                }`}
+              >
+                <FlaskConical size={16} strokeWidth={1.8} />
+              </GlassButtonGroupItem>
+
+              <GlassButtonGroupItem
+                aria-label={expired ? 'Settings (session expired)' : 'Settings'}
+                title={expired ? 'Settings — Session expired' : 'Settings'}
+                aria-current={activeView === 'settings' ? 'page' : undefined}
+                onClick={() => onSelectView('settings')}
+                className={`px-2.5! ${
+                  activeView === 'settings'
+                    ? 'bg-black/[0.08] text-[#007AFF] dark:bg-white/[0.14] dark:text-[#0A84FF]'
+                    : ''
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  <Settings size={16} strokeWidth={1.8} />
+                  {expired && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-neutral-900"
+                    />
+                  )}
+                </span>
+              </GlassButtonGroupItem>
+
+              <GlassButtonGroupSeparator />
+
+              <GlassButtonGroupItem
+                aria-label="Search (⌘K)"
+                title="Search (⌘K)"
+                onClick={onOpenCommandPalette}
+                className="px-2.5!"
+              >
+                <Search size={16} strokeWidth={1.8} />
+              </GlassButtonGroupItem>
+
+              <GlassButtonGroupItem
+                aria-label={`Theme: ${themeMode} (click to switch)`}
+                title={`Theme: ${themeMode}`}
+                onClick={cycleThemeMode}
+                className="px-2.5!"
+              >
+                {themeIcon}
+              </GlassButtonGroupItem>
+            </GlassButtonGroup>
+
+            <GlassButton
+              material="tinted"
+              size="md"
+              tempo="quick"
+              disabled={channelCount === 0 || syncing}
+              onClick={onSyncNow}
+              icon={
+                <RefreshCw
+                  size={14}
+                  strokeWidth={2}
+                  className={syncing ? 'bys-spin' : undefined}
+                />
+              }
+              iconPosition="start"
+              className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+            >
+              {syncing ? 'Syncing…' : 'Sync'}
+            </GlassButton>
+          </div>
+        </div>
+      </header>
+
+      {/* Scrollable Workspace Content */}
+      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-6 pt-2 pb-12">
+        {showContextStrip && topBar}
+        {banner}
+        {children}
+      </main>
+    </div>
   );
 };

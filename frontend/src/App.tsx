@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { useToast } from '@astryxdesign/core/Toast';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+import { AlertTriangle } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import { useAppToast } from '@/components/ui';
 import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
+import type { ThemeMode } from './theme';
 import {
   useChannels,
   useComments,
@@ -53,7 +53,7 @@ const VIEW_ORDER: NavView[] = [
 ];
 
 export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
-  const showToast = useToast();
+  const { notify } = useAppToast();
   const queryClient = useQueryClient();
   const [viewState, setViewState] = useState<ViewState>({
     view: 'overview',
@@ -185,24 +185,24 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         onSuccess: (res) => {
           const expired = res.results.some((r) => r.status === 'session_expired');
           if (expired) {
-            showToast({
-              type: 'error',
-              body: 'One or more Studio sessions expired. Refresh session in Settings.',
-              autoHideDuration: 5000,
+            notify({
+              tone: 'error',
+              title: 'Session expired',
+              description: 'One or more Studio sessions expired. Refresh session in Settings.',
             });
           } else {
-            showToast({
-              type: 'info',
-              body: `Sync complete (${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked).`,
-              autoHideDuration: 4000,
+            notify({
+              tone: 'info',
+              title: 'Sync complete',
+              description: `${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked.`,
             });
           }
         },
         onError: (err) => {
-          showToast({
-            type: 'error',
-            body: err instanceof Error ? err.message : 'Sync failed',
-            autoHideDuration: 5000,
+          notify({
+            tone: 'error',
+            title: 'Sync failed',
+            description: err instanceof Error ? err.message : 'Sync failed',
           });
         },
       },
@@ -216,24 +216,31 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const renderMainContent = () => {
     if (channelsQuery.isError) {
       return (
-        <Banner
-          status="error"
+        <div
           role="alert"
-          title="Could not connect to the Better YouTube Studio backend"
-          description={
-            channelsQuery.error instanceof Error
-              ? channelsQuery.error.message
-              : 'The API server is unreachable or returned an unexpected error.'
-          }
-          endContent={
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Retry"
-              onClick={() => channelsQuery.refetch()}
+          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3.5 text-[var(--lg-text-primary)] backdrop-blur-xl dark:border-rose-400/25 dark:bg-rose-400/12"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <AlertTriangle
+              size={18}
+              className="mt-0.5 shrink-0 text-rose-600 dark:text-rose-400"
+              aria-hidden="true"
             />
-          }
-        />
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold">
+                Could not connect to the Better YouTube Studio backend
+              </div>
+              <p className="mt-0.5 text-[13px] text-[var(--lg-text-secondary)]">
+                {channelsQuery.error instanceof Error
+                  ? channelsQuery.error.message
+                  : 'The API server is unreachable or returned an unexpected error.'}
+              </p>
+            </div>
+          </div>
+          <GlassButton size="sm" onClick={() => channelsQuery.refetch()}>
+            Retry
+          </GlassButton>
+        </div>
       );
     }
 
@@ -325,20 +332,26 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
 
   const expiredBanner =
     syncStatusQuery.data?.has_expired_sessions && activeView !== 'settings' ? (
-      <Banner
-        status="warning"
-        container="section"
-        title={`Studio session expired for ${syncStatusQuery.data.expired_channels.join(', ')}`}
-        description="Re-run the local login CLI or import fresh cookies in Settings."
-        endContent={
-          <Button
-            size="sm"
-            variant="secondary"
-            label="Fix in Settings"
-            onClick={() => navigateView('settings')}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/12 px-4 py-3 text-[var(--lg-text-primary)] backdrop-blur-xl dark:border-amber-400/25 dark:bg-amber-400/12">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <AlertTriangle
+            size={17}
+            className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
           />
-        }
-      />
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold">
+              Studio session expired for {syncStatusQuery.data.expired_channels.join(', ')}
+            </div>
+            <p className="text-[12.5px] text-[var(--lg-text-secondary)]">
+              Re-run the local login CLI or import fresh cookies in Settings.
+            </p>
+          </div>
+        </div>
+        <GlassButton size="sm" onClick={() => navigateView('settings')}>
+          Fix in Settings
+        </GlassButton>
+      </div>
     ) : undefined;
 
   return (
@@ -352,6 +365,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         onChangeThemeMode={onChangeThemeMode}
         syncStatus={syncStatusQuery.data}
         isSyncing={syncMutation.isPending}
+        onSyncNow={() => handleSyncNow()}
+        onOpenCommandPalette={() => setCmdOpen(true)}
         onQuickRefresh={handleQuickRefresh}
         banner={expiredBanner}
         topBar={
@@ -367,8 +382,6 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             onChangeDateRange={setDateRange}
             syncStatus={syncStatusQuery.data}
             isSyncing={syncMutation.isPending}
-            onSyncNow={() => handleSyncNow()}
-            onOpenCommandPalette={() => setCmdOpen(true)}
             onNavigateSettings={() => navigateView('settings')}
           />
         }

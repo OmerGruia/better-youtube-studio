@@ -6,6 +6,7 @@ import { LayerProvider } from '@astryxdesign/core/Layer';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useThemeMode } from './theme';
 import { App } from './App';
+import { GlassToaster } from '@/components/liquid-glass/glass-toast';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -26,6 +27,7 @@ function Root() {
       <Theme theme={neutralTheme} mode={mode}>
         <LayerProvider>
           <App themeMode={mode} onChangeThemeMode={setMode} />
+          <GlassToaster />
         </LayerProvider>
       </Theme>
     </QueryClientProvider>

@@ -1,11 +1,5 @@
 import React from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { EmptyState, SurfacePanel } from '@/components/ui';
 import type { VideoRow } from '../../api/types';
 import {
   formatCompactNumber,
@@ -29,104 +23,102 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
   const visibleVideos = videos.slice(0, 6);
 
   return (
-    <Card padding={5} height="100%">
-      <VStack gap={3} height="100%">
-        <HStack hAlign="between" vAlign="center" gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StatusDot
-              variant={videos.length > 0 ? 'success' : 'neutral'}
-              isPulsing={videos.length > 0}
-              label="Live velocity watchlist"
-            />
-            <Heading level={3} weight="semibold">
-              Live Watchlist (&lt;24h)
-            </Heading>
-          </HStack>
-          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-            {videos.length} active
-          </Text>
-        </HStack>
-
-        {visibleVideos.length === 0 ? (
-          <EmptyState
-            isCompact
-            title="No recent uploads"
+    <SurfacePanel className="flex h-full flex-col gap-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${
+              videos.length > 0 ? 'animate-pulse bg-emerald-500' : 'bg-neutral-400'
+            }`}
           />
-        ) : (
-          <div className="bys-list">
-            {visibleVideos.map((v) => {
-              const showCtr =
-                v.ctr_pct !== null && (v.content_type === 'long_form' || v.ctr_pct > 0);
-              return (
-                <button
-                  key={v.video_id}
-                  type="button"
-                  className="bys-list-row-btn"
-                  onClick={() => onSelectVideo(v.video_id)}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                      {v.title}
+          <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--lg-text-primary)]">
+            Live Watchlist (&lt;24h)
+          </h2>
+        </div>
+        <span className="tabular-nums text-[12px] font-medium text-[var(--lg-text-secondary)]">
+          {videos.length} active
+        </span>
+      </div>
+
+      {visibleVideos.length === 0 ? (
+        <EmptyState title="No recent uploads" />
+      ) : (
+        <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+          {visibleVideos.map((v) => {
+            const showCtr =
+              v.ctr_pct !== null && (v.content_type === 'long_form' || v.ctr_pct > 0);
+            return (
+              <button
+                key={v.video_id}
+                type="button"
+                onClick={() => onSelectVideo(v.video_id)}
+                className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13.5px] font-medium text-[var(--lg-text-primary)]">
+                    {v.title}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--lg-text-secondary)] tabular-nums">
+                    <span>
+                      {formatRelativeTime(v.published_at)}
+                      {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
+                    </span>
+                    {v.viewed_pct !== null && (
+                      <span title={METRIC_TOOLTIPS.vvsa}>
+                        · VVSA {formatPercent(v.viewed_pct)}
+                      </span>
+                    )}
+                    {showCtr && (
+                      <span title={METRIC_TOOLTIPS.ctr}>
+                        · CTR {formatPercent(v.ctr_pct)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  <InlineSparkline
+                    points={v.sparkline_24h}
+                    status={v.status_badge}
+                    width={64}
+                    height={24}
+                  />
+
+                  <div className="min-w-[64px] text-right">
+                    <div className="tabular-nums text-[13.5px] font-semibold text-[var(--lg-text-primary)]">
+                      {formatCompactNumber(v.views)}
                     </div>
-                    <HStack gap={1.5} vAlign="center" wrap="nowrap" style={{ marginTop: 3 }}>
-                      <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                        {formatRelativeTime(v.published_at)}
-                        {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
-                      </Text>
-                      {v.viewed_pct !== null && (
-                        <Tooltip content={METRIC_TOOLTIPS.vvsa}>
-                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                            · VVSA {formatPercent(v.viewed_pct)}
-                          </Text>
-                        </Tooltip>
-                      )}
-                      {showCtr && (
-                        <Tooltip content={METRIC_TOOLTIPS.ctr}>
-                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                            · CTR {formatPercent(v.ctr_pct)}
-                          </Text>
-                        </Tooltip>
-                      )}
-                    </HStack>
+                    <div className="tabular-nums text-[11.5px] text-[var(--lg-text-secondary)]">
+                      {v.views_per_hour !== null ? `${formatCompactNumber(v.views_per_hour)}/h` : '—'}
+                    </div>
                   </div>
 
-                  <HStack gap={3} vAlign="center" style={{ flexShrink: 0 }}>
-                    <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={64} height={24} />
-
-                    <div style={{ textAlign: 'right', minWidth: 64 }}>
-                      <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                        {formatCompactNumber(v.views)}
-                      </div>
-                      <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                        {v.views_per_hour !== null ? `${formatCompactNumber(v.views_per_hour)}/h` : '—'}
-                      </div>
-                    </div>
-
-                    <HStack gap={1.5} vAlign="center" style={{ minWidth: 52, justifyContent: 'flex-end' }}>
-                      {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
-                      {v.status_badge === 'flatlined' && <StatusDot variant="error" label="Flatlined" />}
-                      <Text
-                        size="xsm"
-                        weight="semibold"
-                        hasTabularNumbers
-                        className={
-                          v.status_badge === 'breakout'
-                            ? 'bys-text-success'
-                            : v.status_badge === 'flatlined'
-                              ? 'bys-text-error'
-                              : 'bys-text-secondary'
-                        }
-                      >
-                        {formatOutlier(v.outlier_score)}
-                      </Text>
-                    </HStack>
-                  </HStack>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </VStack>
-    </Card>
+                  <div className="flex min-w-[52px] items-center justify-end gap-1.5">
+                    {v.status_badge === 'breakout' && (
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+                    )}
+                    {v.status_badge === 'flatlined' && (
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-500" />
+                    )}
+                    <span
+                      className={`tabular-nums text-[12px] font-semibold ${
+                        v.status_badge === 'breakout'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : v.status_badge === 'flatlined'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-[var(--lg-text-secondary)]'
+                      }`}
+                    >
+                      {formatOutlier(v.outlier_score)}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </SurfacePanel>
   );
 };

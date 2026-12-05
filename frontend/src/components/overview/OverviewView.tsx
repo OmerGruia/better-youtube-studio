@@ -1,21 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Avatar } from '@astryxdesign/core/Avatar';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Heart, SlidersHorizontal, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -27,7 +11,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Heart, SlidersHorizontal } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import {
+  GlassPopover,
+  GlassPopoverContent,
+  GlassPopoverTrigger,
+} from '@/components/liquid-glass/glass-popover';
+import {
+  Drawer,
+  EmptyState,
+  SectionHeader,
+  SkeletonPanel,
+  SurfacePanel,
+} from '@/components/ui';
 import type {
   CommentItem,
   ContentFilter,
@@ -45,12 +41,7 @@ import {
 } from '../../hooks/useDashboardData';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
 import {
   formatCompactNumber,
   formatDuration,
@@ -89,6 +80,28 @@ interface SectionSpec {
   label: string;
 }
 
+const FROSTED_TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--lg-surface-elevated)',
+  backdropFilter: 'blur(16px)',
+  WebkitBackdropFilter: 'blur(16px)',
+  border: '1px solid var(--lg-border)',
+  borderRadius: '12px',
+  color: 'var(--lg-text-primary)',
+  fontSize: '12px',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.16)',
+};
+
+const FROSTED_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
+  color: 'var(--lg-text-primary)',
+  fontSize: '12px',
+};
+
+const FROSTED_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
+  color: 'var(--lg-text-secondary)',
+  fontWeight: 600,
+  marginBottom: '2px',
+};
+
 const CURATED_SECTIONS: SectionSpec[] = [
   { id: 'kpi_views', label: 'Key Metrics Strip' },
   { id: 'chart_upload_pulse', label: 'Upload Pulse' },
@@ -113,6 +126,71 @@ const KPI_METRIC_SPECS: SectionSpec[] = [
 ];
 
 const ALL_LAYOUT_SPECS: SectionSpec[] = [...CURATED_SECTIONS, ...KPI_METRIC_SPECS];
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-1.5 py-1 text-[13px] select-none hover:bg-black/[0.04] dark:hover:bg-white/[0.06]">
+      <span className="font-medium">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] ${
+          checked
+            ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
+            : 'bg-black/15 dark:bg-white/20'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+            checked ? 'translate-x-4.5' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+    </label>
+  );
+}
+
+function AuthorAvatar({ src, name }: { src?: string | null; name: string }) {
+  const [failed, setFailed] = useState(false);
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('') || '?';
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="h-8 w-8 shrink-0 rounded-full border border-[var(--lg-border)] object-cover"
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--lg-border)] bg-black/[0.06] text-[11px] font-semibold text-[var(--lg-text-secondary)] dark:bg-white/[0.1]"
+    >
+      {initials}
+    </span>
+  );
+}
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
@@ -187,7 +265,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const toggleSection = (id: string, nextVisible: boolean) => {
     const overrides: Record<string, boolean> = { [id]: nextVisible };
-    // Turning the Key Metrics Strip back on when all metrics were hidden restores all metrics
     if (
       id === 'kpi_views' &&
       nextVisible &&
@@ -227,14 +304,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   if (loading && !data) {
     return (
-      <VStack gap={5}>
-        <Skeleton height={92} />
-        <Skeleton height={280} />
-        <div className="bys-grid-2">
-          <Skeleton height={220} />
-          <Skeleton height={220} />
+      <div className="flex flex-col gap-5">
+        <SkeletonPanel lines={2} />
+        <SkeletonPanel lines={6} />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <SkeletonPanel lines={4} />
+          <SkeletonPanel lines={4} />
         </div>
-      </VStack>
+      </div>
     );
   }
 
@@ -346,143 +423,156 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const showRowPerf = isVisible('live_watchlist') || isVisible('top_performers');
   const showRowOps = isVisible('queued_videos') || isVisible('kpi_comments');
 
-  return (
-    <VStack gap={6} className={shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}>
-      {/* Page Header */}
-      <div className="bys-page-header">
-        <Heading level={1}>Overview</Heading>
+  const sectionsLabel =
+    hiddenSectionCount > 0
+      ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
+      : hiddenKpiMetricCount > 0
+        ? `Sections (${visibleKpiCells.length}/${kpiCells.length} KPIs)`
+        : 'Sections';
 
-        <Popover
-          label="Customize visible sections"
-          placement="below"
-          alignment="end"
-          width={280}
-          content={
-            <VStack gap={3}>
-              <HStack hAlign="between" vAlign="center">
-                <Text size="sm" weight="semibold">
-                  Visible Sections
-                </Text>
-                {hasCustomVisibility && (
-                  <Button size="sm" variant="ghost" label="Reset" onClick={resetSections} />
-                )}
-              </HStack>
-              <Divider />
-              <div className="bys-sections-popover-list">
-                <VStack gap={2}>
-                  {CURATED_SECTIONS.map((sec) => (
-                    <React.Fragment key={sec.id}>
-                      <Switch
-                        size="sm"
-                        label={sec.label}
-                        labelPosition="start"
-                        labelSpacing="spread"
-                        width="100%"
-                        value={isVisible(sec.id)}
-                        onChange={(checked) => toggleSection(sec.id, checked)}
-                      />
-                      {sec.id === 'kpi_views' && isVisible('kpi_views') && (
-                        <div className="bys-section-sublist">
-                          {kpiCells.map((cell) => (
-                            <Switch
-                              key={cell.id}
-                              size="sm"
-                              label={cell.label}
-                              labelPosition="start"
-                              labelSpacing="spread"
-                              width="100%"
-                              value={isVisible(cell.id)}
-                              onChange={(checked) => toggleKpiMetric(cell.id, checked)}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </VStack>
+  return (
+    <div className={`flex flex-col gap-6 ${shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}`}>
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="hidden text-[28px] font-semibold tracking-[-0.03em] text-[var(--lg-text-primary)] md:block">
+          Overview
+        </h1>
+
+        <GlassPopover tempo="quick">
+          <GlassPopoverTrigger
+            aria-label="Customize visible sections"
+            className="h-9! px-3.5! text-[13px]! font-semibold!"
+          >
+            <SlidersHorizontal size={14} strokeWidth={1.85} />
+            <span>{sectionsLabel}</span>
+          </GlassPopoverTrigger>
+
+          <GlassPopoverContent over="edge" side="bottom" align="end" className="w-72">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[13.5px] font-semibold">Visible Sections</span>
+              {hasCustomVisibility && (
+                <button
+                  type="button"
+                  onClick={resetSections}
+                  className="cursor-pointer text-[12px] font-semibold text-[#007AFF] hover:underline dark:text-[#0A84FF]"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="h-px bg-current opacity-15" />
+            <div className="max-h-[min(60dvh,420px)] overflow-y-auto pr-1">
+              <div className="flex flex-col gap-1">
+                {CURATED_SECTIONS.map((sec) => (
+                  <React.Fragment key={sec.id}>
+                    <ToggleRow
+                      label={sec.label}
+                      checked={isVisible(sec.id)}
+                      onChange={(checked) => toggleSection(sec.id, checked)}
+                    />
+                    {sec.id === 'kpi_views' && isVisible('kpi_views') && (
+                      <div className="ml-3 flex flex-col gap-0.5 border-l border-current/15 pl-2.5">
+                        {kpiCells.map((cell) => (
+                          <ToggleRow
+                            key={cell.id}
+                            label={cell.label}
+                            checked={isVisible(cell.id)}
+                            onChange={(checked) => toggleKpiMetric(cell.id, checked)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </React.Fragment>
+                ))}
               </div>
-            </VStack>
-          }
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            label={
-              hiddenSectionCount > 0
-                ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
-                : hiddenKpiMetricCount > 0
-                  ? `Sections (${visibleKpiCells.length}/${kpiCells.length} KPIs)`
-                  : 'Sections'
-            }
-            icon={<SlidersHorizontal size={14} strokeWidth={1.75} />}
-          />
-        </Popover>
+            </div>
+          </GlassPopoverContent>
+        </GlassPopover>
       </div>
 
       {!anyVisible && (
-        <Card padding={6}>
+        <SurfacePanel padding="lg">
           <EmptyState
             title="All sections hidden"
-            actions={<Button variant="primary" label="Restore Defaults" onClick={resetSections} />}
+            action={
+              <GlassButton
+                material="tinted"
+                size="sm"
+                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+                onClick={resetSections}
+              >
+                Restore Defaults
+              </GlassButton>
+            }
           />
-        </Card>
+        </SurfacePanel>
       )}
 
       {/* 1. Unified Hairline KPI Strip */}
       {showKpiStrip && (
-        <div
-          className="bys-stat-strip"
-          style={
-            {
-              '--bys-kpi-cols': visibleKpiCells.length,
-              '--bys-kpi-cols-tablet': Math.min(visibleKpiCells.length, 4),
-              '--bys-kpi-cols-mobile': Math.min(visibleKpiCells.length, 2),
-            } as React.CSSProperties
-          }
-        >
-          {visibleKpiCells.map((cell) => {
-            const content = (
-              <>
-                <div className="bys-stat-label">
-                  {cell.tooltip ? (
-                    <Tooltip content={cell.tooltip}>
-                      <span className="bys-help-underline">{cell.label}</span>
-                    </Tooltip>
-                  ) : (
-                    <span>{cell.label}</span>
-                  )}
-                  {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
-                </div>
-                <div
-                  key={`${cell.id}-${cell.value}`}
-                  className={
-                    prevKpiValuesRef.current.has(cell.id) &&
-                    prevKpiValuesRef.current.get(cell.id) !== cell.value
-                      ? 'bys-stat-value bys-kpi-tick'
-                      : 'bys-stat-value'
-                  }
+        <SurfacePanel padding="none" className="overflow-hidden">
+          <div
+            className="bys-stat-strip border-0! bg-transparent!"
+            style={
+              {
+                '--bys-kpi-cols': visibleKpiCells.length,
+                '--bys-kpi-cols-tablet': Math.min(visibleKpiCells.length, 4),
+                '--bys-kpi-cols-mobile': Math.min(visibleKpiCells.length, 2),
+              } as React.CSSProperties
+            }
+          >
+            {visibleKpiCells.map((cell) => {
+              const content = (
+                <>
+                  <div className="bys-stat-label">
+                    {cell.tooltip ? (
+                      <span
+                        title={cell.tooltip}
+                        className="cursor-help underline decoration-dotted decoration-[var(--lg-border)] underline-offset-3"
+                      >
+                        {cell.label}
+                      </span>
+                    ) : (
+                      <span>{cell.label}</span>
+                    )}
+                    {cell.accent && (
+                      <span
+                        aria-label="Active breakouts"
+                        className="h-2 w-2 rounded-full bg-emerald-500"
+                      />
+                    )}
+                  </div>
+                  <div
+                    key={`${cell.id}-${cell.value}`}
+                    className={
+                      prevKpiValuesRef.current.has(cell.id) &&
+                      prevKpiValuesRef.current.get(cell.id) !== cell.value
+                        ? 'bys-stat-value bys-kpi-tick'
+                        : 'bys-stat-value'
+                    }
+                  >
+                    {cell.value}
+                  </div>
+                  <div className="bys-stat-sub">{cell.sub}</div>
+                </>
+              );
+              return cell.onClick ? (
+                <button
+                  key={cell.id}
+                  type="button"
+                  className="bys-stat-cell bys-stat-cell-btn"
+                  onClick={cell.onClick}
                 >
-                  {cell.value}
+                  {content}
+                </button>
+              ) : (
+                <div key={cell.id} className="bys-stat-cell">
+                  {content}
                 </div>
-                <div className="bys-stat-sub">{cell.sub}</div>
-              </>
-            );
-            return cell.onClick ? (
-              <button
-                key={cell.id}
-                type="button"
-                className="bys-stat-cell bys-stat-cell-btn"
-                onClick={cell.onClick}
-              >
-                {content}
-              </button>
-            ) : (
-              <div key={cell.id} className="bys-stat-cell">
-                {content}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </SurfacePanel>
       )}
 
       {/* 2. Upload Pulse */}
@@ -496,7 +586,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* 3. Growth & Monetization */}
       {showRowGrowth && (
-        <div className={isVisible('subscribers') && isVisible('ypp_progress') ? 'bys-grid-2' : undefined}>
+        <div
+          className={
+            isVisible('subscribers') && isVisible('ypp_progress')
+              ? 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+              : undefined
+          }
+        >
           {isVisible('subscribers') && (
             <SubscriberWidget
               totalSubscribers={kpis?.total_subscribers}
@@ -513,137 +609,138 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* 4. Daily Trends */}
       {showRowTrends && (
-        <div className={isVisible('chart_daily_views') && isVisible('chart_watch_hours') ? 'bys-grid-2' : undefined}>
+        <div
+          className={
+            isVisible('chart_daily_views') && isVisible('chart_watch_hours')
+              ? 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+              : undefined
+          }
+        >
           {isVisible('chart_daily_views') && (
-            <Card padding={5} height="100%">
-              <VStack gap={4} height="100%">
-                <HStack hAlign="between" vAlign="start" gap={2} wrap="wrap">
-                  <VStack gap={0.5}>
-                    <Heading level={3} weight="semibold">
-                      Daily Views
-                    </Heading>
-                    <Text type="supporting" color="secondary" size="xsm">
-                      Aggregated across active filters
-                    </Text>
-                  </VStack>
-                  {trends.length > 0 && (
-                    <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+            <SurfacePanel className="flex h-full flex-col gap-4">
+              <SectionHeader
+                title="Daily Views"
+                subtitle="Aggregated across active filters"
+                action={
+                  trends.length > 0 ? (
+                    <span className="tabular-nums text-[12px] text-[var(--lg-text-secondary)]">
                       Peak {formatCompactNumber(peakDay.views)} · Avg {formatCompactNumber(avgDaily)}/d
-                    </Text>
-                  )}
-                </HStack>
+                    </span>
+                  ) : undefined
+                }
+              />
 
-                {trends.length === 0 ? (
-                  <EmptyState isCompact title="No data" />
-                ) : (
-                  <div style={{ width: '100%', height: 215, marginTop: 'auto', color: CHART_TOKENS.primaryFill }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id={viewsGradId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
-                            <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tickFormatter={(val) => formatCompactNumber(Number(val))}
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={46}
-                        />
-                        <RechartsTooltip
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          formatter={(value: number) => [formatCompactNumber(value), 'Views']}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="views"
-                          stroke={CHART_TOKENS.primaryStroke}
-                          strokeWidth={1.75}
-                          fill={`url(#${viewsGradId})`}
-                          isAnimationActive={!prefersReducedMotion}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </VStack>
-            </Card>
+              {trends.length === 0 ? (
+                <EmptyState title="No data" />
+              ) : (
+                <div className="mt-auto h-[215px] w-full text-[#007AFF] dark:text-[#0A84FF]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id={viewsGradId} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="currentColor" stopOpacity={0.2} />
+                          <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                        axisLine={{ stroke: 'var(--lg-border)' }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(val) => formatCompactNumber(Number(val))}
+                        tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={46}
+                      />
+                      <RechartsTooltip
+                        contentStyle={FROSTED_TOOLTIP_STYLE}
+                        itemStyle={FROSTED_TOOLTIP_ITEM_STYLE}
+                        labelStyle={FROSTED_TOOLTIP_LABEL_STYLE}
+                        formatter={(value: number) => [formatCompactNumber(value), 'Views']}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="views"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        fill={`url(#${viewsGradId})`}
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={320}
+                        animationEasing="ease-out"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </SurfacePanel>
           )}
 
           {isVisible('chart_watch_hours') && (
-            <Card padding={5} height="100%">
-              <VStack gap={4} height="100%">
-                <VStack gap={0.5}>
-                  <Heading level={3} weight="semibold">
-                    Daily Watch Hours
-                  </Heading>
-                  <Text type="supporting" color="secondary" size="xsm">
-                    Daily watch-time distribution
-                  </Text>
-                </VStack>
+            <SurfacePanel className="flex h-full flex-col gap-4">
+              <SectionHeader
+                title="Daily Watch Hours"
+                subtitle="Daily watch-time distribution"
+              />
 
-                {trends.length === 0 ? (
-                  <EmptyState isCompact title="No data" />
-                ) : (
-                  <div style={{ width: '100%', height: 215, marginTop: 'auto' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                        <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tickFormatter={(val) => formatCompactNumber(Number(val))}
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={42}
-                        />
-                        <RechartsTooltip
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          cursor={{ fill: CHART_TOKENS.cursorFill }}
-                          formatter={(value: number) => [`${Number(value).toFixed(1)}h`, 'Watch Hours']}
-                        />
-                        <Bar
-                          dataKey="watch_time_hours"
-                          name="Watch Hours"
-                          fill={CHART_TOKENS.mutedBar}
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={!prefersReducedMotion}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </VStack>
-            </Card>
+              {trends.length === 0 ? (
+                <EmptyState title="No data" />
+              ) : (
+                <div className="mt-auto h-[215px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                        axisLine={{ stroke: 'var(--lg-border)' }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(val) => formatCompactNumber(Number(val))}
+                        tick={{ fill: 'var(--lg-text-secondary)', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={42}
+                      />
+                      <RechartsTooltip
+                        contentStyle={FROSTED_TOOLTIP_STYLE}
+                        itemStyle={FROSTED_TOOLTIP_ITEM_STYLE}
+                        labelStyle={FROSTED_TOOLTIP_LABEL_STYLE}
+                        cursor={{ fill: CHART_TOKENS.cursorFill }}
+                        formatter={(value: number) => [`${Number(value).toFixed(1)}h`, 'Watch Hours']}
+                      />
+                      <Bar
+                        dataKey="watch_time_hours"
+                        name="Watch Hours"
+                        fill="#007AFF"
+                        fillOpacity={0.78}
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={320}
+                        animationEasing="ease-out"
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </SurfacePanel>
           )}
         </div>
       )}
 
       {/* 5. Live Watchlist & Top Outliers */}
       {showRowPerf && (
-        <div className={isVisible('live_watchlist') && isVisible('top_performers') ? 'bys-grid-2' : undefined}>
+        <div
+          className={
+            isVisible('live_watchlist') && isVisible('top_performers')
+              ? 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+              : undefined
+          }
+        >
           {isVisible('live_watchlist') && (
             <VelocityWatchlist
               videos={data?.live_watchlist ?? []}
@@ -652,280 +749,269 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
 
           {isVisible('top_performers') && (
-            <Card padding={5} height="100%">
-              <VStack gap={3} height="100%">
-                <HStack hAlign="between" vAlign="center" gap={2}>
-                  <Heading level={3} weight="semibold">
-                    Top Outliers
-                  </Heading>
-                  <Text type="supporting" color="secondary" size="xsm">
+            <SurfacePanel className="flex h-full flex-col gap-3.5">
+              <SectionHeader
+                title="Top Outliers"
+                action={
+                  <span className="text-[12px] text-[var(--lg-text-secondary)]">
                     Highest multiplier in window
-                  </Text>
-                </HStack>
+                  </span>
+                }
+              />
 
-                {topOutliers.length === 0 ? (
-                  <EmptyState isCompact title="No videos" />
-                ) : (
-                  <div className="bys-list">
-                    {topOutliers.map((v) => (
-                      <button
-                        key={v.video_id}
-                        type="button"
-                        className="bys-list-row-btn"
-                        onClick={() => onSelectVideo(v.video_id)}
-                      >
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                            {v.title}
-                          </div>
-                          <Text type="supporting" color="secondary" size="xsm">
-                            {v.channel_name} · {v.content_type === 'short' ? 'Short' : 'Long-form'}
-                          </Text>
+              {topOutliers.length === 0 ? (
+                <EmptyState title="No videos" />
+              ) : (
+                <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+                  {topOutliers.map((v) => (
+                    <button
+                      key={v.video_id}
+                      type="button"
+                      onClick={() => onSelectVideo(v.video_id)}
+                      className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-medium text-[var(--lg-text-primary)]">
+                          {v.title}
                         </div>
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                            {formatCompactNumber(v.views)}
-                          </div>
-                          <HStack gap={1} vAlign="center" hAlign="end">
-                            {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
-                            <Text
-                              size="xsm"
-                              weight="semibold"
-                              hasTabularNumbers
-                              className={v.status_badge === 'breakout' ? 'bys-text-success' : 'bys-text-secondary'}
-                            >
-                              {formatOutlier(v.outlier_score)}
-                            </Text>
-                          </HStack>
+                        <div className="text-[11.5px] text-[var(--lg-text-secondary)]">
+                          {v.channel_name} · {v.content_type === 'short' ? 'Short' : 'Long-form'}
                         </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </VStack>
-            </Card>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="tabular-nums text-[13.5px] font-semibold text-[var(--lg-text-primary)]">
+                          {formatCompactNumber(v.views)}
+                        </div>
+                        <div className="flex items-center justify-end gap-1">
+                          {v.status_badge === 'breakout' && (
+                            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+                          )}
+                          <span
+                            className={`tabular-nums text-[12px] font-semibold ${
+                              v.status_badge === 'breakout'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-[var(--lg-text-secondary)]'
+                            }`}
+                          >
+                            {formatOutlier(v.outlier_score)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </SurfacePanel>
           )}
         </div>
       )}
 
       {/* 6. Queued Videos & Recent Comments */}
       {showRowOps && (
-        <div className={isVisible('queued_videos') && isVisible('kpi_comments') ? 'bys-grid-2' : undefined}>
+        <div
+          className={
+            isVisible('queued_videos') && isVisible('kpi_comments')
+              ? 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+              : undefined
+          }
+        >
           {isVisible('queued_videos') && (
             <QueuedVideosWidget queueData={queueData} onNavigateQueue={onNavigateQueue} />
           )}
 
           {isVisible('kpi_comments') && (
-            <Card padding={5} height="100%">
-              <VStack gap={3} height="100%">
-                <HStack hAlign="between" vAlign="center" gap={2}>
-                  <VStack gap={0.5}>
-                    <Heading level={3} weight="semibold">
-                      Recent Comments
-                    </Heading>
-                    <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                      {formatCompactNumber(kpis?.total_comments ?? 0)} total
-                      {unheartedCount > 0 ? ` · ${unheartedCount} unhearted` : ''}
-                    </Text>
-                  </VStack>
-                  <Button size="sm" variant="ghost" label="View all" onClick={onNavigateComments} />
-                </HStack>
+            <SurfacePanel className="flex h-full flex-col gap-3.5">
+              <SectionHeader
+                title="Recent Comments"
+                subtitle={`${formatCompactNumber(kpis?.total_comments ?? 0)} total${
+                  unheartedCount > 0 ? ` · ${unheartedCount} unhearted` : ''
+                }`}
+                action={
+                  <GlassButton size="sm" onClick={onNavigateComments}>
+                    View all
+                  </GlassButton>
+                }
+              />
 
-                {heartError && (
-                  <Banner
-                    status="error"
-                    role="alert"
-                    title={heartError}
-                    isDismissable
-                    onDismiss={() => setHeartError(null)}
-                  />
-                )}
+              {heartError && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-[12.5px] text-rose-700 dark:text-rose-300"
+                >
+                  <span>{heartError}</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss error"
+                    onClick={() => setHeartError(null)}
+                    className="cursor-pointer rounded-md p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
 
-                {shownComments.length === 0 ? (
-                  <EmptyState
-                    isCompact
-                    title="No comments"
-                    actions={
-                      <Button size="sm" variant="secondary" label="Open Comments" onClick={onNavigateComments} />
-                    }
-                  />
-                ) : (
-                  <div className="bys-list">
-                    {shownComments.map((c) => {
-                      const busy = heartBusyIds.has(c.comment_id);
-                      return (
-                        <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
-                          <HStack gap={3} vAlign="start" style={{ minWidth: 0, flex: 1 }}>
-                            <Avatar
-                              src={c.author_avatar_url ?? undefined}
-                              name={c.author_name}
-                              size="sm"
-                            />
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <HStack gap={1.5} vAlign="center">
-                                <Text size="sm" weight="semibold" maxLines={1}>
-                                  {c.author_name}
-                                </Text>
-                                {c.published_text && (
-                                  <Text type="supporting" color="secondary" size="xsm">
-                                    · {c.published_text}
-                                  </Text>
-                                )}
-                              </HStack>
-                              <p
-                                className="bys-line-clamp-2"
-                                style={{
-                                  margin: '2px 0 0',
-                                  fontSize: 13,
-                                  lineHeight: 1.45,
-                                  color: 'var(--color-text-secondary)',
-                                }}
-                              >
-                                {c.text}
-                              </p>
+              {shownComments.length === 0 ? (
+                <EmptyState
+                  title="No comments"
+                  action={
+                    <GlassButton size="sm" onClick={onNavigateComments}>
+                      Open Comments
+                    </GlassButton>
+                  }
+                />
+              ) : (
+                <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+                  {shownComments.map((c) => {
+                    const busy = heartBusyIds.has(c.comment_id);
+                    return (
+                      <div
+                        key={c.comment_id}
+                        className="flex items-start justify-between gap-3 py-2.5 first:pt-0.5 last:pb-0"
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <AuthorAvatar src={c.author_avatar_url} name={c.author_name} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[13.5px] font-semibold text-[var(--lg-text-primary)]">
+                                {c.author_name}
+                              </span>
+                              {c.published_text && (
+                                <span className="shrink-0 text-[11.5px] text-[var(--lg-text-secondary)]">
+                                  · {c.published_text}
+                                </span>
+                              )}
                             </div>
-                          </HStack>
-
-                          <IconButton
-                            size="sm"
-                            variant="ghost"
-                            isDisabled={busy}
-                            label={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
-                            tooltip={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
-                            icon={
-                              <Heart
-                                size={14}
-                                className={
-                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
-                                    ? 'bys-heart-pop'
-                                    : undefined
-                                }
-                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                                fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
-                              />
-                            }
-                            onClick={() => {
-                              setHeartError(null);
-                              if (!c.is_hearted) {
-                                setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
-                              } else {
-                                clearPoppedHeart(c.comment_id);
-                              }
-                              setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
-                              heartMutation.mutate(
-                                { commentId: c.comment_id, heart: !c.is_hearted },
-                                {
-                                  onError: (err) => {
-                                    clearPoppedHeart(c.comment_id);
-                                    setHeartError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Failed to toggle Creator Heart.',
-                                    );
-                                  },
-                                  onSettled: () => {
-                                    setHeartBusyIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(c.comment_id);
-                                      return next;
-                                    });
-                                  },
-                                },
-                              );
-                            }}
-                          />
+                            <p className="bys-line-clamp-2 mt-0.5 text-[13px] leading-snug text-[var(--lg-text-secondary)]">
+                              {c.text}
+                            </p>
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </VStack>
-            </Card>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
+                          title={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
+                          onClick={() => {
+                            setHeartError(null);
+                            if (!c.is_hearted) {
+                              setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
+                            } else {
+                              clearPoppedHeart(c.comment_id);
+                            }
+                            setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
+                            heartMutation.mutate(
+                              { commentId: c.comment_id, heart: !c.is_hearted },
+                              {
+                                onError: (err) => {
+                                  clearPoppedHeart(c.comment_id);
+                                  setHeartError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Failed to toggle Creator Heart.',
+                                  );
+                                },
+                                onSettled: () => {
+                                  setHeartBusyIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.delete(c.comment_id);
+                                    return next;
+                                  });
+                                },
+                              },
+                            );
+                          }}
+                          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--lg-text-secondary)] transition-colors hover:bg-black/[0.06] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/[0.08]"
+                        >
+                          <Heart
+                            size={15}
+                            className={
+                              c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                ? 'bys-heart-pop'
+                                : undefined
+                            }
+                            onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
+                            fill={c.is_hearted ? '#ef4444' : 'none'}
+                            color={c.is_hearted ? '#ef4444' : 'currentColor'}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </SurfacePanel>
           )}
         </div>
       )}
-      <Drawer
-        isOpen={breakdownOpen}
-        onOpenChange={setBreakdownOpen}
-        side="end"
-        width={520}
-        padding={5}
-        label="Views (24h) Breakdown"
-      >
-        <Layout
-          height="fill"
-          header={
-            <DrawerHeader
-              title="Views (24h) Breakdown"
-              subtitle={
-                breakdown.length > 0
-                  ? `${formatExactNumber(totalViews24h)} views gained across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
-                  : 'Last 24 hours'
-              }
-              hasDivider
-              onOpenChange={setBreakdownOpen}
-            />
-          }
-          content={
-            <LayoutContent>
-              <div style={{ paddingTop: 12, paddingBottom: 16 }}>
-                {breakdown.length === 0 ? (
-                  <EmptyState
-                    isCompact
-                    title="No 24h views"
-                  />
-                ) : (
-                  <div className="bys-list">
-                    {breakdown.map((item) => {
-                      const isYouTube = item.platform === 'youtube';
-                      const thumbSrc =
-                        item.thumbnail_url ||
-                        (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
-                      return (
-                        <button
-                          key={item.video_id}
-                          type="button"
-                          className="bys-list-row-btn"
-                          onClick={() => {
-                            setBreakdownOpen(false);
-                            onSelectVideo(item.video_id);
-                          }}
-                        >
-                          <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
-                            {thumbSrc ? (
-                              <img src={thumbSrc} alt="" className="bys-thumb" />
-                            ) : (
-                              <div className="bys-thumb" aria-hidden="true" />
-                            )}
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                                {item.title}
-                              </div>
-                              <Text type="supporting" color="secondary" size="xsm">
-                                {formatShortDate(item.published_at)}
-                              </Text>
-                            </div>
-                          </HStack>
 
-                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                              {formatSignedExact(item.views_gained_24h)}
-                            </div>
-                            <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                              {formatPercent(item.share_pct, 1)}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+      <Drawer
+        open={breakdownOpen}
+        onClose={() => setBreakdownOpen(false)}
+        title="Views (24h) Breakdown"
+        subtitle={
+          breakdown.length > 0
+            ? `${formatExactNumber(totalViews24h)} views gained across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
+            : 'Last 24 hours'
+        }
+        widthClassName="max-w-[520px]"
+      >
+        {breakdown.length === 0 ? (
+          <EmptyState title="No 24h views" />
+        ) : (
+          <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+            {breakdown.map((item) => {
+              const isYouTube = item.platform === 'youtube';
+              const thumbSrc =
+                item.thumbnail_url ||
+                (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
+              return (
+                <button
+                  key={item.video_id}
+                  type="button"
+                  onClick={() => {
+                    setBreakdownOpen(false);
+                    onSelectVideo(item.video_id);
+                  }}
+                  className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    {thumbSrc ? (
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        className="h-8 w-14 shrink-0 rounded-lg border border-[var(--lg-border)] bg-black/[0.05] object-cover dark:bg-white/[0.06]"
+                      />
+                    ) : (
+                      <div
+                        className="h-8 w-14 shrink-0 rounded-lg border border-[var(--lg-border)] bg-black/[0.05] dark:bg-white/[0.06]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13.5px] font-medium text-[var(--lg-text-primary)]">
+                        {item.title}
+                      </div>
+                      <div className="text-[11.5px] text-[var(--lg-text-secondary)]">
+                        {formatShortDate(item.published_at)}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            </LayoutContent>
-          }
-        />
+
+                  <div className="shrink-0 text-right">
+                    <div className="tabular-nums text-[13.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {formatSignedExact(item.views_gained_24h)}
+                    </div>
+                    <div className="tabular-nums text-[11.5px] text-[var(--lg-text-secondary)]">
+                      {formatPercent(item.share_pct, 1)}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </Drawer>
-    </VStack>
+    </div>
   );
 };

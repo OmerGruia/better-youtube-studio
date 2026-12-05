@@ -1,12 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Pagination } from '@astryxdesign/core/Pagination';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import { EmptyState, SectionHeader, SurfacePanel } from '@/components/ui';
 import type { QueueFeedResponse } from '../../api/types';
 import { formatCountdown, formatReleaseDateTime } from '../../utils/format';
 import { platformMeta } from '../common/PlatformBadge';
@@ -53,84 +48,91 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
   const runwayDays = queueData?.summary?.runway_days ?? 0;
 
   return (
-    <Card padding={5} height="100%">
-      <VStack gap={3} height="100%">
-        <HStack hAlign="between" vAlign="center" gap={2}>
-          <VStack gap={0.5}>
-            <Heading level={3} weight="semibold">
-              Queued Videos
-            </Heading>
-            <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-              {totalScheduled} scheduled
-              {runwayDays > 0 ? ` · ${runwayDays}d runway` : ''}
-            </Text>
-          </VStack>
-          {onNavigateQueue && (
-            <Button size="sm" variant="ghost" label="View all" onClick={onNavigateQueue} />
-          )}
-        </HStack>
+    <SurfacePanel className="flex h-full flex-col gap-3.5">
+      <SectionHeader
+        title="Queued Videos"
+        subtitle={`${totalScheduled} scheduled${runwayDays > 0 ? ` · ${runwayDays}d runway` : ''}`}
+        action={
+          onNavigateQueue ? (
+            <GlassButton size="sm" onClick={onNavigateQueue}>
+              View all
+            </GlassButton>
+          ) : undefined
+        }
+      />
 
-        {upcoming.length === 0 ? (
-          <EmptyState
-            isCompact
-            title="No queued videos"
-          />
-        ) : (
-          <>
-            <div className="bys-list">
-              {pageItems.map((item) => (
-                <div key={item.id} className="bys-list-row">
-                  <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
-                    {item.thumbnail_url && (
-                      <img
-                        src={item.thumbnail_url}
-                        alt=""
-                        loading="lazy"
-                        className="bys-thumb"
-                      />
-                    )}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                        {item.title}
-                      </div>
-                      <Text type="supporting" color="secondary" size="xsm">
-                        {platformMeta(item.platform).short} · {item.content_type === 'short' ? 'Short' : 'Long'}
-                        {item.channel_name ? ` · ${item.channel_name}` : ''}
-                      </Text>
+      {upcoming.length === 0 ? (
+        <EmptyState title="No queued videos" />
+      ) : (
+        <>
+          <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+            {pageItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3.5 py-2.5 first:pt-0.5 last:pb-0"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  {item.thumbnail_url && (
+                    <img
+                      src={item.thumbnail_url}
+                      alt=""
+                      loading="lazy"
+                      className="h-8 w-14 shrink-0 rounded-lg border border-[var(--lg-border)] bg-black/[0.05] object-cover dark:bg-white/[0.06]"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13.5px] font-medium text-[var(--lg-text-primary)]">
+                      {item.title}
                     </div>
-                  </HStack>
-
-                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 600 }}>
-                      {formatCountdown(item.scheduled_for)}
-                    </div>
-                    <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                      {formatReleaseDateTime(item.scheduled_for)}
+                    <div className="text-[11.5px] text-[var(--lg-text-secondary)]">
+                      {platformMeta(item.platform).short} ·{' '}
+                      {item.content_type === 'short' ? 'Short' : 'Long'}
+                      {item.channel_name ? ` · ${item.channel_name}` : ''}
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
 
-            {totalPages > 1 && (
-              <VStack gap={2} style={{ marginTop: 'auto' }}>
-                <Divider />
-                <HStack hAlign="end" vAlign="center">
-                  <Pagination
-                    page={safePage}
-                    onChange={setPage}
-                    totalItems={upcoming.length}
-                    pageSize={PAGE_SIZE}
-                    variant="count"
-                    size="sm"
-                    label="Queued videos pages"
-                  />
-                </HStack>
-              </VStack>
-            )}
-          </>
-        )}
-      </VStack>
-    </Card>
+                <div className="shrink-0 text-right">
+                  <div className="tabular-nums text-[13px] font-semibold text-[var(--lg-text-primary)]">
+                    {formatCountdown(item.scheduled_for)}
+                  </div>
+                  <div className="tabular-nums text-[11.5px] text-[var(--lg-text-secondary)]">
+                    {formatReleaseDateTime(item.scheduled_for)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="mt-auto flex items-center justify-end gap-2 border-t border-[var(--lg-border)] pt-3">
+              <span className="tabular-nums text-[12px] text-[var(--lg-text-secondary)]">
+                Page {safePage} of {totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Previous queued videos page"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] text-[var(--lg-text-primary)] transition-colors hover:bg-black/[0.05] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/[0.08]"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next queued videos page"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] text-[var(--lg-text-primary)] transition-colors hover:bg-black/[0.05] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/[0.08]"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </SurfacePanel>
   );
 };

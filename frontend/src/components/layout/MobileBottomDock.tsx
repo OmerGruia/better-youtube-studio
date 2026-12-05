@@ -1,11 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Button } from '@astryxdesign/core/Button';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
-import type { ThemeMode } from '@astryxdesign/core/theme';
 import {
   BarChart3,
   CalendarClock,
@@ -25,6 +18,9 @@ import {
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
+import { StatusBadge } from '@/components/ui';
 import type {
   Channel,
   ContentFilter,
@@ -33,11 +29,12 @@ import type {
   PlatformFilter,
   SyncStatus,
 } from '../../api/types';
-import { platformMeta } from '../common/PlatformBadge';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import type { ThemeMode } from '../../theme';
 import { scrollToTop } from '../../utils/scroll';
+import { platformMeta } from '../common/PlatformBadge';
 
 export interface MobileBottomDockProps {
   activeView: NavView;
@@ -63,10 +60,10 @@ export interface MobileBottomDockProps {
 type ActiveSheet = 'filters' | 'more' | null;
 
 const TAB_ITEMS: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-  { id: 'overview', label: 'Overview', icon: <BarChart3 size={20} strokeWidth={1.75} /> },
-  { id: 'videos', label: 'Videos', icon: <Film size={20} strokeWidth={1.75} /> },
-  { id: 'comments', label: 'Comments', icon: <MessageSquare size={20} strokeWidth={1.75} /> },
-  { id: 'queue', label: 'Queue', icon: <CalendarClock size={20} strokeWidth={1.75} /> },
+  { id: 'overview', label: 'Overview', icon: <BarChart3 size={19} strokeWidth={1.8} /> },
+  { id: 'videos', label: 'Videos', icon: <Film size={19} strokeWidth={1.8} /> },
+  { id: 'comments', label: 'Comments', icon: <MessageSquare size={19} strokeWidth={1.8} /> },
+  { id: 'queue', label: 'Queue', icon: <CalendarClock size={19} strokeWidth={1.8} /> },
 ];
 
 const MORE_VIEWS: NavView[] = ['experiments', 'cross_platform', 'settings'];
@@ -129,7 +126,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       parts.push(platform === 'youtube' ? 'YT' : platform === 'tiktok' ? 'TikTok' : 'IG');
     }
     if ((platform === 'all' || platform === 'youtube') && contentType !== 'all') {
-      parts.push(contentType === 'short' ? 'Shorts' : 'Long');
+      parts.push(contentType === 'short' ? 'Shorts' : 'Videos');
     }
     parts.push(dateRange === 'all' ? 'All time' : dateRange);
     return parts.join(' · ');
@@ -142,56 +139,62 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
   return (
     <>
-      <div className="bys-mobile-dock" role="region" aria-label="Mobile navigation and controls">
+      <div
+        role="region"
+        aria-label="Mobile navigation and controls"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      >
         {/* Floating Control Strip */}
-        <div className="bys-mobile-control-strip">
+        <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
           <button
             type="button"
-            className="bys-mobile-filter-pill"
             onClick={() => setOpenSheet(openSheet === 'filters' ? null : 'filters')}
             aria-expanded={openSheet === 'filters'}
             aria-label={`Filters: ${filterSummary}`}
+            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface-elevated)] px-3.5 text-[12.5px] font-medium text-[var(--lg-text-primary)] shadow-md backdrop-blur-2xl active:scale-[0.98]"
           >
-            <SlidersHorizontal size={14} strokeWidth={2} className="bys-mobile-pill-icon" />
-            <span className="bys-truncate">{filterSummary}</span>
+            <SlidersHorizontal size={14} strokeWidth={2} className="shrink-0 opacity-70" />
+            <span className="truncate">{filterSummary}</span>
           </button>
 
           <button
             type="button"
-            className="bys-mobile-icon-btn"
             onClick={() => {
               setOpenSheet(null);
               onOpenCommandPalette();
             }}
             aria-label="Search"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface-elevated)] text-[var(--lg-text-primary)] shadow-md backdrop-blur-2xl active:scale-[0.96]"
           >
-            <Search size={17} strokeWidth={1.85} />
+            <Search size={16} strokeWidth={1.85} />
           </button>
 
           <button
             type="button"
-            className="bys-mobile-icon-btn bys-mobile-sync-btn"
             onClick={onSyncNow}
             disabled={channels.length === 0 || syncing}
             aria-label={syncing ? 'Syncing…' : 'Sync now'}
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#007AFF] text-white shadow-md active:scale-[0.96] disabled:opacity-40 dark:bg-[#0A84FF]"
           >
             <RefreshCw
-              size={17}
-              strokeWidth={1.9}
+              size={16}
+              strokeWidth={1.95}
               className={syncing ? 'bys-spin' : undefined}
             />
           </button>
         </div>
 
-        {/* 5-Tab iOS Bottom Tab Bar */}
-        <nav className="bys-mobile-tabbar" aria-label="Primary">
+        {/* Floating iOS 26 Glass Bottom Tab Bar */}
+        <nav
+          aria-label="Primary"
+          className="pointer-events-auto grid w-full max-w-md grid-cols-5 items-center rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface-elevated)] p-1 shadow-[0_12px_36px_rgba(0,0,0,0.18)] backdrop-blur-2xl"
+        >
           {TAB_ITEMS.map((tab) => {
             const isSelected = activeView === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                className={`bys-mobile-tab ${isSelected ? 'is-active' : ''}`}
                 aria-current={isSelected ? 'page' : undefined}
                 onClick={() => {
                   if (tab.id === activeView) {
@@ -208,31 +211,45 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                   setOpenSheet(null);
                   onSelectView(tab.id);
                 }}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full py-1.5 transition-colors ${
+                  isSelected
+                    ? 'bg-black/[0.07] text-[#007AFF] dark:bg-white/[0.12] dark:text-[#0A84FF]'
+                    : 'text-[var(--lg-text-secondary)]'
+                }`}
               >
                 <span
-                  className={`bys-mobile-tab-icon ${nudgedTab === tab.id ? 'bys-tab-nudge' : ''}`}
+                  className={nudgedTab === tab.id ? 'bys-tab-nudge' : undefined}
                   onAnimationEnd={() => setNudgedTab((prev) => (prev === tab.id ? null : prev))}
                 >
                   {tab.icon}
                 </span>
-                <span className="bys-mobile-tab-label">{tab.label}</span>
+                <span className="text-[10px] font-semibold tracking-[-0.01em]">
+                  {tab.label}
+                </span>
               </button>
             );
           })}
 
           <button
             type="button"
-            className={`bys-mobile-tab ${isMoreActive || openSheet === 'more' ? 'is-active' : ''}`}
             aria-expanded={openSheet === 'more'}
             onClick={() => setOpenSheet(openSheet === 'more' ? null : 'more')}
+            className={`relative flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full py-1.5 transition-colors ${
+              isMoreActive || openSheet === 'more'
+                ? 'bg-black/[0.07] text-[#007AFF] dark:bg-white/[0.12] dark:text-[#0A84FF]'
+                : 'text-[var(--lg-text-secondary)]'
+            }`}
           >
-            <span className="bys-mobile-tab-icon">
-              <MoreHorizontal size={20} strokeWidth={1.75} />
+            <span className="relative">
+              <MoreHorizontal size={19} strokeWidth={1.8} />
               {hasExpiredSessions && (
-                <span className="bys-mobile-tab-dot" aria-label="Session expired" />
+                <span
+                  aria-label="Session expired"
+                  className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-[var(--lg-surface-elevated)]"
+                />
               )}
             </span>
-            <span className="bys-mobile-tab-label">More</span>
+            <span className="text-[10px] font-semibold tracking-[-0.01em]">More</span>
           </button>
         </nav>
       </div>
@@ -246,7 +263,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           role="presentation"
         >
           <div
-            className="bys-bottom-sheet"
+            className="bys-bottom-sheet border-t! border-[var(--lg-border)]! bg-[var(--lg-surface-elevated)]! text-[var(--lg-text-primary)]! backdrop-blur-2xl"
             data-state={filtersSheet.state}
             role="dialog"
             aria-modal="true"
@@ -258,44 +275,46 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             </div>
 
             <div className="bys-sheet-header">
-              <Text weight="semibold">
-                Filters
-              </Text>
-              <Button
+              <span className="text-[15px] font-semibold">Filters</span>
+              <GlassButton
                 size="sm"
-                variant="primary"
-                label="Done"
+                material="tinted"
+                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
                 onClick={() => setOpenSheet(null)}
-              />
+              >
+                Done
+              </GlassButton>
             </div>
 
             <div className="bys-sheet-body">
-              <VStack gap={4}>
-                <VStack gap={2}>
-                  <Text size="xsm" weight="semibold" color="secondary">
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--lg-text-secondary)]">
                     Channel
-                  </Text>
+                  </span>
                   <div className="bys-sheet-channel-list">
                     <button
                       type="button"
                       className={`bys-sheet-list-item ${selectedChannelId === 'all' ? 'is-selected' : ''}`}
                       onClick={() => onSelectChannel('all')}
                     >
-                      <Text size="sm" weight={selectedChannelId === 'all' ? 'semibold' : undefined}>
+                      <span
+                        className={`text-[13.5px] ${selectedChannelId === 'all' ? 'font-semibold' : ''}`}
+                      >
                         All Channels ({channels.length})
-                      </Text>
+                      </span>
                       {selectedChannelId === 'all' && (
-                        <Check size={16} strokeWidth={2.2} className="bys-text-accent" />
+                        <Check size={16} strokeWidth={2.2} className="text-[#007AFF] dark:text-[#0A84FF]" />
                       )}
                     </button>
                     {channels.map((ch) => {
                       const isSelected = selectedChannelId === ch.id;
-                      const dotVariant =
+                      const dotColor =
                         ch.session_status === 'expired'
-                          ? 'warning'
+                          ? 'bg-amber-500'
                           : ch.session_status === 'active' || ch.api_enabled
-                            ? 'success'
-                            : 'neutral';
+                            ? 'bg-emerald-500'
+                            : 'bg-neutral-400';
                       return (
                         <button
                           key={ch.id}
@@ -303,78 +322,82 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                           className={`bys-sheet-list-item ${isSelected ? 'is-selected' : ''}`}
                           onClick={() => onSelectChannel(ch.id)}
                         >
-                          <HStack gap={2} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
-                            <StatusDot variant={dotVariant} label={ch.session_status} />
-                            <Text size="sm" weight={isSelected ? 'semibold' : undefined} maxLines={1}>
+                          <span className="flex min-w-0 flex-1 items-center gap-2">
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
+                            <span className={`truncate text-[13.5px] ${isSelected ? 'font-semibold' : ''}`}>
                               {ch.name}
-                            </Text>
-                            <Text type="supporting" color="secondary" size="xsm">
+                            </span>
+                            <span className="text-[11.5px] text-[var(--lg-text-secondary)]">
                               {platformMeta(ch.platform).short}
-                            </Text>
-                          </HStack>
+                            </span>
+                          </span>
                           {isSelected && (
-                            <Check size={16} strokeWidth={2.2} className="bys-text-accent" />
+                            <Check size={16} strokeWidth={2.2} className="text-[#007AFF] dark:text-[#0A84FF]" />
                           )}
                         </button>
                       );
                     })}
                   </div>
-                </VStack>
+                </div>
 
-                <VStack gap={2}>
-                  <Text size="xsm" weight="semibold" color="secondary">
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--lg-text-secondary)]">
                     Platform
-                  </Text>
-                  <SegmentedControl
-                    label="Platform filter"
-                    size="md"
-                    layout="fill"
-                    value={platform === 'instagram' ? 'all' : platform}
-                    onChange={(val) => onChangePlatform(val as PlatformFilter)}
-                  >
-                    <SegmentedControlItem value="all" label="All" />
-                    <SegmentedControlItem value="youtube" label="YT" />
-                    <SegmentedControlItem value="tiktok" label="TikTok" />
-                  </SegmentedControl>
-                </VStack>
+                  </span>
+                  <GlassTabs
+                    aria-label="Platform filter"
+                    size="sm"
+                    value={platform}
+                    onValueChange={onChangePlatform}
+                    options={[
+                      { value: 'all', label: 'All' },
+                      { value: 'youtube', label: 'YouTube' },
+                      { value: 'tiktok', label: 'TikTok' },
+                      { value: 'instagram', label: 'IG' },
+                    ]}
+                    className="w-full justify-between"
+                  />
+                </div>
 
                 {(platform === 'all' || platform === 'youtube') && (
-                  <VStack gap={2}>
-                    <Text size="xsm" weight="semibold" color="secondary">
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[12px] font-semibold text-[var(--lg-text-secondary)]">
                       Content Type
-                    </Text>
-                    <SegmentedControl
-                      label="Content type filter"
-                      size="md"
-                      layout="fill"
+                    </span>
+                    <GlassTabs
+                      aria-label="Content type filter"
+                      size="sm"
                       value={contentType}
-                      onChange={(val) => onChangeContentType(val as ContentFilter)}
-                    >
-                      <SegmentedControlItem value="all" label="All" />
-                      <SegmentedControlItem value="short" label="Shorts" />
-                      <SegmentedControlItem value="long_form" label="Long" />
-                    </SegmentedControl>
-                  </VStack>
+                      onValueChange={onChangeContentType}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'long_form', label: 'Videos' },
+                        { value: 'short', label: 'Shorts' },
+                      ]}
+                      className="w-full justify-between"
+                    />
+                  </div>
                 )}
 
-                <VStack gap={2}>
-                  <Text size="xsm" weight="semibold" color="secondary">
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--lg-text-secondary)]">
                     Date Range
-                  </Text>
-                  <SegmentedControl
-                    label="Date range filter"
-                    size="md"
-                    layout="fill"
+                  </span>
+                  <GlassTabs
+                    aria-label="Date range filter"
+                    size="sm"
                     value={dateRange}
-                    onChange={(val) => onChangeDateRange(val as DateRangeFilter)}
-                  >
-                    <SegmentedControlItem value="7d" label="7d" />
-                    <SegmentedControlItem value="28d" label="28d" />
-                    <SegmentedControlItem value="90d" label="90d" />
-                    <SegmentedControlItem value="all" label="All" />
-                  </SegmentedControl>
-                </VStack>
-              </VStack>
+                    onValueChange={onChangeDateRange}
+                    options={[
+                      { value: '7d', label: '7d' },
+                      { value: '28d', label: '28d' },
+                      { value: '90d', label: '90d' },
+                      { value: 'all', label: 'All' },
+                    ]}
+                    className="w-full justify-between"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -389,7 +412,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           role="presentation"
         >
           <div
-            className="bys-bottom-sheet"
+            className="bys-bottom-sheet border-t! border-[var(--lg-border)]! bg-[var(--lg-surface-elevated)]! text-[var(--lg-text-primary)]! backdrop-blur-2xl"
             data-state={moreSheet.state}
             role="dialog"
             aria-modal="true"
@@ -401,32 +424,27 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             </div>
 
             <div className="bys-sheet-header">
-              <Text weight="semibold">
-                More
-              </Text>
-              <Button
-                size="sm"
-                variant="ghost"
-                label="Close"
-                onClick={() => setOpenSheet(null)}
-              />
+              <span className="text-[15px] font-semibold">More</span>
+              <GlassButton size="sm" onClick={() => setOpenSheet(null)}>
+                Close
+              </GlassButton>
             </div>
 
             <div className="bys-sheet-body">
-              <VStack gap={4}>
+              <div className="flex flex-col gap-4">
                 <div className="bys-sheet-nav-list">
                   <button
                     type="button"
                     className={`bys-sheet-list-item ${activeView === 'experiments' ? 'is-selected' : ''}`}
                     onClick={() => handleSelectMoreView('experiments')}
                   >
-                    <HStack gap={3} vAlign="center">
+                    <span className="flex items-center gap-3">
                       <FlaskConical size={18} strokeWidth={1.75} />
-                      <Text size="sm" weight={activeView === 'experiments' ? 'semibold' : 'medium'}>
+                      <span className={`text-[14px] ${activeView === 'experiments' ? 'font-semibold' : 'font-medium'}`}>
                         Experiments
-                      </Text>
-                    </HStack>
-                    <ChevronRight size={16} className="bys-text-secondary" />
+                      </span>
+                    </span>
+                    <ChevronRight size={16} className="opacity-55" />
                   </button>
 
                   <button
@@ -434,13 +452,13 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     className={`bys-sheet-list-item ${activeView === 'cross_platform' ? 'is-selected' : ''}`}
                     onClick={() => handleSelectMoreView('cross_platform')}
                   >
-                    <HStack gap={3} vAlign="center">
+                    <span className="flex items-center gap-3">
                       <Layers size={18} strokeWidth={1.75} />
-                      <Text size="sm" weight={activeView === 'cross_platform' ? 'semibold' : 'medium'}>
+                      <span className={`text-[14px] ${activeView === 'cross_platform' ? 'font-semibold' : 'font-medium'}`}>
                         Cross-Platform
-                      </Text>
-                    </HStack>
-                    <ChevronRight size={16} className="bys-text-secondary" />
+                      </span>
+                    </span>
+                    <ChevronRight size={16} className="opacity-55" />
                   </button>
 
                   <button
@@ -448,47 +466,36 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                     className={`bys-sheet-list-item ${activeView === 'settings' ? 'is-selected' : ''}`}
                     onClick={() => handleSelectMoreView('settings')}
                   >
-                    <HStack gap={3} vAlign="center">
+                    <span className="flex items-center gap-3">
                       <Settings size={18} strokeWidth={1.75} />
-                      <Text size="sm" weight={activeView === 'settings' ? 'semibold' : 'medium'}>
+                      <span className={`text-[14px] ${activeView === 'settings' ? 'font-semibold' : 'font-medium'}`}>
                         Settings
-                      </Text>
+                      </span>
                       {hasExpiredSessions && (
-                        <Badge variant="warning" label="Expired" />
+                        <StatusBadge tone="warning">Expired</StatusBadge>
                       )}
-                    </HStack>
-                    <ChevronRight size={16} className="bys-text-secondary" />
+                    </span>
+                    <ChevronRight size={16} className="opacity-55" />
                   </button>
                 </div>
 
-                <VStack gap={2}>
-                  <Text size="xsm" weight="semibold" color="secondary">
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--lg-text-secondary)]">
                     Appearance
-                  </Text>
-                  <SegmentedControl
-                    label="Appearance"
-                    size="md"
-                    layout="fill"
+                  </span>
+                  <GlassTabs
+                    aria-label="Appearance"
+                    size="sm"
                     value={themeMode}
-                    onChange={(val) => onChangeThemeMode(val as ThemeMode)}
-                  >
-                    <SegmentedControlItem
-                      value="light"
-                      label="Light"
-                      icon={<Sun size={14} strokeWidth={1.75} />}
-                    />
-                    <SegmentedControlItem
-                      value="dark"
-                      label="Dark"
-                      icon={<Moon size={14} strokeWidth={1.75} />}
-                    />
-                    <SegmentedControlItem
-                      value="system"
-                      label="System"
-                      icon={<Monitor size={14} strokeWidth={1.75} />}
-                    />
-                  </SegmentedControl>
-                </VStack>
+                    onValueChange={onChangeThemeMode}
+                    options={[
+                      { value: 'light', label: 'Light', icon: <Sun size={14} strokeWidth={1.75} /> },
+                      { value: 'dark', label: 'Dark', icon: <Moon size={14} strokeWidth={1.75} /> },
+                      { value: 'system', label: 'System', icon: <Monitor size={14} strokeWidth={1.75} /> },
+                    ]}
+                    className="w-full justify-between"
+                  />
+                </div>
 
                 <div className="bys-sheet-nav-list">
                   <button
@@ -499,16 +506,14 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       window.location.reload();
                     }}
                   >
-                    <HStack gap={3} vAlign="center">
+                    <span className="flex items-center gap-3">
                       <RotateCw size={18} strokeWidth={1.75} />
-                      <Text size="sm" weight="medium">
-                        Reload App
-                      </Text>
-                    </HStack>
-                    <ChevronRight size={16} className="bys-text-secondary" />
+                      <span className="text-[14px] font-medium">Reload App</span>
+                    </span>
+                    <ChevronRight size={16} className="opacity-55" />
                   </button>
                 </div>
-              </VStack>
+              </div>
             </div>
           </div>
         </div>

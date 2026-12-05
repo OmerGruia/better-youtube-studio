@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
 
 const THEME_STORAGE_KEY = 'bys_theme_mode';
 
@@ -35,27 +36,36 @@ export function useThemeMode() {
       root.setAttribute('data-theme', mode);
     }
 
-    const syncThemeColor = () => {
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    const syncDarkClassAndThemeColor = () => {
+      const isDark = mode === 'dark' || (mode === 'system' && Boolean(mediaQuery?.matches));
+      root.classList.toggle('dark', isDark);
+
       const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (!meta) return;
       const computed = getComputedStyle(root).backgroundColor.trim();
       const resolved =
         computed && computed !== 'rgba(0, 0, 0, 0)' && computed !== 'transparent'
           ? computed
-          : '#0F1117';
+          : isDark
+            ? '#090C14'
+            : '#F4F7FB';
       meta.setAttribute('content', resolved);
     };
 
-    syncThemeColor();
+    syncDarkClassAndThemeColor();
 
-    if (mode !== 'system' || typeof window.matchMedia !== 'function') {
+    if (mode !== 'system' || !mediaQuery) {
       return;
     }
 
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    mediaQuery.addEventListener('change', syncThemeColor);
+    mediaQuery.addEventListener('change', syncDarkClassAndThemeColor);
     return () => {
-      mediaQuery.removeEventListener('change', syncThemeColor);
+      mediaQuery.removeEventListener('change', syncDarkClassAndThemeColor);
     };
   }, [mode]);
 

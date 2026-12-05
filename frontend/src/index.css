@@ -2,8 +2,30 @@
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
 @import '@astryxdesign/theme-neutral/theme.css';
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@custom-variant dark {
+  &:where(html[data-theme="dark"], html[data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme="light"]), html:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
 
 :root {
+  --lg-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  --lg-accent: #007AFF;
+  --lg-surface: rgba(255, 255, 255, 0.72);
+  --lg-surface-elevated: rgba(255, 255, 255, 0.88);
+  --lg-border: rgba(15, 23, 42, 0.09);
+  --lg-text-primary: #0f172a;
+  --lg-text-secondary: rgba(15, 23, 42, 0.72);
+  --lg-text-muted: rgba(15, 23, 42, 0.5);
+
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -14,6 +36,59 @@
   --motion-smooth: 260ms;
   --motion-sheet-in: 320ms;
   --motion-sheet-out: 220ms;
+}
+
+html[data-theme="dark"] {
+  --lg-accent: #0A84FF;
+  --lg-surface: rgba(22, 25, 34, 0.68);
+  --lg-surface-elevated: rgba(30, 34, 46, 0.84);
+  --lg-border: rgba(255, 255, 255, 0.12);
+  --lg-text-primary: #f8fafc;
+  --lg-text-secondary: rgba(248, 250, 252, 0.72);
+  --lg-text-muted: rgba(248, 250, 252, 0.48);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    --lg-accent: #0A84FF;
+    --lg-surface: rgba(22, 25, 34, 0.68);
+    --lg-surface-elevated: rgba(30, 34, 46, 0.84);
+    --lg-border: rgba(255, 255, 255, 0.12);
+    --lg-text-primary: #f8fafc;
+    --lg-text-secondary: rgba(248, 250, 252, 0.72);
+    --lg-text-muted: rgba(248, 250, 252, 0.48);
+  }
+}
+
+.lg-ambient-canvas {
+  font-family: var(--lg-font-sans);
+  color: var(--lg-text-primary);
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(65% 55% at 14% 10%, rgba(0, 122, 255, 0.13) 0%, rgba(0, 122, 255, 0) 70%),
+    radial-gradient(55% 50% at 86% 14%, rgba(90, 200, 250, 0.16) 0%, rgba(90, 200, 250, 0) 72%),
+    radial-gradient(60% 55% at 52% 88%, rgba(175, 196, 255, 0.18) 0%, rgba(175, 196, 255, 0) 74%),
+    linear-gradient(180deg, #f8fafd 0%, #eef3fa 100%);
+}
+
+html[data-theme="dark"] .lg-ambient-canvas {
+  background-color: #090c14;
+  background-image:
+    radial-gradient(65% 55% at 16% 12%, rgba(10, 132, 255, 0.2) 0%, rgba(10, 132, 255, 0) 70%),
+    radial-gradient(55% 50% at 84% 18%, rgba(88, 86, 214, 0.18) 0%, rgba(88, 86, 214, 0) 72%),
+    radial-gradient(60% 55% at 50% 88%, rgba(28, 52, 98, 0.24) 0%, rgba(28, 52, 98, 0) 75%),
+    linear-gradient(180deg, #0b0f19 0%, #07090f 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .lg-ambient-canvas {
+    background-color: #090c14;
+    background-image:
+      radial-gradient(65% 55% at 16% 12%, rgba(10, 132, 255, 0.2) 0%, rgba(10, 132, 255, 0) 70%),
+      radial-gradient(55% 50% at 84% 18%, rgba(88, 86, 214, 0.18) 0%, rgba(88, 86, 214, 0) 72%),
+      radial-gradient(60% 55% at 50% 88%, rgba(28, 52, 98, 0.24) 0%, rgba(28, 52, 98, 0) 75%),
+      linear-gradient(180deg, #0b0f19 0%, #07090f 100%);
+  }
 }
 
 html,

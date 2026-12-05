@@ -22,6 +22,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { VideoRow } from '../../api/types';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
 import { formatCompactNumber, formatOutlier } from '../../utils/format';
 
@@ -90,6 +91,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
   loading = false,
   onSelectVideo,
 }) => {
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [limit, setLimit] = useState<number>(30);
   const [chartView, setChartView] = useState<ChartView>(readStoredView);
 
@@ -345,6 +347,9 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                     dataKey="views"
                     radius={[3, 3, 0, 0]}
                     maxBarSize={26}
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={320}
+                    animationEasing="ease-out"
                     style={{ cursor: 'pointer' }}
                   >
                     {points.map((entry) => (

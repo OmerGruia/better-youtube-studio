@@ -35,6 +35,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
   const [search, setSearch] = useState('');
   const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
+  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const commentsQuery = useComments({
@@ -70,14 +71,30 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
     );
   };
 
+  const clearPoppedHeart = (commentId: string) => {
+    setPoppedHeartIds((prev) => {
+      if (!prev.has(commentId)) return prev;
+      const next = new Set(prev);
+      next.delete(commentId);
+      return next;
+    });
+  };
+
   const handleToggleHeart = (commentId: string, nextHeart: boolean) => {
     setErrorMsg(null);
+    if (nextHeart) {
+      setPoppedHeartIds((prev) => new Set(prev).add(commentId));
+    } else {
+      clearPoppedHeart(commentId);
+    }
     setBusyCommentIds((prev) => new Set(prev).add(commentId));
     heartMutation.mutate(
       { commentId, heart: nextHeart },
       {
-        onError: (err) =>
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to update Creator Heart'),
+        onError: (err) => {
+          clearPoppedHeart(commentId);
+          setErrorMsg(err instanceof Error ? err.message : 'Failed to update Creator Heart');
+        },
         onSettled: () =>
           setBusyCommentIds((prev) => {
             const next = new Set(prev);
@@ -244,6 +261,12 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                               <Heart
                                 size={13}
                                 strokeWidth={2}
+                                className={
+                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                    ? 'bys-heart-pop'
+                                    : undefined
+                                }
+                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
                                 fill={c.is_hearted ? 'var(--color-error)' : 'none'}
                                 color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
                               />

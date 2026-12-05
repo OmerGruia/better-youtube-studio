@@ -34,8 +34,10 @@ import {
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   useComments,
   useDeleteVideoTag,
@@ -74,15 +76,27 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   onClose,
 }) => {
   const isMobile = useIsMobile();
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [displayVideoId, setDisplayVideoId] = useState<string | null>(videoId);
+
+  useEffect(() => {
+    if (videoId) {
+      setDisplayVideoId(videoId);
+    }
+  }, [videoId]);
+
+  const mobileSheet = useAnimatedOpen(isMobile && Boolean(videoId));
+  const activeVideoId = isMobile ? (videoId ?? (mobileSheet.shouldRender ? displayVideoId : null)) : videoId;
+
   const qc = useQueryClient();
   const showToast = useToast();
   const velGradId = `bysVelFill-${useId().replace(/:/g, '')}`;
   const notesSavedTimerRef = useRef<number | null>(null);
 
-  const { data: video, isLoading, isError, error, refetch } = useVideoDetail(videoId);
-  const notesMutation = useUpdateVideoNotes(videoId ?? '');
-  const tagsMutation = useUpdateVideoTags(videoId ?? '');
-  const deleteTagMutation = useDeleteVideoTag(videoId ?? '');
+  const { data: video, isLoading, isError, error, refetch } = useVideoDetail(activeVideoId);
+  const notesMutation = useUpdateVideoNotes(activeVideoId ?? '');
+  const tagsMutation = useUpdateVideoTags(activeVideoId ?? '');
+  const deleteTagMutation = useDeleteVideoTag(activeVideoId ?? '');
   const deepRefreshMutation = useMutation({
     mutationFn: (vid: string) => api.refreshVideoStudio(vid),
     onSuccess: (_res, vid) => {
@@ -103,10 +117,20 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
       });
     },
   });
-  const commentsQuery = useComments({ video_id: videoId ?? undefined }, Boolean(videoId));
+  const commentsQuery = useComments({ video_id: activeVideoId ?? undefined }, Boolean(activeVideoId));
   const syncCommentsMutation = useSyncComments();
   const heartCommentMutation = useHeartComment();
   const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
+  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
+
+  const clearPoppedHeart = (commentId: string) => {
+    setPoppedHeartIds((prev) => {
+      if (!prev.has(commentId)) return prev;
+      const next = new Set(prev);
+      next.delete(commentId);
+      return next;
+    });
+  };
 
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
@@ -122,6 +146,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     setNewTagKey('');
     setNewTagValue('');
     setHeartBusyIds(new Set());
+    setPoppedHeartIds(new Set());
     if (notesSavedTimerRef.current !== null) {
       window.clearTimeout(notesSavedTimerRef.current);
       notesSavedTimerRef.current = null;
@@ -372,6 +397,9 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                             stroke={CHART_TOKENS.primaryStroke}
                             strokeWidth={1.75}
                             fill={`url(#${velGradId})`}
+                            isAnimationActive={!prefersReducedMotion}
+                            animationDuration={320}
+                            animationEasing="ease-out"
                           />
                         </AreaChart>
                       </ResponsiveContainer>
@@ -604,21 +632,34 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                                 icon={
                                   <Heart
                                     size={13}
+                                    className={
+                                      c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                        ? 'bys-heart-pop'
+                                        : undefined
+                                    }
+                                    onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
                                     fill={c.is_hearted ? 'var(--color-error)' : 'none'}
                                     color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
                                   />
                                 }
                                 onClick={() => {
+                                  if (!c.is_hearted) {
+                                    setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
+                                  } else {
+                                    clearPoppedHeart(c.comment_id);
+                                  }
                                   setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
                                   heartCommentMutation.mutate(
                                     { commentId: c.comment_id, heart: !c.is_hearted },
                                     {
-                                      onError: (err) =>
+                                      onError: (err) => {
+                                        clearPoppedHeart(c.comment_id);
                                         showToast({
                                           type: 'error',
                                           body: err instanceof Error ? err.message : 'Could not update Creator Heart',
                                           autoHideDuration: 5000,
-                                        }),
+                                        });
+                                      },
                                       onSettled: () =>
                                         setHeartBusyIds((prev) => {
                                           const next = new Set(prev);
@@ -679,15 +720,17 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   );
 
   if (isMobile) {
-    if (!videoId) return null;
+    if (!mobileSheet.shouldRender) return null;
     return (
       <div
         className="bys-sheet-backdrop bys-sheet-backdrop-elevated"
+        data-state={mobileSheet.state}
         onClick={onClose}
         role="presentation"
       >
         <div
           className="bys-bottom-sheet bys-video-detail-sheet"
+          data-state={mobileSheet.state}
           role="dialog"
           aria-modal="true"
           aria-label="Video"

@@ -44,6 +44,7 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
   return (
     <div
       ref={containerRef}
+      className="bys-search-enter"
       style={{ width: '100%', maxWidth, minWidth: 0 }}
       onFocus={() => setExpanded(true)}
       onKeyDown={(e) => {

@@ -34,6 +34,7 @@ import type {
   SyncStatus,
 } from '../../api/types';
 import { platformMeta } from '../common/PlatformBadge';
+import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 export interface MobileBottomDockProps {
@@ -89,6 +90,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onOpenCommandPalette,
 }) => {
   const [openSheet, setOpenSheet] = useState<ActiveSheet>(null);
+  const filtersSheet = useAnimatedOpen(openSheet === 'filters');
+  const moreSheet = useAnimatedOpen(openSheet === 'more');
 
   const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
   const isMoreActive = MORE_VIEWS.includes(activeView);
@@ -215,14 +218,16 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       </div>
 
       {/* Filters Bottom Sheet */}
-      {openSheet === 'filters' && (
+      {filtersSheet.shouldRender && (
         <div
           className="bys-sheet-backdrop"
+          data-state={filtersSheet.state}
           onClick={() => setOpenSheet(null)}
           role="presentation"
         >
           <div
             className="bys-bottom-sheet"
+            data-state={filtersSheet.state}
             role="dialog"
             aria-modal="true"
             aria-label="Workspace Filters"
@@ -356,14 +361,16 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       )}
 
       {/* More Bottom Sheet */}
-      {openSheet === 'more' && (
+      {moreSheet.shouldRender && (
         <div
           className="bys-sheet-backdrop"
+          data-state={moreSheet.state}
           onClick={() => setOpenSheet(null)}
           role="presentation"
         >
           <div
             className="bys-bottom-sheet"
+            data-state={moreSheet.state}
             role="dialog"
             aria-modal="true"
             aria-label="More navigation and appearance"

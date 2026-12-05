@@ -7,6 +7,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import type { DailyTrendPoint, DateRangeFilter } from '../../api/types';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   CHART_TOKENS,
   RECHARTS_TOOLTIP_ITEM_STYLE,
@@ -50,6 +51,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
   dateRange,
   trends = [],
 }) => {
+  const prefersReducedMotion = usePrefersReducedMotion();
   const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
   const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
   const rangeLabel = dateRange === 'all' ? 'all time' : dateRange;
@@ -145,7 +147,14 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                     cursor={{ fill: CHART_TOKENS.cursorFill }}
                     formatter={(val: number) => [val >= 0 ? `+${val}` : String(val), 'Subs']}
                   />
-                  <Bar dataKey="subs_gained" fill={CHART_TOKENS.mutedBar} radius={[2, 2, 0, 0]} />
+                  <Bar
+                    dataKey="subs_gained"
+                    fill={CHART_TOKENS.mutedBar}
+                    radius={[2, 2, 0, 0]}
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={320}
+                    animationEasing="ease-out"
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>

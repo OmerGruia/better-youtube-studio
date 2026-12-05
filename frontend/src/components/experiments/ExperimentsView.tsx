@@ -27,6 +27,7 @@ import { FlaskConical, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { ContentFilter, ExperimentVariant, ExperimentsResponse } from '../../api/types';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   CHART_TOKENS,
   RECHARTS_TOOLTIP_ITEM_STYLE,
@@ -70,6 +71,7 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
   contentType,
 }) => {
   const qc = useQueryClient();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [showImport, setShowImport] = useState(false);
   const [bulkJson, setBulkJson] = useState('');
   const [busy, setBusy] = useState(false);
@@ -422,8 +424,24 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                           <span style={{ color: 'var(--color-text-secondary)' }}>{value}</span>
                         )}
                       />
-                      <Bar dataKey="avg_views" name="Avg Views" fill={CHART_TOKENS.primaryFill} radius={[3, 3, 0, 0]} />
-                      <Bar dataKey="median_views" name="Median Views" fill={CHART_TOKENS.secondaryFill} radius={[3, 3, 0, 0]} />
+                      <Bar
+                        dataKey="avg_views"
+                        name="Avg Views"
+                        fill={CHART_TOKENS.primaryFill}
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={320}
+                        animationEasing="ease-out"
+                      />
+                      <Bar
+                        dataKey="median_views"
+                        name="Median Views"
+                        fill={CHART_TOKENS.secondaryFill}
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={320}
+                        animationEasing="ease-out"
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -491,11 +509,35 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                         </>
                       )}
                       {contentType !== 'long_form' && (
-                        <Bar dataKey="avg_viewed_pct" name="Avg VVSA %" fill={CHART_TOKENS.success} radius={[3, 3, 0, 0]} />
+                        <Bar
+                          dataKey="avg_viewed_pct"
+                          name="Avg VVSA %"
+                          fill={CHART_TOKENS.success}
+                          radius={[3, 3, 0, 0]}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={320}
+                          animationEasing="ease-out"
+                        />
                       )}
-                      <Bar dataKey="avg_pct_viewed" name="Avg Retention %" fill={CHART_TOKENS.primaryFill} radius={[3, 3, 0, 0]} />
+                      <Bar
+                        dataKey="avg_pct_viewed"
+                        name="Avg Retention %"
+                        fill={CHART_TOKENS.primaryFill}
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={320}
+                        animationEasing="ease-out"
+                      />
                       {contentType === 'long_form' && (
-                        <Bar dataKey="avg_ctr_pct" name="Avg CTR %" fill={CHART_TOKENS.secondaryFill} radius={[3, 3, 0, 0]} />
+                        <Bar
+                          dataKey="avg_ctr_pct"
+                          name="Avg CTR %"
+                          fill={CHART_TOKENS.secondaryFill}
+                          radius={[3, 3, 0, 0]}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={320}
+                          animationEasing="ease-out"
+                        />
                       )}
                     </BarChart>
                   </ResponsiveContainer>

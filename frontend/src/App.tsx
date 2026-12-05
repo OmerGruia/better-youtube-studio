@@ -366,7 +366,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           />
         }
       >
-        {renderMainContent()}
+        <div key={activeView} className="bys-view-enter">
+          {renderMainContent()}
+        </div>
       </AppShell>
 
       <VideoDetailDrawer

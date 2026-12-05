@@ -43,6 +43,7 @@ import {
   useOverviewLayout,
   useSaveOverviewLayout,
 } from '../../hooks/useDashboardData';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
   CHART_TOKENS,
   RECHARTS_TOOLTIP_ITEM_STYLE,
@@ -128,13 +129,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onNavigateQueue,
 }) => {
   const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
+  const prefersReducedMotion = usePrefersReducedMotion();
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const heartMutation = useHeartComment();
 
   const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
+  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [heartError, setHeartError] = useState<string | null>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+
+  const clearPoppedHeart = (commentId: string) => {
+    setPoppedHeartIds((prev) => {
+      if (!prev.has(commentId)) return prev;
+      const next = new Set(prev);
+      next.delete(commentId);
+      return next;
+    });
+  };
 
   const visibilityMap = useMemo(() => {
     const saved = layoutQuery.data?.widgets ?? [];
@@ -539,6 +551,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           stroke={CHART_TOKENS.primaryStroke}
                           strokeWidth={1.75}
                           fill={`url(#${viewsGradId})`}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={320}
+                          animationEasing="ease-out"
                         />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -592,6 +607,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           name="Watch Hours"
                           fill={CHART_TOKENS.mutedBar}
                           radius={[3, 3, 0, 0]}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={320}
+                          animationEasing="ease-out"
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -757,17 +775,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             icon={
                               <Heart
                                 size={14}
+                                className={
+                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                    ? 'bys-heart-pop'
+                                    : undefined
+                                }
+                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
                                 fill={c.is_hearted ? 'var(--color-error)' : 'none'}
                                 color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
                               />
                             }
                             onClick={() => {
                               setHeartError(null);
+                              if (!c.is_hearted) {
+                                setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
+                              } else {
+                                clearPoppedHeart(c.comment_id);
+                              }
                               setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
                               heartMutation.mutate(
                                 { commentId: c.comment_id, heart: !c.is_hearted },
                                 {
                                   onError: (err) => {
+                                    clearPoppedHeart(c.comment_id);
                                     setHeartError(
                                       err instanceof Error
                                         ? err.message

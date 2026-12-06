@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -43,6 +44,7 @@ import {
 } from '../../hooks/useDashboardData';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
@@ -129,6 +131,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onNavigateQueue,
 }) => {
   const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
+  const isMobile = useIsMobile();
   const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && !data);
   const prevKpiValuesRef = useRef<Map<string, string>>(new Map());
@@ -358,78 +361,102 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const showRowPerf = isVisible('live_watchlist') || isVisible('top_performers');
   const showRowOps = isVisible('queued_videos') || isVisible('kpi_comments');
 
-  return (
-    <VStack gap={6} className={shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}>
-      {/* Page Header */}
-      <div className="bys-page-header">
-        <Heading level={1}>Overview</Heading>
+  const sectionsLabel =
+    hiddenSectionCount > 0
+      ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
+      : hiddenKpiMetricCount > 0
+        ? `Sections (${visibleKpiCells.length}/${kpiCells.length})`
+        : 'Sections';
 
-        <Popover
-          label="Customize visible sections"
-          placement="below"
-          alignment="end"
-          width={280}
-          content={
-            <VStack gap={3}>
-              <HStack hAlign="between" vAlign="center">
-                <Text size="sm" weight="semibold">
-                  Visible Sections
-                </Text>
-                {hasCustomVisibility && (
-                  <Button size="sm" variant="ghost" label="Reset" onClick={resetSections} />
-                )}
-              </HStack>
-              <Divider />
-              <div className="bys-sections-popover-list">
-                <VStack gap={2}>
-                  {CURATED_SECTIONS.map((sec) => (
-                    <React.Fragment key={sec.id}>
-                      <Switch
-                        size="sm"
-                        label={sec.label}
-                        labelPosition="start"
-                        labelSpacing="spread"
-                        width="100%"
-                        value={isVisible(sec.id)}
-                        onChange={(checked) => toggleSection(sec.id, checked)}
-                      />
-                      {sec.id === 'kpi_views' && isVisible('kpi_views') && (
-                        <div className="bys-section-sublist">
-                          {kpiCells.map((cell) => (
-                            <Switch
-                              key={cell.id}
-                              size="sm"
-                              label={cell.label}
-                              labelPosition="start"
-                              labelSpacing="spread"
-                              width="100%"
-                              value={isVisible(cell.id)}
-                              onChange={(checked) => toggleKpiMetric(cell.id, checked)}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </VStack>
-              </div>
+  const sectionsPopover = (
+    <Popover
+      label="Customize visible sections"
+      placement="below"
+      alignment="end"
+      width={280}
+      content={
+        <VStack gap={3}>
+          <HStack hAlign="between" vAlign="center">
+            <Text size="sm" weight="semibold">
+              Visible Sections
+            </Text>
+            {hasCustomVisibility && (
+              <Button size="sm" variant="ghost" label="Reset" onClick={resetSections} />
+            )}
+          </HStack>
+          <Divider />
+          <div className="bys-sections-popover-list">
+            <VStack gap={2}>
+              {CURATED_SECTIONS.map((sec) => (
+                <React.Fragment key={sec.id}>
+                  <Switch
+                    size="sm"
+                    label={sec.label}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                    width="100%"
+                    value={isVisible(sec.id)}
+                    onChange={(checked) => toggleSection(sec.id, checked)}
+                  />
+                  {sec.id === 'kpi_views' && isVisible('kpi_views') && (
+                    <div className="bys-section-sublist">
+                      {kpiCells.map((cell) => (
+                        <Switch
+                          key={cell.id}
+                          size="sm"
+                          label={cell.label}
+                          labelPosition="start"
+                          labelSpacing="spread"
+                          width="100%"
+                          value={isVisible(cell.id)}
+                          onChange={(checked) => toggleKpiMetric(cell.id, checked)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </React.Fragment>
+              ))}
             </VStack>
-          }
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            label={
-              hiddenSectionCount > 0
-                ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
-                : hiddenKpiMetricCount > 0
-                  ? `Sections (${visibleKpiCells.length}/${kpiCells.length} KPIs)`
-                  : 'Sections'
-            }
-            icon={<SlidersHorizontal size={14} strokeWidth={1.75} />}
-          />
-        </Popover>
-      </div>
+          </div>
+        </VStack>
+      }
+    >
+      {isMobile ? (
+        <button type="button" className="bys-glass-trigger">
+          <SlidersHorizontal size={13} strokeWidth={1.85} aria-hidden="true" />
+          <span className="bys-glass-trigger-label">{sectionsLabel}</span>
+        </button>
+      ) : (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={sectionsLabel}
+          icon={<SlidersHorizontal size={14} strokeWidth={1.75} />}
+        />
+      )}
+    </Popover>
+  );
+
+  const [mobileFilterSlot, setMobileFilterSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isMobile || typeof document === 'undefined') {
+      setMobileFilterSlot(null);
+      return;
+    }
+    setMobileFilterSlot(document.getElementById('bys-mobile-filter-slot'));
+  }, [isMobile]);
+
+  return (
+    <VStack gap={isMobile ? 4 : 6} className={shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}>
+      {/* Page Header (on mobile, Sections pill portals into the inline filter bar) */}
+      {isMobile ? (
+        mobileFilterSlot ? createPortal(sectionsPopover, mobileFilterSlot) : null
+      ) : (
+        <div className="bys-page-header">
+          <Heading level={1}>Overview</Heading>
+          {sectionsPopover}
+        </div>
+      )}
 
       {!anyVisible && (
         <Card padding={6}>

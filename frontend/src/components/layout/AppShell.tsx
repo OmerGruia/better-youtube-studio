@@ -633,6 +633,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onOpenChange={(open) => setMenuOpen('type', open)}
               />
             )}
+
+            <span id="bys-mobile-filter-slot" style={{ display: 'contents' }} />
           </div>
         )}
 

@@ -132,6 +132,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 }) => {
   const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
   const isMobile = useIsMobile();
+  const [mobileFilterSlot, setMobileFilterSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isMobile || typeof document === 'undefined') {
+      setMobileFilterSlot(null);
+      return;
+    }
+    const findSlot = () => document.getElementById('bys-mobile-filter-slot');
+    const existing = findSlot();
+    if (existing) {
+      setMobileFilterSlot(existing);
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      const el = findSlot();
+      if (el) {
+        setMobileFilterSlot(el);
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [isMobile]);
   const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && !data);
   const prevKpiValuesRef = useRef<Map<string, string>>(new Map());
@@ -436,15 +458,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
     </Popover>
   );
-
-  const [mobileFilterSlot, setMobileFilterSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!isMobile || typeof document === 'undefined') {
-      setMobileFilterSlot(null);
-      return;
-    }
-    setMobileFilterSlot(document.getElementById('bys-mobile-filter-slot'));
-  }, [isMobile]);
 
   return (
     <VStack gap={isMobile ? 4 : 6} className={shouldFade ? 'bys-stagger bys-content-fade' : 'bys-stagger'}>

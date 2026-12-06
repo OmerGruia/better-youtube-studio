@@ -9,7 +9,8 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -107,20 +108,62 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
     );
   };
 
-  return (
-    <VStack gap={5}>
-      <div className="bys-page-header">
-        <Heading level={1}>Comments</Heading>
+  const syncButton = (
+    <Button
+      variant="primary"
+      size="sm"
+      label={syncMutation.isPending ? 'Syncing…' : 'Sync'}
+      isLoading={syncMutation.isPending}
+      icon={<RefreshCw size={14} />}
+      onClick={handleSync}
+    />
+  );
 
-        <Button
-          variant="primary"
-          size="sm"
-          label={syncMutation.isPending ? 'Syncing…' : 'Sync'}
-          isLoading={syncMutation.isPending}
-          icon={<RefreshCw size={14} />}
-          onClick={handleSync}
-        />
-      </div>
+  const filterControl = (
+    <SegmentedControl
+      label="Filter comments by heart status"
+      size="sm"
+      layout={isMobile ? 'fill' : 'hug'}
+      value={filterMode}
+      onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
+    >
+      <SegmentedControlItem
+        value="all"
+        label={filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All'}
+      />
+      <SegmentedControlItem value="unhearted" label="Not Hearted" />
+      <SegmentedControlItem value="hearted" label="Hearted" />
+    </SegmentedControl>
+  );
+
+  return (
+    <VStack gap={isMobile ? 3 : 5}>
+      {isMobile ? (
+        <VStack gap={2}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <TextInput
+                label="Search comments"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                hasClear
+                startIcon={<Search size={14} strokeWidth={1.75} />}
+                placeholder="Search comments…"
+                value={search}
+                onChange={setSearch}
+              />
+            </div>
+            <div style={{ flexShrink: 0 }}>{syncButton}</div>
+          </div>
+          {filterControl}
+        </VStack>
+      ) : (
+        <div className="bys-page-header">
+          <Heading level={1}>Comments</Heading>
+          {syncButton}
+        </div>
+      )}
 
       {errorMsg && (
         <Banner
@@ -153,29 +196,17 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         />
       )}
 
-      <div className="bys-toolbar">
-        <ExpandableSearch
-          label="Search comments"
-          value={search}
-          onChange={setSearch}
-          maxWidth={isMobile ? '100%' : 260}
-        />
-
-        <SegmentedControl
-          label="Filter comments by heart status"
-          size="sm"
-          layout={isMobile ? 'fill' : 'hug'}
-          value={filterMode}
-          onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
-        >
-          <SegmentedControlItem
-            value="all"
-            label={filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All'}
+      {!isMobile && (
+        <div className="bys-toolbar">
+          <ExpandableSearch
+            label="Search comments"
+            value={search}
+            onChange={setSearch}
+            maxWidth={260}
           />
-          <SegmentedControlItem value="unhearted" label="Not Hearted" />
-          <SegmentedControlItem value="hearted" label="Hearted" />
-        </SegmentedControl>
-      </div>
+          {filterControl}
+        </div>
+      )}
 
       {commentsQuery.isLoading && !commentsQuery.data ? (
         <VStack gap={3}>

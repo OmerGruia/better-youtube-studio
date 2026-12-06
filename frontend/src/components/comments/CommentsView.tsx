@@ -9,8 +9,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Heart, MessageSquare, RefreshCw, Search, ThumbsUp } from 'lucide-react';
+import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -23,6 +22,8 @@ interface CommentsViewProps {
   platform: PlatformFilter;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
+  externalSearch?: string;
+  onChangeExternalSearch?: (value: string) => void;
   onSelectVideo: (videoId: string) => void;
 }
 
@@ -31,11 +32,21 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   platform,
   contentType,
   dateRange,
+  externalSearch,
+  onChangeExternalSearch,
   onSelectVideo,
 }) => {
   const isMobile = useIsMobile();
   const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
   const [search, setSearch] = useState('');
+  const effectiveSearch = externalSearch !== undefined ? externalSearch : search;
+  const handleSearchChange = (val: string) => {
+    if (onChangeExternalSearch) {
+      onChangeExternalSearch(val);
+    } else {
+      setSearch(val);
+    }
+  };
   const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
   const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,7 +65,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   const comments = commentsQuery.data ?? [];
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     if (!q) return comments;
     return comments.filter(
       (c) =>
@@ -62,7 +73,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         c.author_name.toLowerCase().includes(q) ||
         (c.video_title ?? '').toLowerCase().includes(q),
     );
-  }, [comments, search]);
+  }, [comments, effectiveSearch]);
 
   const handleSync = () => {
     setErrorMsg(null);
@@ -139,25 +150,10 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   return (
     <VStack gap={isMobile ? 3 : 5}>
       {isMobile ? (
-        <VStack gap={2}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <TextInput
-                label="Search comments"
-                isLabelHidden
-                size="sm"
-                width="100%"
-                hasClear
-                startIcon={<Search size={14} strokeWidth={1.75} />}
-                placeholder="Search comments…"
-                value={search}
-                onChange={setSearch}
-              />
-            </div>
-            <div style={{ flexShrink: 0 }}>{syncButton}</div>
-          </div>
-          {filterControl}
-        </VStack>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{filterControl}</div>
+          <div style={{ flexShrink: 0 }}>{syncButton}</div>
+        </div>
       ) : (
         <div className="bys-page-header">
           <Heading level={1}>Comments</Heading>
@@ -200,8 +196,8 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         <div className="bys-toolbar">
           <ExpandableSearch
             label="Search comments"
-            value={search}
-            onChange={setSearch}
+            value={effectiveSearch}
+            onChange={handleSearchChange}
             maxWidth={260}
           />
           {filterControl}

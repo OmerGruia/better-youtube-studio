@@ -21,6 +21,7 @@ interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   channels: Channel[];
+  connectedPlatforms: Set<string>;
   videos: VideoRow[];
   onSelectView: (view: NavView) => void;
   onSelectChannel: (channelId: string) => void;
@@ -41,6 +42,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
   onOpenChange,
   channels,
+  connectedPlatforms,
   videos,
   onSelectView,
   onSelectChannel,
@@ -116,12 +118,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { group: 'Views', icon: <CalendarClock size={15} strokeWidth={1.75} /> },
       () => handlersRef.current.onSelectView('queue'),
     );
-    add(
-      'view:cross_platform',
-      'Cross-Platform',
-      { group: 'Views', icon: <Layers size={15} strokeWidth={1.75} /> },
-      () => handlersRef.current.onSelectView('cross_platform'),
-    );
+    if (connectedPlatforms.size >= 2) {
+      add(
+        'view:cross_platform',
+        'Cross-Platform',
+        { group: 'Views', icon: <Layers size={15} strokeWidth={1.75} /> },
+        () => handlersRef.current.onSelectView('cross_platform'),
+      );
+    }
     add(
       'view:settings',
       'Settings',
@@ -181,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     );
 
     return { items: list, actions: map };
-  }, [channels, videos]);
+  }, [channels, connectedPlatforms, videos]);
 
   const searchSource = useMemo(
     () =>

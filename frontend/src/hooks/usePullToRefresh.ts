@@ -9,7 +9,7 @@ const TOP_SCROLL_TOLERANCE_PX = 2;
 const REFRESH_HOLD_PX = 52;
 const MIN_REFRESH_DURATION_MS = 450;
 const IGNORED_TARGET_SELECTOR =
-  'input, textarea, select, [contenteditable="true"], .bys-tl-scroll, .bys-mobile-dock, .bys-sheet-backdrop';
+  'input, textarea, select, [contenteditable="true"], .bys-tl-scroll, .bys-mobile-dock, .bys-sheet-backdrop, .bys-mobile-filter-bar, .bys-quick-search-panel, .bys-glass-menu';
 
 export type PullToRefreshState = 'idle' | 'pulling' | 'ready' | 'refreshing';
 

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AppShell as AstryxAppShell } from '@astryxdesign/core/AppShell';
 import {
   SideNav,
@@ -13,6 +14,7 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { ThemeMode } from '@astryxdesign/core/theme';
 import {
+  ArrowRight,
   BarChart3,
   CalendarClock,
   Film,
@@ -25,11 +27,22 @@ import {
   Settings,
   Sun,
 } from 'lucide-react';
-import type { NavView, SyncStatus } from '../../api/types';
+import type {
+  Channel,
+  ContentFilter,
+  DateRangeFilter,
+  NavView,
+  PlatformFilter,
+  SyncStatus,
+  VideoRow,
+} from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
-import { formatRelativeTime } from '../../utils/format';
+import { formatCompactNumber, formatRelativeTime } from '../../utils/format';
+import { ExpandableSearch } from '../common/ExpandableSearch';
+import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
+import { platformMeta } from '../common/PlatformBadge';
 
 interface AppShellProps {
   activeView: NavView;
@@ -44,6 +57,25 @@ interface AppShellProps {
   banner?: React.ReactNode;
   topBar: React.ReactNode;
   mobileDock?: React.ReactNode;
+  channels: Channel[];
+  allChannels: Channel[];
+  connectedPlatforms: Set<string>;
+  platform: PlatformFilter;
+  onChangePlatform: (p: PlatformFilter) => void;
+  selectedChannelId: string;
+  onSelectChannel: (id: string) => void;
+  contentType: ContentFilter;
+  onChangeContentType: (ct: ContentFilter) => void;
+  dateRange: DateRangeFilter;
+  onChangeDateRange: (dr: DateRangeFilter) => void;
+  mobileSearchQuery: string;
+  onChangeMobileSearchQuery: (q: string) => void;
+  mobileSearchOpen: boolean;
+  onChangeMobileSearchOpen: (open: boolean) => void;
+  onSubmitMobileSearch: () => void;
+  quickSearchVideos: VideoRow[];
+  onSelectQuickSearchVideo: (videoId: string) => void;
+  externalMenuOpen?: boolean;
   children: React.ReactNode;
 }
 
@@ -68,6 +100,32 @@ const PRIMARY_NAV: Array<{ id: NavView; label: string; icon: React.ReactNode }> 
 
 const COLLAPSE_STORAGE_KEY = 'bys_sidebar_collapsed';
 
+const DATE_OPTIONS: GlassMenuOption[] = [
+  { value: '7d', label: 'Last 7 days' },
+  { value: '28d', label: 'Last 28 days' },
+  { value: '90d', label: 'Last 90 days' },
+  { value: 'all', label: 'All time' },
+];
+
+const DATE_SHORT_LABELS: Record<DateRangeFilter, string> = {
+  '7d': '7d',
+  '28d': '28d',
+  '90d': '90d',
+  all: 'All time',
+};
+
+const CONTENT_OPTIONS: GlassMenuOption[] = [
+  { value: 'all', label: 'All formats' },
+  { value: 'short', label: 'Shorts' },
+  { value: 'long_form', label: 'Long-form' },
+];
+
+const CONTENT_SHORT_LABELS: Record<ContentFilter, string> = {
+  all: 'Type',
+  short: 'Shorts',
+  long_form: 'Long',
+};
+
 export const AppShell: React.FC<AppShellProps> = ({
   activeView,
   onSelectView,
@@ -81,10 +139,49 @@ export const AppShell: React.FC<AppShellProps> = ({
   banner,
   topBar,
   mobileDock,
+  channels,
+  allChannels,
+  connectedPlatforms,
+  platform,
+  onChangePlatform,
+  selectedChannelId,
+  onSelectChannel,
+  contentType,
+  onChangeContentType,
+  dateRange,
+  onChangeDateRange,
+  mobileSearchQuery,
+  onChangeMobileSearchQuery,
+  mobileSearchOpen,
+  onChangeMobileSearchOpen,
+  onSubmitMobileSearch,
+  quickSearchVideos,
+  onSelectQuickSearchVideo,
+  externalMenuOpen = false,
   children,
 }) => {
   const isMobile = useIsMobile();
   const mobileShellRef = useRef<HTMLDivElement | null>(null);
+  const topbarRef = useRef<HTMLElement | null>(null);
+  const quickPanelRef = useRef<HTMLDivElement | null>(null);
+  const [openMenus, setOpenMenus] = useState<Set<string>>(() => new Set());
+  const [quickPanelTop, setQuickPanelTop] = useState(64);
+
+  const setMenuOpen = useCallback((id: string, open: boolean) => {
+    setOpenMenus((prev) => {
+      const has = prev.has(id);
+      if (has === open) return prev;
+      const next = new Set(prev);
+      if (open) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
+  const anyMenuOpen = openMenus.size > 0 || externalMenuOpen;
 
   const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
   const expired = hasExpiredSessions || Boolean(syncStatus?.has_expired_sessions);
@@ -103,6 +200,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     label: mobileSyncLabel,
   });
 
+  const showQuickPanel =
+    isMobile && mobileSearchOpen && activeView !== 'videos' && activeView !== 'comments';
+
   const {
     state: pullState,
     pullDistance,
@@ -110,7 +210,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     isDragging: isPullDragging,
   } = usePullToRefresh({
     containerRef: mobileShellRef,
-    enabled: isMobile && Boolean(onQuickRefresh),
+    enabled: isMobile && Boolean(onQuickRefresh) && !showQuickPanel && !anyMenuOpen,
     onRefresh: async () => {
       await onQuickRefresh?.();
     },
@@ -121,6 +221,20 @@ export const AppShell: React.FC<AppShellProps> = ({
       window.scrollTo(0, 0);
     }
   }, [activeView, isMobile]);
+
+  useLayoutEffect(() => {
+    if (!isMobile || !mobileSearchOpen) return;
+    const updateTop = () => {
+      const rect = topbarRef.current?.getBoundingClientRect();
+      if (rect) {
+        setQuickPanelTop(Math.round(rect.bottom + 6));
+      }
+    };
+    updateTop();
+    window.addEventListener('resize', updateTop);
+    return () => window.removeEventListener('resize', updateTop);
+  }, [isMobile, mobileSearchOpen]);
+
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       const stored = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
@@ -177,6 +291,65 @@ export const AppShell: React.FC<AppShellProps> = ({
     ) : (
       <Monitor size={15} strokeWidth={1.75} />
     );
+
+  const visibleNav = useMemo(
+    () =>
+      PRIMARY_NAV.filter((item) =>
+        item.id === 'cross_platform' ? connectedPlatforms.size >= 2 : true,
+      ),
+    [connectedPlatforms],
+  );
+
+  const channelOptions = useMemo<GlassMenuOption[]>(() => {
+    const base: GlassMenuOption[] = [
+      {
+        value: 'all',
+        label: `All (${channels.length})`,
+      },
+    ];
+    for (const ch of channels) {
+      const meta = platformMeta(ch.platform);
+      const dotVariant =
+        ch.session_status === 'expired'
+          ? 'warning'
+          : ch.session_status === 'active' || ch.api_enabled
+            ? 'success'
+            : 'neutral';
+      base.push({
+        value: ch.id,
+        label: ch.name,
+        description: `${meta.label} · ${ch.video_count} videos`,
+        dotVariant,
+        badge: (
+          <Text type="supporting" color="secondary" size="xsm">
+            {meta.short}
+          </Text>
+        ),
+      });
+    }
+    return base;
+  }, [channels]);
+
+  const platformOptions = useMemo<GlassMenuOption[]>(() => {
+    const opts: GlassMenuOption[] = [{ value: 'all', label: 'All platforms' }];
+    if (connectedPlatforms.has('youtube')) opts.push({ value: 'youtube', label: 'YouTube' });
+    if (connectedPlatforms.has('tiktok')) opts.push({ value: 'tiktok', label: 'TikTok' });
+    if (connectedPlatforms.has('instagram')) opts.push({ value: 'instagram', label: 'Instagram' });
+    return opts;
+  }, [connectedPlatforms]);
+
+  const quickResults = useMemo(() => {
+    const q = mobileSearchQuery.trim().toLowerCase();
+    if (!q) return quickSearchVideos.slice(0, 5);
+    return quickSearchVideos
+      .filter(
+        (v) =>
+          v.title.toLowerCase().includes(q) ||
+          v.video_id.toLowerCase().includes(q) ||
+          v.channel_name.toLowerCase().includes(q),
+      )
+      .slice(0, 6);
+  }, [mobileSearchQuery, quickSearchVideos]);
 
   const sideNav = (
     <SideNav
@@ -265,7 +438,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       }
     >
       <SideNavSection title="Analytics" isHeaderHidden>
-        {PRIMARY_NAV.map((item) => (
+        {visibleNav.map((item) => (
           <SideNavItem
             key={item.id}
             label={item.label}
@@ -292,6 +465,29 @@ export const AppShell: React.FC<AppShellProps> = ({
     </SideNav>
   );
 
+  useEffect(() => {
+    if (!showQuickPanel) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (topbarRef.current?.contains(target) || quickPanelRef.current?.contains(target)) {
+        return;
+      }
+      onChangeMobileSearchOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onChangeMobileSearchOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showQuickPanel, onChangeMobileSearchOpen]);
+
   if (isMobile) {
     const pullLabel =
       pullState === 'refreshing'
@@ -302,43 +498,200 @@ export const AppShell: React.FC<AppShellProps> = ({
             ? 'Pull to refresh'
             : '';
 
+    const selectedChannelLabel =
+      selectedChannelId === 'all'
+        ? `All (${channels.length})`
+        : channels.find((c) => c.id === selectedChannelId)?.name ?? 'Channel';
+
+    const platformTriggerLabel =
+      platform === 'all'
+        ? 'Platform'
+        : platform === 'youtube'
+          ? 'YouTube'
+          : platform === 'tiktok'
+            ? 'TikTok'
+            : 'Instagram';
+
     return (
       <div ref={mobileShellRef} className="bys-mobile-shell">
-        <header className="bys-mobile-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <span
-              aria-hidden="true"
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: '#e8452c',
-                flexShrink: 0,
-              }}
-            />
-            <Text weight="semibold" maxLines={1}>
-              {VIEW_TITLES[activeView]}
-            </Text>
-          </div>
+        <header ref={topbarRef} className="bys-mobile-topbar">
+          {!mobileSearchOpen && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: '#e8452c',
+                  flexShrink: 0,
+                }}
+              />
+              <Text weight="semibold" maxLines={1}>
+                {VIEW_TITLES[activeView]}
+              </Text>
+            </div>
+          )}
 
-          <button
-            type="button"
-            className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''} ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
-            onClick={() => onSelectView('settings')}
-            aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flex: mobileSearchOpen ? '1 1 auto' : '0 0 auto',
+              minWidth: 0,
+            }}
           >
-            <StatusDot
-              variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
-              isPulsing={syncing}
-              label={mobileSyncLabel}
+            {!mobileSearchOpen && (
+              <button
+                type="button"
+                className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''} ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
+                onClick={() => onSelectView('settings')}
+                aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
+              >
+                <StatusDot
+                  variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
+                  isPulsing={syncing}
+                  label={mobileSyncLabel}
+                />
+                <span className="bys-sync-label-clip">
+                  <span
+                    key={mobileSyncLabel}
+                    className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}
+                  >
+                    {mobileSyncLabel}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            <ExpandableSearch
+              variant="topbar"
+              isOpen={mobileSearchOpen}
+              onOpenChange={onChangeMobileSearchOpen}
+              value={mobileSearchQuery}
+              onChange={onChangeMobileSearchQuery}
+              onSubmit={onSubmitMobileSearch}
+              maxWidth="100%"
+              label={activeView === 'comments' ? 'Search comments' : 'Search videos'}
+              placeholder={
+                activeView === 'comments'
+                  ? 'Search comments, authors, videos…'
+                  : 'Search videos, IDs, channels…'
+              }
             />
-            <span className="bys-sync-label-clip">
-              <span key={mobileSyncLabel} className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}>
-                {mobileSyncLabel}
-              </span>
-            </span>
-          </button>
+          </div>
         </header>
+
+        {allChannels.length > 0 && (
+          <div className="bys-mobile-filter-bar" role="toolbar" aria-label="Workspace filters">
+            <GlassMenu
+              label="Channel"
+              value={selectedChannelId}
+              options={channelOptions}
+              triggerContent={selectedChannelLabel}
+              maxWidth={160}
+              onSelect={onSelectChannel}
+              onOpenChange={(open) => setMenuOpen('channel', open)}
+            />
+
+            {connectedPlatforms.size >= 2 && (
+              <GlassMenu
+                label="Platform"
+                value={platform}
+                options={platformOptions}
+                triggerContent={platformTriggerLabel}
+                onSelect={(val) => onChangePlatform(val as PlatformFilter)}
+                onOpenChange={(open) => setMenuOpen('platform', open)}
+              />
+            )}
+
+            <GlassMenu
+              label="Date range"
+              value={dateRange}
+              options={DATE_OPTIONS}
+              triggerContent={DATE_SHORT_LABELS[dateRange]}
+              onSelect={(val) => onChangeDateRange(val as DateRangeFilter)}
+              onOpenChange={(open) => setMenuOpen('date', open)}
+            />
+
+            {(platform === 'all' || platform === 'youtube') &&
+              (connectedPlatforms.size === 0 || connectedPlatforms.has('youtube')) && (
+              <GlassMenu
+                label="Content type"
+                value={contentType}
+                options={CONTENT_OPTIONS}
+                triggerContent={CONTENT_SHORT_LABELS[contentType]}
+                onSelect={(val) => onChangeContentType(val as ContentFilter)}
+                onOpenChange={(open) => setMenuOpen('type', open)}
+              />
+            )}
+          </div>
+        )}
+
+        {showQuickPanel &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={quickPanelRef}
+              className="bys-quick-search-panel"
+              style={{ top: `${quickPanelTop}px` }}
+              role="region"
+              aria-label="Quick search results"
+            >
+              <div className="bys-quick-search-header">
+                {mobileSearchQuery.trim() ? 'Matching videos' : 'Recent videos'}
+              </div>
+
+              {quickResults.length === 0 ? (
+                <div className="bys-quick-search-empty">
+                  No videos match &ldquo;{mobileSearchQuery.trim()}&rdquo;
+                </div>
+              ) : (
+                <div className="bys-quick-search-list">
+                  {quickResults.map((v) => {
+                    const thumbSrc =
+                      v.thumbnail_url ||
+                      ((v.platform ?? 'youtube') === 'youtube'
+                        ? `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg`
+                        : '');
+                    return (
+                      <button
+                        key={v.video_id}
+                        type="button"
+                        className="bys-quick-search-row"
+                        onClick={() => onSelectQuickSearchVideo(v.video_id)}
+                      >
+                        {thumbSrc ? (
+                          <img src={thumbSrc} alt="" className="bys-quick-search-thumb" />
+                        ) : (
+                          <div className="bys-quick-search-thumb" aria-hidden="true" />
+                        )}
+                        <div className="bys-quick-search-meta">
+                          <span className="bys-quick-search-title">{v.title}</span>
+                          <span className="bys-quick-search-sub">
+                            {v.channel_name} · {formatCompactNumber(v.views)} views
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {mobileSearchQuery.trim().length > 0 && (
+                <button
+                  type="button"
+                  className="bys-quick-search-footer"
+                  onClick={onSubmitMobileSearch}
+                >
+                  <span>View all in Videos</span>
+                  <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+            </div>,
+            document.body,
+          )}
 
         {banner && <div className="bys-mobile-banner">{banner}</div>}
 

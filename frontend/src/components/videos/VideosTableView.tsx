@@ -43,6 +43,8 @@ interface VideosTableViewProps {
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   minViewsForRates?: number;
+  externalSearch?: string;
+  onChangeExternalSearch?: (value: string) => void;
   onSelectVideo: (videoId: string) => void;
 }
 
@@ -62,12 +64,23 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   contentType,
   dateRange,
   minViewsForRates = 100,
+  externalSearch,
+  onChangeExternalSearch,
   onSelectVideo,
 }) => {
   const isMobile = useIsMobile();
   const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && videos.length === 0);
   const [searchText, setSearchText] = useState('');
+  const effectiveSearch = externalSearch !== undefined ? externalSearch : searchText;
+  const handleSearchChange = (val: string) => {
+    if (onChangeExternalSearch) {
+      onChangeExternalSearch(val);
+    } else {
+      setSearchText(val);
+    }
+    setPage(1);
+  };
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'breakout' | 'flatlined'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -76,7 +89,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   ]);
 
   const filteredVideos = useMemo<VideoTableRow[]>(() => {
-    const q = searchText.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     return videos.filter((v) => {
       if (badgeFilter !== 'all' && v.status_badge !== badgeFilter) return false;
       if (!q) return true;
@@ -91,7 +104,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         tagStr.includes(q)
       );
     }) as VideoTableRow[];
-  }, [videos, searchText, badgeFilter]);
+  }, [videos, effectiveSearch, badgeFilter]);
 
   const { sortedData, sortConfig } = useTableSortableState<VideoTableRow>({
     data: filteredVideos,
@@ -121,7 +134,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [channelId, platform, contentType, dateRange]);
+  }, [channelId, platform, contentType, dateRange, effectiveSearch]);
 
   const safePage = Math.min(page, Math.max(1, Math.ceil(sortedData.length / pageSize)));
   const pageRows = useMemo(
@@ -506,15 +519,14 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
           {filteredVideos.length} / {videos.length}
         </Text>
 
-        <ExpandableSearch
-          label="Search videos"
-          value={searchText}
-          maxWidth="100%"
-          onChange={(val) => {
-            setSearchText(val);
-            setPage(1);
-          }}
-        />
+        {externalSearch === undefined && (
+          <ExpandableSearch
+            label="Search videos"
+            value={effectiveSearch}
+            maxWidth="100%"
+            onChange={handleSearchChange}
+          />
+        )}
 
         {/* Horizontally scrollable status & sort chips */}
         <div className="bys-mobile-chips-scroll" role="toolbar" aria-label="Filter and sort videos">
@@ -724,11 +736,8 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       <div className="bys-toolbar">
         <ExpandableSearch
           label="Search videos"
-          value={searchText}
-          onChange={(val) => {
-            setSearchText(val);
-            setPage(1);
-          }}
+          value={effectiveSearch}
+          onChange={handleSearchChange}
         />
 
         <SegmentedControl

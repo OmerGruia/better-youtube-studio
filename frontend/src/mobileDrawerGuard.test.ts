@@ -52,5 +52,29 @@ describe('Mobile Drawer, Popup & iOS Safe-Area Guard', () => {
     expect(indexCss).toMatch(
       /\.bys-popup-dialog\s*\{[\s\S]*?env\(safe-area-inset-top\)[\s\S]*?env\(safe-area-inset-bottom\)/,
     );
+    expect(indexCss).toMatch(
+      /\.bys-mobile-topbar\s*\{[\s\S]*?env\(safe-area-inset-top\)/,
+    );
+    expect(indexCss).toMatch(
+      /\.bys-mobile-dock\s*\{[\s\S]*?left:\s*max\([^)]*env\(safe-area-inset-left\)\)[\s\S]*?right:\s*max\([^)]*env\(safe-area-inset-right\)\)[\s\S]*?bottom:\s*calc\([^)]*env\(safe-area-inset-bottom\)\)/,
+    );
+  });
+
+  it('index.css disables transitions and animations for glass, dock, and search under prefers-reduced-motion', async () => {
+    const indexCss = await readLocalText('./index.css');
+    const reducedMotionMatch = indexCss.match(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/,
+    );
+    expect(reducedMotionMatch).not.toBeNull();
+    const reducedBlock = reducedMotionMatch?.[1] ?? '';
+
+    expect(reducedBlock).toContain('.bys-mobile-dock');
+    expect(reducedBlock).toContain('.bys-mobile-sync-fab');
+    expect(reducedBlock).toContain('.bys-glass-trigger');
+    expect(reducedBlock).toContain('.bys-glass-menu');
+    expect(reducedBlock).toContain('.bys-search-wrap');
+    expect(reducedBlock).toContain('.bys-search-trigger');
+    expect(reducedBlock).toContain('.bys-search-close-btn');
+    expect(reducedBlock).toContain('.bys-quick-search-panel');
   });
 });

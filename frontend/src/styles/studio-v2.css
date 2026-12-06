@@ -120,6 +120,23 @@
   /* Browser Surfaces */
   caret-color: var(--taste-tally);
   scrollbar-color: light-dark(rgba(23, 20, 18, 0.22), rgba(255, 240, 224, 0.18)) transparent;
+
+  /* Liquid Glass Tokens */
+  --glass-bg: light-dark(rgba(255, 252, 248, 0.82), rgba(34, 30, 27, 0.80));
+  --glass-bg-strong: light-dark(rgba(255, 252, 248, 0.90), rgba(34, 30, 27, 0.90));
+  --glass-rim: light-dark(rgba(23, 20, 18, 0.12), rgba(255, 244, 232, 0.16));
+  --glass-specular: light-dark(rgba(255, 255, 255, 0.65), rgba(255, 244, 232, 0.12));
+  --glass-active-pill: light-dark(rgba(23, 20, 18, 0.08), rgba(255, 240, 224, 0.11));
+  --glass-shadow: light-dark(0 10px 30px rgba(23, 20, 18, 0.12), 0 14px 36px rgba(0, 0, 0, 0.52));
+  --glass-blur: blur(26px) saturate(165%);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root,
+  [data-astryx-theme="neutral"] {
+    --glass-bg: light-dark(rgba(255, 252, 248, 0.96), rgba(34, 30, 27, 0.96));
+    --glass-bg-strong: light-dark(rgba(255, 252, 248, 0.96), rgba(34, 30, 27, 0.96));
+  }
 }
 
 ::selection {
@@ -197,4 +214,35 @@
   background-color: var(--color-info-muted);
   border: 1px solid light-dark(rgba(104, 152, 216, 0.3), rgba(104, 152, 216, 0.32));
   color: var(--color-text-info);
+}
+
+.astryx-popover {
+  --_popover-radius: 18px;
+  --color-background-popover: transparent;
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-specular);
+  border-radius: 18px;
+}
+
+.bys-topbar-controls .astryx-segmented-control {
+  --_segmented-control-radius: 9999px;
+  background-color: var(--glass-bg);
+  border-color: var(--glass-rim);
+  border-radius: 9999px;
+  box-shadow: inset 0 1px 0 var(--glass-specular);
+}
+
+.bys-topbar-controls .astryx-segmented-control-item[data-selected="selected"] {
+  background-color: var(--glass-active-pill);
+  border-radius: 9999px;
+}
+
+.bys-glass-menu,
+.bys-glass-trigger,
+.bys-quick-search-panel,
+.bys-mobile-dock {
+  --color-text-secondary: light-dark(#5c554e, #a8a096);
 }

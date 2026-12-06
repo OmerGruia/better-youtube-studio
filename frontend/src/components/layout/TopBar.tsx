@@ -1,9 +1,7 @@
 import React, { useMemo } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HStack } from '@astryxdesign/core/Stack';
@@ -18,10 +16,12 @@ import type {
 } from '../../api/types';
 import { formatRelativeTime } from '../../utils/format';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
+import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
 import { platformMeta } from '../common/PlatformBadge';
 
 interface TopBarProps {
   channels: Channel[];
+  connectedPlatforms: Set<string>;
   platform: PlatformFilter;
   onChangePlatform: (p: PlatformFilter) => void;
   selectedChannelId: string;
@@ -39,6 +39,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   channels,
+  connectedPlatforms,
   platform,
   onChangePlatform,
   selectedChannelId,
@@ -76,8 +77,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       } (${syncStatus.active_tier_intervals.live_pulse_interval_sec ?? 150}s)`
     : 'No sync recorded yet';
 
-  const channelOptions = useMemo<SelectorOptionData[]>(() => {
-    const base: SelectorOptionData[] = [
+  const channelOptions = useMemo<GlassMenuOption[]>(() => {
+    const base: GlassMenuOption[] = [
       {
         value: 'all',
         label: `All (${channels.length})`,
@@ -85,85 +86,80 @@ export const TopBar: React.FC<TopBarProps> = ({
     ];
     for (const ch of channels) {
       const meta = platformMeta(ch.platform);
+      const dotVariant =
+        ch.session_status === 'expired'
+          ? 'warning'
+          : ch.session_status === 'active' || ch.api_enabled
+            ? 'success'
+            : 'neutral';
       base.push({
         value: ch.id,
         label: ch.name,
         description: `${meta.label} · ${ch.video_count} videos`,
+        dotVariant,
+        badge: (
+          <Text type="supporting" color="secondary" size="xsm">
+            {meta.short}
+          </Text>
+        ),
       });
     }
     return base;
   }, [channels]);
 
-  const channelById = useMemo(
-    () => new Map(channels.map((c) => [c.id, c])),
-    [channels],
-  );
+  const showPlatformFilter = connectedPlatforms.size >= 2;
+  const effectivePlatformValue =
+    platform !== 'all' && connectedPlatforms.has(platform) ? platform : 'all';
 
   return (
     <TopNav
       label="Workspace filters and sync controls"
       startContent={
         <div className="bys-topbar-controls">
-          <Selector
-            label="Channel filter"
-            isLabelHidden
-            size="sm"
-            variant="secondary"
-            width={200}
+          <GlassMenu
+            label="Channel"
             value={selectedChannelId}
-            onChange={(val) => {
-              if (val) onSelectChannel(val);
-            }}
             options={channelOptions}
-            renderOption={(opt) => {
-              const ch = channelById.get(opt.value);
-              if (!ch) {
-                return <Text size="sm">{opt.label}</Text>;
-              }
-              const dotVariant =
-                ch.session_status === 'expired'
-                  ? 'warning'
-                  : ch.session_status === 'active' || ch.api_enabled
-                    ? 'success'
-                    : 'neutral';
-              return (
-                <HStack gap={2} vAlign="center">
-                  <StatusDot variant={dotVariant} label={ch.session_status} />
-                  <Text size="sm" maxLines={1}>
-                    {ch.name}
-                  </Text>
-                  <Text type="supporting" color="secondary" size="xsm">
-                    {platformMeta(ch.platform).short}
-                  </Text>
-                </HStack>
-              );
-            }}
+            onSelect={onSelectChannel}
+            triggerClassName="bys-topbar-channel-trigger bys-glass-trigger-desktop"
           />
 
-          <IconButton
-            variant="ghost"
-            size="sm"
-            label="Search"
-            tooltip="Search (⌘K)"
-            icon={<Search size={15} strokeWidth={1.75} />}
-            onClick={onOpenCommandPalette}
-          />
+          <Tooltip content="Search (⌘K)" placement="below">
+            <button
+              type="button"
+              className="bys-search-trigger is-inline"
+              aria-label="Search"
+              onClick={onOpenCommandPalette}
+            >
+              <Search size={14} strokeWidth={1.85} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       }
       centerContent={
         <div className="bys-topbar-controls">
-          <SegmentedControl
-            label="Platform filter"
-            size="sm"
-            value={platform === 'instagram' ? 'all' : platform}
-            onChange={(val) => onChangePlatform(val as PlatformFilter)}
-          >
-            <SegmentedControlItem value="all" label="All" />
-            <SegmentedControlItem value="youtube" label="YT" />
-            <SegmentedControlItem value="tiktok" label="TikTok" />
-          </SegmentedControl>
+          {showPlatformFilter && (
+            <SegmentedControl
+              label="Platform filter"
+              size="sm"
+              value={effectivePlatformValue}
+              onChange={(val) => onChangePlatform(val as PlatformFilter)}
+            >
+              <SegmentedControlItem value="all" label="All" />
+              {connectedPlatforms.has('youtube') && (
+                <SegmentedControlItem value="youtube" label="YT" />
+              )}
+              {connectedPlatforms.has('tiktok') && (
+                <SegmentedControlItem value="tiktok" label="TikTok" />
+              )}
+              {connectedPlatforms.has('instagram') && (
+                <SegmentedControlItem value="instagram" label="IG" />
+              )}
+            </SegmentedControl>
+          )}
 
-          {(platform === 'all' || platform === 'youtube') && (
+          {(platform === 'all' || platform === 'youtube') &&
+            (connectedPlatforms.size === 0 || connectedPlatforms.has('youtube')) && (
             <SegmentedControl
               label="Content type filter"
               size="sm"

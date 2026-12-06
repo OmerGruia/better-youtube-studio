@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { useToast } from '@astryxdesign/core/Toast';
 import type { ThemeMode } from '@astryxdesign/core/theme';
 import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
+import { useIsMobile } from './hooks/useIsMobile';
 import {
   useChannels,
   useComments,
@@ -55,21 +56,35 @@ const VIEW_ORDER: NavView[] = [
 export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const showToast = useToast();
   const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
   const [viewState, setViewState] = useState<ViewState>({
     view: 'overview',
     direction: null,
   });
   const activeView = viewState.view;
-  const navigateView = useCallback((next: NavView) => {
-    setViewState((prev) =>
-      prev.view === next
-        ? prev
-        : {
-            view: next,
-            direction: VIEW_ORDER.indexOf(next) >= VIEW_ORDER.indexOf(prev.view) ? 'forward' : 'backward',
-          },
-    );
-  }, []);
+  const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const navigateView = useCallback(
+    (next: NavView, options?: { preserveMobileSearch?: boolean }) => {
+      if (!options?.preserveMobileSearch) {
+        setMobileSearchQuery('');
+        setMobileSearchOpen(false);
+      }
+      setViewState((prev) =>
+        prev.view === next
+          ? prev
+          : {
+              view: next,
+              direction:
+                VIEW_ORDER.indexOf(next) >= VIEW_ORDER.indexOf(prev.view)
+                  ? 'forward'
+                  : 'backward',
+            },
+      );
+    },
+    [],
+  );
   const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>('all');
@@ -82,8 +97,44 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const settingsQuery = useSettings();
   const channels = channelsQuery.data ?? [];
   const hasChannels = channels.length > 0;
+  const connectedPlatforms = useMemo(
+    () => new Set(channels.map((c) => c.platform ?? 'youtube')),
+    [channels],
+  );
   const platformChannels =
     platform === 'all' ? channels : channels.filter((c) => (c.platform ?? 'youtube') === platform);
+
+  useEffect(() => {
+    if (channelsQuery.isLoading || channelsQuery.isError) return;
+    if (connectedPlatforms.size <= 1) {
+      if (platform !== 'all') {
+        setPlatform('all');
+        setSelectedChannelId(null);
+      }
+      if (activeView === 'cross_platform') {
+        navigateView('overview');
+      }
+    } else if (platform !== 'all' && !connectedPlatforms.has(platform)) {
+      setPlatform('all');
+      setSelectedChannelId(null);
+    }
+  }, [
+    channelsQuery.isLoading,
+    channelsQuery.isError,
+    connectedPlatforms,
+    platform,
+    activeView,
+    navigateView,
+  ]);
+
+  useEffect(() => {
+    if (selectedVideoId !== null || cmdOpen) {
+      if (cmdOpen || (activeView !== 'videos' && activeView !== 'comments')) {
+        setMobileSearchOpen(false);
+      }
+      window.dispatchEvent(new CustomEvent('bys:dismiss-overlays'));
+    }
+  }, [selectedVideoId, cmdOpen, activeView]);
 
   const configuredDefaultChannel = (settingsQuery.data?.default_channel_id ?? '').trim();
   const defaultChannelId =
@@ -121,8 +172,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   );
 
   const channelsReady = !channelsQuery.isLoading && !channelsQuery.isError && !settingsQuery.isLoading && hasChannels;
+  const hasYoutube = connectedPlatforms.size === 0 || connectedPlatforms.has('youtube');
   const effectiveContentType: ContentFilter =
-    platform === 'tiktok' || platform === 'instagram' ? 'short' : contentType;
+    platform === 'tiktok' || platform === 'instagram' || !hasYoutube ? 'short' : contentType;
 
   const syncStatusQuery = useSyncStatus();
   const overviewQuery = useOverview(
@@ -136,7 +188,11 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   );
   const monetizationQuery = useMonetization(
     effectiveChannelId,
-    channelsReady && activeView === 'overview' && platform !== 'tiktok' && platform !== 'instagram',
+    channelsReady &&
+      activeView === 'overview' &&
+      hasYoutube &&
+      platform !== 'tiktok' &&
+      platform !== 'instagram',
   );
   const crossPlatformQuery = useCrossPlatform(
     dateRange,
@@ -149,7 +205,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
-    channelsReady && (activeView === 'overview' || activeView === 'videos' || cmdOpen),
+    channelsReady && (activeView === 'overview' || activeView === 'videos' || cmdOpen || mobileSearchOpen),
   );
   const experimentsQuery = useExperiments(
     {
@@ -278,6 +334,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             contentType={effectiveContentType}
             dateRange={dateRange}
             minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
+            externalSearch={isMobile ? mobileSearchQuery : undefined}
+            onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
             onSelectVideo={setSelectedVideoId}
           />
         );
@@ -288,6 +346,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             platform={platform}
             contentType={effectiveContentType}
             dateRange={dateRange}
+            externalSearch={isMobile ? mobileSearchQuery : undefined}
+            onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
             onSelectVideo={setSelectedVideoId}
           />
         );
@@ -354,9 +414,36 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         isSyncing={syncMutation.isPending}
         onQuickRefresh={handleQuickRefresh}
         banner={expiredBanner}
+        channels={platformChannels}
+        allChannels={channels}
+        connectedPlatforms={connectedPlatforms}
+        platform={platform}
+        onChangePlatform={handleChangePlatform}
+        selectedChannelId={effectiveChannelId}
+        onSelectChannel={handleSelectChannel}
+        contentType={effectiveContentType}
+        onChangeContentType={setContentType}
+        dateRange={dateRange}
+        onChangeDateRange={setDateRange}
+        mobileSearchQuery={mobileSearchQuery}
+        onChangeMobileSearchQuery={setMobileSearchQuery}
+        mobileSearchOpen={mobileSearchOpen}
+        onChangeMobileSearchOpen={setMobileSearchOpen}
+        onSubmitMobileSearch={() => {
+          if (activeView !== 'videos' && activeView !== 'comments') {
+            navigateView('videos', { preserveMobileSearch: true });
+          }
+        }}
+        quickSearchVideos={videosQuery.data ?? []}
+        onSelectQuickSearchVideo={(videoId) => {
+          setSelectedVideoId(videoId);
+          setMobileSearchOpen(false);
+        }}
+        externalMenuOpen={moreMenuOpen}
         topBar={
           <TopBar
             channels={platformChannels}
+            connectedPlatforms={connectedPlatforms}
             platform={platform}
             onChangePlatform={handleChangePlatform}
             selectedChannelId={effectiveChannelId}
@@ -375,23 +462,17 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         mobileDock={
           <MobileBottomDock
             activeView={activeView}
-            onSelectView={navigateView}
+            onSelectView={(view) => navigateView(view)}
             hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
             themeMode={themeMode}
             onChangeThemeMode={onChangeThemeMode}
             channels={platformChannels}
-            platform={platform}
-            onChangePlatform={handleChangePlatform}
-            selectedChannelId={effectiveChannelId}
-            onSelectChannel={handleSelectChannel}
-            contentType={effectiveContentType}
-            onChangeContentType={setContentType}
-            dateRange={dateRange}
-            onChangeDateRange={setDateRange}
+            connectedPlatforms={connectedPlatforms}
             syncStatus={syncStatusQuery.data}
             isSyncing={syncMutation.isPending}
             onSyncNow={() => handleSyncNow()}
-            onOpenCommandPalette={() => setCmdOpen(true)}
+            mobileSearchOpen={mobileSearchOpen}
+            onMoreMenuOpenChange={setMoreMenuOpen}
           />
         }
       >
@@ -413,8 +494,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         open={cmdOpen}
         onOpenChange={setCmdOpen}
         channels={channels}
+        connectedPlatforms={connectedPlatforms}
         videos={videosQuery.data ?? []}
-        onSelectView={navigateView}
+        onSelectView={(view) => navigateView(view)}
         onSelectChannel={handleSelectChannel}
         onSelectVideo={setSelectedVideoId}
         onSyncNow={handleSyncNow}

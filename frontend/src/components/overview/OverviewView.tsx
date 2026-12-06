@@ -4,11 +4,9 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
@@ -27,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Heart, SlidersHorizontal } from 'lucide-react';
+import { Heart, SlidersHorizontal, X } from 'lucide-react';
 import type {
   CommentItem,
   ContentFilter,
@@ -43,6 +41,8 @@ import {
   useOverviewLayout,
   useSaveOverviewLayout,
 } from '../../hooks/useDashboardData';
+import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import {
@@ -54,7 +54,6 @@ import {
 import {
   formatCompactNumber,
   formatDuration,
-  formatExactNumber,
   formatOutlier,
   formatPercent,
   formatShortDate,
@@ -147,6 +146,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [heartError, setHeartError] = useState<string | null>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const breakdownPopup = useAnimatedOpen(breakdownOpen, 180);
+  useBodyScrollLock(breakdownPopup.shouldRender);
+
+  useEffect(() => {
+    if (!breakdownOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setBreakdownOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [breakdownOpen]);
 
   const clearPoppedHeart = (commentId: string) => {
     setPoppedHeartIds((prev) => {
@@ -856,76 +868,133 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
       )}
-      <Drawer
-        isOpen={breakdownOpen}
-        onOpenChange={setBreakdownOpen}
-        side="end"
-        width={520}
-        padding={5}
-        label="Views (24h) Breakdown"
-      >
-        <Layout
-          height="fill"
-          header={
-            <DrawerHeader
-              title="Views (24h) Breakdown"
-              subtitle={
-                breakdown.length > 0
-                  ? `${formatExactNumber(totalViews24h)} views gained across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
-                  : 'Last 24 hours'
-              }
-              hasDivider
-              onOpenChange={setBreakdownOpen}
-            />
-          }
-          content={
-            <LayoutContent>
-              <div style={{ paddingTop: 12, paddingBottom: 16 }}>
+      {breakdownPopup.shouldRender && (() => {
+        const breakdownSubtitle =
+          breakdown.length > 0
+            ? `${formatSignedExact(totalViews24h)} views across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
+            : 'Last 24 hours';
+
+        const driverColors = [
+          'var(--color-success)',
+          'var(--color-warning)',
+          'var(--color-info)',
+          'var(--taste-bar-muted, var(--color-border-emphasized))',
+        ];
+        const topSegments = breakdown.slice(0, 3).map((item, idx) => ({
+          key: item.video_id,
+          pct: Math.max(0, item.share_pct),
+          color: driverColors[idx],
+          label: item.title,
+        }));
+        const topPctSum = topSegments.reduce((acc, seg) => acc + seg.pct, 0);
+        const restPct = Math.max(0, 100 - topPctSum);
+
+        return (
+          <div
+            className="bys-popup-backdrop"
+            data-state={breakdownPopup.state}
+            onClick={() => setBreakdownOpen(false)}
+            role="presentation"
+          >
+            <div
+              className="bys-popup-dialog"
+              data-state={breakdownPopup.state}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Views (24h) Breakdown"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bys-popup-header">
+                <div style={{ minWidth: 0 }}>
+                  <div className="bys-popup-title">Views (24h) Breakdown</div>
+                  <div className="bys-popup-sub mono">{breakdownSubtitle}</div>
+                </div>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  label="Close"
+                  icon={<X size={16} />}
+                  onClick={() => setBreakdownOpen(false)}
+                />
+              </div>
+
+              {breakdown.length > 0 && (
+                <div className="bys-breakdown-share-wrap" aria-hidden="true">
+                  <div className="bys-breakdown-share-strip">
+                    {topSegments.map((seg) => (
+                      <div
+                        key={seg.key}
+                        className="bys-breakdown-share-seg"
+                        style={{
+                          width: `${Math.max(seg.pct, 1.5)}%`,
+                          backgroundColor: seg.color,
+                        }}
+                      />
+                    ))}
+                    {restPct > 0.5 && (
+                      <div
+                        className="bys-breakdown-share-seg"
+                        style={{
+                          width: `${restPct}%`,
+                          backgroundColor: driverColors[3],
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="bys-popup-body">
                 {breakdown.length === 0 ? (
-                  <EmptyState
-                    isCompact
-                    title="No 24h views"
-                  />
+                  <EmptyState isCompact title="No 24h views" />
                 ) : (
-                  <div className="bys-list">
-                    {breakdown.map((item) => {
+                  <div className="bys-breakdown-cards">
+                    {breakdown.map((item, idx) => {
                       const isYouTube = item.platform === 'youtube';
                       const thumbSrc =
                         item.thumbnail_url ||
                         (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
+                      const barColor =
+                        idx < 3 ? driverColors[idx] : 'var(--color-border-emphasized)';
+                      const barWidth = Math.min(100, Math.max(item.share_pct, 2));
                       return (
                         <button
                           key={item.video_id}
                           type="button"
-                          className="bys-list-row-btn"
+                          className="bys-breakdown-card"
                           onClick={() => {
                             setBreakdownOpen(false);
                             onSelectVideo(item.video_id);
                           }}
                         >
-                          <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
+                          <div className="bys-breakdown-card-row">
                             {thumbSrc ? (
-                              <img src={thumbSrc} alt="" className="bys-thumb" />
+                              <img src={thumbSrc} alt="" className="bys-breakdown-thumb" />
                             ) : (
-                              <div className="bys-thumb" aria-hidden="true" />
+                              <div className="bys-breakdown-thumb" aria-hidden="true" />
                             )}
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                                {item.title}
-                              </div>
-                              <Text type="supporting" color="secondary" size="xsm">
+                            <div className="bys-breakdown-card-info">
+                              <div className="bys-breakdown-card-title">{item.title}</div>
+                              <div className="bys-breakdown-card-date mono">
                                 {formatShortDate(item.published_at)}
-                              </Text>
+                              </div>
                             </div>
-                          </HStack>
-
-                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                              {formatSignedExact(item.views_gained_24h)}
+                            <div className="bys-breakdown-card-metrics">
+                              <div className="bys-breakdown-card-views mono bys-text-success">
+                                {formatSignedExact(item.views_gained_24h)}
+                              </div>
+                              <div className="bys-breakdown-card-pct mono">
+                                {formatPercent(item.share_pct, 1)}
+                              </div>
                             </div>
-                            <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                              {formatPercent(item.share_pct, 1)}
-                            </div>
+                          </div>
+                          <div className="bys-breakdown-card-bar" aria-hidden="true">
+                            <span
+                              style={{
+                                width: `${barWidth}%`,
+                                backgroundColor: barColor,
+                              }}
+                            />
                           </div>
                         </button>
                       );
@@ -933,10 +1002,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   </div>
                 )}
               </div>
-            </LayoutContent>
-          }
-        />
-      </Drawer>
+            </div>
+          </div>
+        );
+      })()}
     </VStack>
   );
 };

@@ -1642,9 +1642,13 @@ body,
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 6px;
-  padding: 6px 16px 8px;
+  gap: 8px;
+  padding: 12px 16px 0;
   overflow: hidden;
+}
+
+.bys-mobile-filter-bar ~ .bys-mobile-main .bys-page-mobile {
+  padding-top: 12px;
 }
 
 .bys-mobile-filter-bar .bys-glass-trigger {

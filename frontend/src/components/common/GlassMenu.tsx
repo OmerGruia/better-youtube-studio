@@ -104,7 +104,7 @@ export const GlassMenu: React.FC<GlassMenuProps> = ({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const margin = 12;
-    const gap = 8;
+    const gap = placement === 'above' ? 14 : 8;
 
     const naturalWidth = menuEl.offsetWidth || menuMinWidth;
     const menuWidth = Math.min(

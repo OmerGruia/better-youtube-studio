@@ -24,6 +24,7 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  Search,
   Settings,
   Sun,
 } from 'lucide-react';
@@ -515,7 +516,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     return (
       <div ref={mobileShellRef} className="bys-mobile-shell">
         <header ref={topbarRef} className="bys-mobile-topbar">
-          {!mobileSearchOpen && (
+          <div
+            className={`bys-mobile-topbar-normal ${mobileSearchOpen ? 'is-hidden' : ''}`}
+            aria-hidden={mobileSearchOpen}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
               <span
                 aria-hidden="true"
@@ -531,20 +535,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                 {VIEW_TITLES[activeView]}
               </Text>
             </div>
-          )}
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flex: mobileSearchOpen ? '1 1 auto' : '0 0 auto',
-              minWidth: 0,
-            }}
-          >
-            {!mobileSearchOpen && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
+                tabIndex={mobileSearchOpen ? -1 : undefined}
                 className={`bys-mobile-status-chip tabular-nums ${expired && !syncing ? 'is-expired' : ''} ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
                 onClick={() => onSelectView('settings')}
                 aria-label={`Sync status: ${mobileSyncLabel}. Tap to open Settings.`}
@@ -563,8 +558,20 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </span>
                 </span>
               </button>
-            )}
 
+              <button
+                type="button"
+                tabIndex={mobileSearchOpen ? -1 : undefined}
+                className="bys-search-trigger is-topbar"
+                aria-label={activeView === 'comments' ? 'Search comments' : 'Search videos'}
+                onClick={() => onChangeMobileSearchOpen(true)}
+              >
+                <Search size={16} strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className={`bys-mobile-topbar-search ${mobileSearchOpen ? 'is-open' : ''}`}>
             <ExpandableSearch
               variant="topbar"
               isOpen={mobileSearchOpen}

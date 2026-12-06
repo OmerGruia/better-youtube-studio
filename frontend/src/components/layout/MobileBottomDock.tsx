@@ -165,7 +165,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           align="end"
           placement="above"
           showCheck={false}
-          menuMinWidth={240}
+          menuMinWidth={268}
           onOpenChange={onMoreMenuOpenChange}
           onSelect={(val) => {
             if (val === '__reload__') {
@@ -195,7 +195,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 />
                 <SegmentedControlItem
                   value="system"
-                  label="System"
+                  label="Auto"
                   icon={<Monitor size={14} strokeWidth={1.75} />}
                 />
               </SegmentedControl>

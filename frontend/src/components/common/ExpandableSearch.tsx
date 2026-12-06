@@ -52,6 +52,9 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
   }, [isExpanded, animated.shouldRender]);
 
   if (!animated.shouldRender) {
+    if (variant === 'topbar' && isControlled) {
+      return null;
+    }
     return (
       <button
         type="button"
@@ -60,7 +63,7 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
         title={label}
         onClick={() => setExpanded(true)}
       >
-        <Search size={variant === 'topbar' ? 17 : 14} strokeWidth={1.85} aria-hidden="true" />
+        <Search size={variant === 'topbar' ? 16 : 14} strokeWidth={1.85} aria-hidden="true" />
       </button>
     );
   }

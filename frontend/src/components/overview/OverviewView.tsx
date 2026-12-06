@@ -25,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Heart, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpRight, Heart, SlidersHorizontal, X } from 'lucide-react';
 import type {
   CommentItem,
   ContentFilter,
@@ -304,8 +304,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       value: formatCompactNumber(totalViews24h),
       sub:
         breakdown.length > 0
-          ? `${breakdown.length} video${breakdown.length === 1 ? '' : 's'} · View breakdown`
-          : 'Last 24 hours · View breakdown',
+          ? `${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
+          : 'Last 24 hours',
       tooltip: METRIC_TOOLTIPS.views24h,
       onClick: () => setBreakdownOpen(true),
     },
@@ -471,6 +471,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   )}
                   {cell.accent ? (
                     <StatusDot variant="success" label="Active breakouts" />
+                  ) : cell.onClick ? (
+                    <span className="bys-stat-action-chip" aria-hidden="true">
+                      <ArrowUpRight size={13} strokeWidth={2} />
+                    </span>
                   ) : (
                     isLead && <span className="bys-stat-tally-dot" aria-hidden="true" />
                   )}

@@ -1,9 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Theme } from '@astryxdesign/core/theme';
+import { LayerProvider } from '@astryxdesign/core/Layer';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useThemeMode } from './theme';
 import { App } from './App';
-import { GlassToaster } from '@/components/liquid-glass/glass-toast';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -21,8 +23,11 @@ function Root() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <App themeMode={mode} onChangeThemeMode={setMode} />
-      <GlassToaster />
+      <Theme theme={neutralTheme} mode={mode}>
+        <LayerProvider>
+          <App themeMode={mode} onChangeThemeMode={setMode} />
+        </LayerProvider>
+      </Theme>
     </QueryClientProvider>
   );
 }

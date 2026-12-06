@@ -1,8 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Heart, MessageSquare, RefreshCw, ThumbsUp, X } from 'lucide-react';
-import { GlassButton } from '@/components/liquid-glass/glass-button';
-import { GlassTabs, type GlassTabOption } from '@/components/liquid-glass/glass-tabs';
-import { EmptyState, SkeletonPanel, SurfacePanel } from '@/components/ui';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -18,15 +25,6 @@ interface CommentsViewProps {
   onSelectVideo: (videoId: string) => void;
 }
 
-type HeartFilter = 'all' | 'unhearted' | 'hearted';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 0 || !parts[0]) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export const CommentsView: React.FC<CommentsViewProps> = ({
   channelId,
   platform,
@@ -35,7 +33,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   onSelectVideo,
 }) => {
   const isMobile = useIsMobile();
-  const [filterMode, setFilterMode] = useState<HeartFilter>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'unhearted' | 'hearted'>('all');
   const [search, setSearch] = useState('');
   const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
   const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
@@ -64,18 +62,6 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         (c.video_title ?? '').toLowerCase().includes(q),
     );
   }, [comments, search]);
-
-  const filterOptions = useMemo<GlassTabOption<HeartFilter>[]>(
-    () => [
-      {
-        value: 'all',
-        label: filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All',
-      },
-      { value: 'unhearted', label: 'Not Hearted' },
-      { value: 'hearted', label: 'Hearted' },
-    ],
-    [filterMode, commentsQuery.data, comments.length],
-  );
 
   const handleSync = () => {
     setErrorMsg(null);
@@ -122,64 +108,52 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="hidden text-2xl font-semibold tracking-[-0.02em] text-[var(--lg-text-primary)] md:block">
-          Comments
-        </h1>
+    <VStack gap={5}>
+      <div className="bys-page-header">
+        <Heading level={1}>Comments</Heading>
 
-        <div className="ml-auto">
-          <GlassButton
-            material="tinted"
-            size="sm"
-            disabled={syncMutation.isPending}
-            icon={<RefreshCw size={14} className={syncMutation.isPending ? 'animate-spin' : ''} />}
-            iconPosition="start"
-            onClick={handleSync}
-            className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
-          >
-            {syncMutation.isPending ? 'Syncing…' : 'Sync'}
-          </GlassButton>
-        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          label={syncMutation.isPending ? 'Syncing…' : 'Sync'}
+          isLoading={syncMutation.isPending}
+          icon={<RefreshCw size={14} />}
+          onClick={handleSync}
+        />
       </div>
 
       {errorMsg && (
-        <div
+        <Banner
+          status="error"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-[13px] font-medium text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/12 dark:text-rose-300"
-        >
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => setErrorMsg(null)}
-            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-rose-500/15"
-          >
-            <X size={14} />
-          </button>
-        </div>
+          title={errorMsg}
+          isDismissable
+          onDismiss={() => setErrorMsg(null)}
+        />
       )}
 
       {commentsQuery.isError && (
-        <div
+        <Banner
+          status="error"
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/12 dark:text-rose-300"
-        >
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold">Could not load comments</div>
-            <div className="text-[12px] opacity-85">
-              {commentsQuery.error instanceof Error
-                ? commentsQuery.error.message
-                : 'Failed to fetch cached comments.'}
-            </div>
-          </div>
-          <GlassButton size="sm" onClick={() => commentsQuery.refetch()}>
-            Retry
-          </GlassButton>
-        </div>
+          title="Could not load comments"
+          description={
+            commentsQuery.error instanceof Error
+              ? commentsQuery.error.message
+              : 'Failed to fetch cached comments.'
+          }
+          endContent={
+            <Button
+              size="sm"
+              variant="secondary"
+              label="Retry"
+              onClick={() => commentsQuery.refetch()}
+            />
+          }
+        />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="bys-toolbar">
         <ExpandableSearch
           label="Search comments"
           value={search}
@@ -187,137 +161,130 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
           maxWidth={isMobile ? '100%' : 260}
         />
 
-        <GlassTabs
-          aria-label="Filter comments by heart status"
+        <SegmentedControl
+          label="Filter comments by heart status"
           size="sm"
+          layout={isMobile ? 'fill' : 'hug'}
           value={filterMode}
-          onValueChange={setFilterMode}
-          options={filterOptions}
-        />
+          onChange={(val) => setFilterMode(val as 'all' | 'unhearted' | 'hearted')}
+        >
+          <SegmentedControlItem
+            value="all"
+            label={filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All'}
+          />
+          <SegmentedControlItem value="unhearted" label="Not Hearted" />
+          <SegmentedControlItem value="hearted" label="Hearted" />
+        </SegmentedControl>
       </div>
 
       {commentsQuery.isLoading && !commentsQuery.data ? (
-        <div className="flex flex-col gap-3">
-          <SkeletonPanel lines={2} />
-          <SkeletonPanel lines={2} />
-          <SkeletonPanel lines={2} />
-        </div>
+        <VStack gap={3}>
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+          <Skeleton height={88} />
+        </VStack>
       ) : filtered.length === 0 ? (
-        <SurfacePanel padding="lg" className={shouldFade ? 'bys-content-fade' : undefined}>
+        <Card padding={6} className={shouldFade ? 'bys-content-fade' : undefined}>
           <EmptyState
-            icon={<MessageSquare size={22} />}
+            icon={<MessageSquare size={24} />}
             title={comments.length === 0 ? 'No comments' : 'No matches'}
-            action={
+            actions={
               comments.length === 0 ? (
-                <GlassButton
+                <Button
+                  variant="secondary"
                   size="sm"
-                  disabled={syncMutation.isPending}
+                  label="Sync"
+                  isLoading={syncMutation.isPending}
                   onClick={handleSync}
-                >
-                  {syncMutation.isPending ? 'Syncing…' : 'Sync'}
-                </GlassButton>
+                />
               ) : undefined
             }
           />
-        </SurfacePanel>
+        </Card>
       ) : (
-        <SurfacePanel
-          padding={isMobile ? 'sm' : 'md'}
-          className={shouldFade ? 'bys-content-fade' : undefined}
-        >
-          <div className="flex flex-col divide-y divide-[var(--lg-border)]">
+        <Card padding={isMobile ? 3 : 5} className={shouldFade ? 'bys-content-fade' : undefined}>
+          <div className="bys-list">
             {filtered.map((c) => {
               const isToggling = busyCommentIds.has(c.comment_id);
               return (
-                <div
-                  key={c.comment_id}
-                  className="flex items-start gap-3 py-3.5 first:pt-1 last:pb-1"
-                >
-                  {c.author_avatar_url ? (
-                    <img
-                      src={c.author_avatar_url}
-                      alt={c.author_name}
-                      loading="lazy"
-                      className="h-9 w-9 shrink-0 rounded-full border border-[var(--lg-border)] object-cover"
+                <div key={c.comment_id} className="bys-list-row bys-comment-row" style={{ alignItems: 'flex-start' }}>
+                  <HStack gap={3} vAlign="start" style={{ flex: 1, minWidth: 0 }}>
+                    <Avatar
+                      src={c.author_avatar_url ?? undefined}
+                      name={c.author_name}
+                      size="md"
                     />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--lg-border)] bg-black/[0.06] text-[12px] font-semibold text-[var(--lg-text-secondary)] dark:bg-white/[0.08]"
-                    >
-                      {getInitials(c.author_name)}
-                    </div>
-                  )}
+                    <VStack gap={1.5} style={{ flex: 1, minWidth: 0 }}>
+                      <HStack gap={2} vAlign="center" wrap="wrap" style={{ minWidth: 0 }}>
+                        <Text size="sm" weight="semibold">
+                          {c.author_name}
+                        </Text>
+                        {c.published_text && (
+                          <Text type="supporting" color="secondary" size="xsm">
+                            {c.published_text}
+                          </Text>
+                        )}
+                        {c.video_id && (
+                          <div className="bys-comment-video-link">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              label={c.video_title || c.video_id}
+                              onClick={() => onSelectVideo(c.video_id!)}
+                            />
+                          </div>
+                        )}
+                      </HStack>
 
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-[13px] font-semibold text-[var(--lg-text-primary)]">
-                        {c.author_name}
-                      </span>
-                      {c.published_text && (
-                        <span className="text-[12px] text-[var(--lg-text-secondary)]">
-                          {c.published_text}
-                        </span>
-                      )}
-                      {c.video_id && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectVideo(c.video_id!)}
-                          className="max-w-full cursor-pointer truncate rounded-lg px-2 py-0.5 text-[12px] font-medium text-[var(--lg-text-secondary)] transition-colors hover:bg-black/[0.05] hover:text-[var(--lg-text-primary)] dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)]"
-                        >
-                          {c.video_title || c.video_id}
-                        </button>
-                      )}
-                    </div>
+                      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                        {c.text}
+                      </Text>
 
-                    <p className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-[var(--lg-text-primary)]">
-                      {c.text}
-                    </p>
+                      <HStack gap={3} vAlign="center">
+                        <HStack gap={1} vAlign="center">
+                          <ThumbsUp size={13} color="var(--color-icon-secondary)" />
+                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                            {formatCompactNumber(c.like_count)}
+                          </Text>
+                        </HStack>
 
-                    <div className="mt-0.5 flex items-center gap-3">
-                      <span className="inline-flex items-center gap-1.5 tabular-nums text-[12px] text-[var(--lg-text-secondary)]">
-                        <ThumbsUp size={13} />
-                        <span>{formatCompactNumber(c.like_count)}</span>
-                      </span>
-
-                      <button
-                        type="button"
-                        disabled={isToggling}
-                        title={
-                          c.is_hearted
-                            ? 'Remove Creator Heart on YouTube'
-                            : 'Give Creator Heart on YouTube'
-                        }
-                        onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lg-accent)] ${
-                          c.is_hearted
-                            ? 'border-rose-500/25 bg-rose-500/12 text-rose-600 hover:bg-rose-500/18 dark:border-rose-400/25 dark:bg-rose-400/14 dark:text-rose-300'
-                            : 'border-[var(--lg-border)] bg-black/[0.03] text-[var(--lg-text-secondary)] hover:bg-black/[0.06] hover:text-[var(--lg-text-primary)] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]'
-                        }`}
-                      >
-                        <Heart
-                          size={13}
-                          strokeWidth={2}
-                          className={
-                            c.is_hearted && poppedHeartIds.has(c.comment_id)
-                              ? 'bys-heart-pop'
-                              : undefined
-                          }
-                          onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                          fill={c.is_hearted ? 'currentColor' : 'none'}
-                        />
-                        <span>
-                          {isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
+                        <div className="bys-comment-heart-wrap">
+                          <Button
+                            size="sm"
+                            variant={c.is_hearted ? 'secondary' : 'ghost'}
+                            isDisabled={isToggling}
+                            label={isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
+                            tooltip={
+                              c.is_hearted
+                                ? 'Remove Creator Heart on YouTube'
+                                : 'Give Creator Heart on YouTube'
+                            }
+                            icon={
+                              <Heart
+                                size={13}
+                                strokeWidth={2}
+                                className={
+                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
+                                    ? 'bys-heart-pop'
+                                    : undefined
+                                }
+                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
+                                fill={c.is_hearted ? 'var(--color-error)' : 'none'}
+                                color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                              />
+                            }
+                            onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
+                          />
+                        </div>
+                      </HStack>
+                    </VStack>
+                  </HStack>
                 </div>
               );
             })}
           </div>
-        </SurfacePanel>
+        </Card>
       )}
-    </div>
+    </VStack>
   );
 };

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-
-export type ThemeMode = 'light' | 'dark' | 'system';
+import type { ThemeMode } from '@astryxdesign/core/theme';
 
 const THEME_STORAGE_KEY = 'bys_theme_mode';
 
@@ -36,36 +35,27 @@ export function useThemeMode() {
       root.setAttribute('data-theme', mode);
     }
 
-    const mediaQuery =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)')
-        : null;
-
-    const syncDarkClassAndThemeColor = () => {
-      const isDark = mode === 'dark' || (mode === 'system' && Boolean(mediaQuery?.matches));
-      root.classList.toggle('dark', isDark);
-
+    const syncThemeColor = () => {
       const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (!meta) return;
       const computed = getComputedStyle(root).backgroundColor.trim();
       const resolved =
         computed && computed !== 'rgba(0, 0, 0, 0)' && computed !== 'transparent'
           ? computed
-          : isDark
-            ? '#0D0D0F'
-            : '#F2F2F5';
+          : '#0F1117';
       meta.setAttribute('content', resolved);
     };
 
-    syncDarkClassAndThemeColor();
+    syncThemeColor();
 
-    if (mode !== 'system' || !mediaQuery) {
+    if (mode !== 'system' || typeof window.matchMedia !== 'function') {
       return;
     }
 
-    mediaQuery.addEventListener('change', syncDarkClassAndThemeColor);
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    mediaQuery.addEventListener('change', syncThemeColor);
     return () => {
-      mediaQuery.removeEventListener('change', syncDarkClassAndThemeColor);
+      mediaQuery.removeEventListener('change', syncThemeColor);
     };
   }, [mode]);
 
@@ -73,39 +63,38 @@ export function useThemeMode() {
 }
 
 /**
- * Token-backed chart colors that automatically adapt to light/dark mode.
+ * Token-backed chart colors that automatically adapt to Astryx light/dark mode.
  * Restrained monochrome primary series, with semantic accents reserved for signals.
  */
 export const CHART_TOKENS = {
-  primaryStroke: 'var(--lg-text-primary)',
-  primaryFill: 'var(--lg-text-primary)',
-  secondaryStroke: 'var(--lg-text-secondary)',
-  secondaryFill: 'var(--lg-text-muted)',
-  mutedBar: 'var(--lg-text-muted)',
-  gridStroke: 'var(--lg-border)',
-  axisStroke: 'var(--lg-border)',
-  axisTick: 'var(--lg-text-secondary)',
-  tooltipBg: 'var(--lg-surface-elevated)',
-  tooltipBorder: 'var(--lg-border)',
-  tooltipText: 'var(--lg-text-primary)',
-  cursorFill: 'color-mix(in srgb, var(--lg-text-primary) 6%, transparent)',
-  success: '#22c55e',
-  successText: '#22c55e',
-  warning: '#f59e0b',
-  warningText: '#f59e0b',
-  error: '#ef4444',
-  errorText: '#ef4444',
-  accent: 'var(--lg-accent)',
+  primaryStroke: 'var(--color-text-primary)',
+  primaryFill: 'var(--color-text-primary)',
+  secondaryStroke: 'var(--color-text-secondary)',
+  secondaryFill: 'var(--color-data-gray-3)',
+  mutedBar: 'var(--color-data-gray-4)',
+  gridStroke: 'var(--color-border)',
+  axisStroke: 'var(--color-border)',
+  axisTick: 'var(--color-text-secondary)',
+  tooltipBg: 'var(--color-background-popover)',
+  tooltipBorder: 'var(--color-border-emphasized)',
+  tooltipText: 'var(--color-text-primary)',
+  cursorFill: 'var(--color-overlay-hover)',
+  success: 'var(--color-success)',
+  successText: 'var(--color-text-success)',
+  warning: 'var(--color-warning)',
+  warningText: 'var(--color-text-warning)',
+  error: 'var(--color-error)',
+  errorText: 'var(--color-text-error)',
+  accent: 'var(--color-accent)',
 } as const;
 
 export const RECHARTS_TOOLTIP_STYLE: React.CSSProperties = {
   backgroundColor: CHART_TOKENS.tooltipBg,
   border: `1px solid ${CHART_TOKENS.tooltipBorder}`,
-  borderRadius: '10px',
+  borderRadius: 'var(--radius-element)',
   color: CHART_TOKENS.tooltipText,
   fontSize: '12px',
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
-  backdropFilter: 'blur(16px)',
+  boxShadow: 'var(--shadow-med)',
 };
 
 export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
@@ -114,7 +103,7 @@ export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
 };
 
 export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
-  color: 'var(--lg-text-secondary)',
+  color: 'var(--color-text-secondary)',
   fontWeight: 600,
   marginBottom: '2px',
 };

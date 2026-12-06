@@ -1,6 +1,14 @@
 import React, { useMemo } from 'react';
-import { GlassSelect, type GlassSelectOption } from '@/components/liquid-glass/glass-select';
-import { GlassTabs, type GlassTabOption } from '@/components/liquid-glass/glass-tabs';
+import { TopNav } from '@astryxdesign/core/TopNav';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { HStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { RefreshCw, Search } from 'lucide-react';
 import type {
   Channel,
   ContentFilter,
@@ -8,11 +16,11 @@ import type {
   PlatformFilter,
   SyncStatus,
 } from '../../api/types';
-import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { formatRelativeTime } from '../../utils/format';
+import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { platformMeta } from '../common/PlatformBadge';
 
-export interface TopBarProps {
+interface TopBarProps {
   channels: Channel[];
   platform: PlatformFilter;
   onChangePlatform: (p: PlatformFilter) => void;
@@ -24,28 +32,10 @@ export interface TopBarProps {
   onChangeDateRange: (dr: DateRangeFilter) => void;
   syncStatus?: SyncStatus;
   isSyncing: boolean;
+  onSyncNow: () => void;
+  onOpenCommandPalette: () => void;
   onNavigateSettings: () => void;
 }
-
-const PLATFORM_OPTIONS: readonly GlassTabOption<PlatformFilter>[] = [
-  { value: 'all', label: 'All' },
-  { value: 'youtube', label: 'YouTube' },
-  { value: 'tiktok', label: 'TikTok' },
-  { value: 'instagram', label: 'Instagram' },
-];
-
-const CONTENT_OPTIONS: readonly GlassTabOption<ContentFilter>[] = [
-  { value: 'all', label: 'All' },
-  { value: 'long_form', label: 'Videos' },
-  { value: 'short', label: 'Shorts' },
-];
-
-const DATE_OPTIONS: readonly GlassTabOption<DateRangeFilter>[] = [
-  { value: '7d', label: '7d' },
-  { value: '28d', label: '28d' },
-  { value: '90d', label: '90d' },
-  { value: 'all', label: 'All' },
-];
 
 export const TopBar: React.FC<TopBarProps> = ({
   channels,
@@ -59,6 +49,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onChangeDateRange,
   syncStatus,
   isSyncing,
+  onSyncNow,
+  onOpenCommandPalette,
   onNavigateSettings,
 }) => {
   const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
@@ -84,8 +76,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       } (${syncStatus.active_tier_intervals.live_pulse_interval_sec ?? 150}s)`
     : 'No sync recorded yet';
 
-  const channelOptions = useMemo<GlassSelectOption[]>(() => {
-    const base: GlassSelectOption[] = [
+  const channelOptions = useMemo<SelectorOptionData[]>(() => {
+    const base: SelectorOptionData[] = [
       {
         value: 'all',
         label: `All (${channels.length})`,
@@ -95,96 +87,155 @@ export const TopBar: React.FC<TopBarProps> = ({
       const meta = platformMeta(ch.platform);
       base.push({
         value: ch.id,
-        label: `${ch.name} (${meta.short})`,
+        label: ch.name,
+        description: `${meta.label} · ${ch.video_count} videos`,
       });
     }
     return base;
   }, [channels]);
 
+  const channelById = useMemo(
+    () => new Map(channels.map((c) => [c.id, c])),
+    [channels],
+  );
+
   return (
-    <div
-      aria-label="Context filters and sync status"
-      className="flex flex-wrap items-center justify-between gap-3 py-1"
-    >
-      <div className="flex flex-wrap items-center gap-2.5">
-        <GlassTabs
-          aria-label="Platform filter"
-          size="sm"
-          value={platform}
-          onValueChange={onChangePlatform}
-          options={PLATFORM_OPTIONS}
-        />
-
-        <GlassSelect
-          label={<span className="sr-only">Channel</span>}
-          options={channelOptions}
-          value={selectedChannelId}
-          onValueChange={(val) => {
-            if (val) onSelectChannel(val);
-          }}
-          placeholder="Channel"
-          tempo="quick"
-          className="w-48! gap-0! [&_[data-glass-host]]:h-9! [&_[data-glass-host]]:gap-1.5 [&_[data-glass-host]]:px-3.5! [&_[data-glass-host]]:text-[13px]! [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:truncate"
-        />
-
-        {(platform === 'all' || platform === 'youtube') && (
-          <GlassTabs
-            aria-label="Content type filter"
+    <TopNav
+      label="Workspace filters and sync controls"
+      startContent={
+        <div className="bys-topbar-controls">
+          <Selector
+            label="Channel filter"
+            isLabelHidden
             size="sm"
-            value={contentType}
-            onValueChange={onChangeContentType}
-            options={CONTENT_OPTIONS}
+            variant="secondary"
+            width={200}
+            value={selectedChannelId}
+            onChange={(val) => {
+              if (val) onSelectChannel(val);
+            }}
+            options={channelOptions}
+            renderOption={(opt) => {
+              const ch = channelById.get(opt.value);
+              if (!ch) {
+                return <Text size="sm">{opt.label}</Text>;
+              }
+              const dotVariant =
+                ch.session_status === 'expired'
+                  ? 'warning'
+                  : ch.session_status === 'active' || ch.api_enabled
+                    ? 'success'
+                    : 'neutral';
+              return (
+                <HStack gap={2} vAlign="center">
+                  <StatusDot variant={dotVariant} label={ch.session_status} />
+                  <Text size="sm" maxLines={1}>
+                    {ch.name}
+                  </Text>
+                  <Text type="supporting" color="secondary" size="xsm">
+                    {platformMeta(ch.platform).short}
+                  </Text>
+                </HStack>
+              );
+            }}
           />
-        )}
 
-        <GlassTabs
-          aria-label="Date range filter"
-          size="sm"
-          value={dateRange}
-          onValueChange={onChangeDateRange}
-          options={DATE_OPTIONS}
-        />
-      </div>
-
-      <div className="flex items-center gap-2">
-        {expired && (
-          <button
-            type="button"
-            onClick={onNavigateSettings}
-            title={`Studio session expired for: ${syncStatus?.expired_channels.join(', ')}`}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/12 px-3 text-[12px] font-medium text-amber-700 transition-colors hover:bg-amber-500/18 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300"
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Search"
+            tooltip="Search (⌘K)"
+            icon={<Search size={15} strokeWidth={1.75} />}
+            onClick={onOpenCommandPalette}
+          />
+        </div>
+      }
+      centerContent={
+        <div className="bys-topbar-controls">
+          <SegmentedControl
+            label="Platform filter"
+            size="sm"
+            value={platform === 'instagram' ? 'all' : platform}
+            onChange={(val) => onChangePlatform(val as PlatformFilter)}
           >
-            <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-            Expired
-          </button>
-        )}
+            <SegmentedControlItem value="all" label="All" />
+            <SegmentedControlItem value="youtube" label="YT" />
+            <SegmentedControlItem value="tiktok" label="TikTok" />
+          </SegmentedControl>
 
-        <span
-          title={syncTooltip}
-          className={`tabular-nums inline-flex h-8 items-center gap-2 rounded-full border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3 text-[12px] font-medium text-[var(--lg-text-secondary)] backdrop-blur-md transition-colors ${
-            justSynced ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400' : ''
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${
-              syncing
-                ? 'animate-pulse bg-neutral-500 dark:bg-neutral-300'
-                : expired
-                  ? 'bg-amber-500'
-                  : 'bg-emerald-500'
-            }`}
-          />
-          <span className="bys-sync-label-clip">
-            <span
-              key={syncLabel}
-              className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}
+          {(platform === 'all' || platform === 'youtube') && (
+            <SegmentedControl
+              label="Content type filter"
+              size="sm"
+              value={contentType}
+              onChange={(val) => onChangeContentType(val as ContentFilter)}
             >
-              {syncLabel}
+              <SegmentedControlItem value="all" label="All" />
+              <SegmentedControlItem value="short" label="Shorts" />
+              <SegmentedControlItem value="long_form" label="Long" />
+            </SegmentedControl>
+          )}
+
+          <SegmentedControl
+            label="Date range filter"
+            size="sm"
+            value={dateRange}
+            onChange={(val) => onChangeDateRange(val as DateRangeFilter)}
+          >
+            <SegmentedControlItem value="7d" label="7d" />
+            <SegmentedControlItem value="28d" label="28d" />
+            <SegmentedControlItem value="90d" label="90d" />
+            <SegmentedControlItem value="all" label="All" />
+          </SegmentedControl>
+        </div>
+      }
+      endContent={
+        <div className="bys-topbar-controls">
+          {expired && (
+            <Button
+              variant="ghost"
+              size="sm"
+              label="Session expired"
+              tooltip={`Studio session expired for: ${syncStatus?.expired_channels.join(', ')}`}
+              onClick={onNavigateSettings}
+            >
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="warning" label="Session expired" />
+                <Text size="xsm" color="primary">
+                  Expired
+                </Text>
+              </HStack>
+            </Button>
+          )}
+
+          <Tooltip content={syncTooltip} placement="below">
+            <span
+              className={`bys-sync-pill tabular-nums ${syncing ? 'is-syncing' : ''} ${justSynced ? 'is-just-synced' : ''}`}
+            >
+              <StatusDot
+                variant={syncing ? 'accent' : expired ? 'warning' : 'success'}
+                isPulsing={syncing}
+                label={syncLabel}
+              />
+              <span className="bys-sync-label-clip">
+                <span key={syncLabel} className={shouldAnimateLabel ? 'bys-sync-label-swap' : undefined}>
+                  {syncLabel}
+                </span>
+              </span>
             </span>
-          </span>
-        </span>
-      </div>
-    </div>
+          </Tooltip>
+
+          <Button
+            variant="primary"
+            size="sm"
+            label={syncing ? 'Syncing' : 'Sync'}
+            isLoading={syncing}
+            isDisabled={channels.length === 0}
+            icon={<RefreshCw size={13} strokeWidth={2} />}
+            onClick={onSyncNow}
+          />
+        </div>
+      }
+    />
   );
 };

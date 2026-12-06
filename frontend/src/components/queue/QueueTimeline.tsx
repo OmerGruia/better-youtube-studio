@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SectionHeader, SurfacePanel } from '@/components/ui';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
 import type { QueueItem } from '../../api/types';
 import { formatCountdown } from '../../utils/format';
 
@@ -102,115 +105,117 @@ export const QueueTimeline: React.FC<QueueTimelineProps> = ({ items }) => {
     d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
 
   return (
-    <SurfacePanel className="flex flex-col gap-3">
-      <SectionHeader
-        title="Upload Timeline"
-        action={
-          next ? (
-            <span className="tabular-nums text-[12px] text-[var(--lg-text-secondary)]">
+    <Card padding={5}>
+      <VStack gap={3}>
+        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+          <Heading level={3} weight="semibold">
+            Upload Timeline
+          </Heading>
+          {next && (
+            <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
               Next upload {formatCountdown(next.item.scheduled_for)} · {next.item.title}
-            </span>
-          ) : undefined
-        }
-      />
+            </Text>
+          )}
+        </HStack>
 
-      <div className="bys-tl-scroll" ref={scrollRef}>
-        <div className="bys-tl-canvas" style={{ width, height }}>
-          {/* Day bands */}
-          {days.map((d, i) => {
-            const isToday = i === 0;
-            return (
-              <div
-                key={d.date.toISOString()}
-                className={`bys-tl-band${i % 2 ? ' is-alt' : ''}${d.count === 0 ? ' is-empty' : ''}${isToday ? ' is-today' : ''}`}
-                style={{ left: i * DAY_PX, width: DAY_PX }}
-              >
-                <div className="bys-tl-band-label">
-                  <span className="bys-tl-band-day">
-                    {isToday ? 'Today' : d.date.toLocaleDateString(undefined, { weekday: 'short' })}
-                  </span>
-                  <span className="bys-tl-band-date">
-                    {d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                  </span>
-                  <span className="bys-tl-band-count">{d.count}</span>
-                </div>
-                {d.count === 0 && (
-                  <div className="bys-tl-band-gap" style={{ top: axisY + 10 }}>
-                    No uploads
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {/* Axis */}
-          <div className="bys-tl-axis" style={{ top: axisY }} />
-          {days.map((_, i) => (
-            <div key={`tick-${i}`} className="bys-tl-tick" style={{ left: i * DAY_PX, top: axisY - 5 }} />
-          ))}
-
-          {/* Stems */}
-          <svg className="bys-tl-stems" width={width} height={height} aria-hidden="true">
-            {placed.map((e) => {
-              const cardTop = e.side === 'top' ? axisY - STEM - CARD_H : axisY + STEM;
-              const y2 = e.side === 'top' ? cardTop + CARD_H : cardTop;
-              const x2 = e.cardLeft + CARD_W / 2;
+        <div className="bys-tl-scroll" ref={scrollRef}>
+          <div className="bys-tl-canvas" style={{ width, height }}>
+            {/* Day bands */}
+            {days.map((d, i) => {
+              const isToday = i === 0;
               return (
-                <line
-                  key={e.item.id}
-                  x1={e.x}
-                  y1={axisY}
-                  x2={x2}
-                  y2={y2}
-                  stroke="var(--lg-text-secondary)"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                  opacity={0.55}
-                />
+                <div
+                  key={d.date.toISOString()}
+                  className={`bys-tl-band${i % 2 ? ' is-alt' : ''}${d.count === 0 ? ' is-empty' : ''}${isToday ? ' is-today' : ''}`}
+                  style={{ left: i * DAY_PX, width: DAY_PX }}
+                >
+                  <div className="bys-tl-band-label">
+                    <span className="bys-tl-band-day">
+                      {isToday ? 'Today' : d.date.toLocaleDateString(undefined, { weekday: 'short' })}
+                    </span>
+                    <span className="bys-tl-band-date">
+                      {d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                    </span>
+                    <span className="bys-tl-band-count">{d.count}</span>
+                  </div>
+                  {d.count === 0 && (
+                    <div className="bys-tl-band-gap" style={{ top: axisY + 10 }}>
+                      No uploads
+                    </div>
+                  )}
+                </div>
               );
             })}
-          </svg>
 
-          {/* Now marker */}
-          <div className="bys-tl-now" style={{ left: nowX, top: 0, height }}>
-            <span className="bys-tl-now-label" style={{ top: axisY - 26 }}>
-              Now {timeFmt(now)}
-            </span>
-          </div>
+            {/* Axis */}
+            <div className="bys-tl-axis" style={{ top: axisY }} />
+            {days.map((_, i) => (
+              <div key={`tick-${i}`} className="bys-tl-tick" style={{ left: i * DAY_PX, top: axisY - 5 }} />
+            ))}
 
-          {/* Events */}
-          {placed.map((e) => {
-            const isPast = e.at < now;
-            const cardTop = e.side === 'top' ? axisY - STEM - CARD_H : axisY + STEM;
-            return (
-              <React.Fragment key={e.item.id}>
-                <div
-                  className={`bys-tl-dot${isPast ? ' is-past' : ''}`}
-                  style={{ left: e.x, top: axisY }}
-                  title={`${timeFmt(e.at)} · ${e.item.title}`}
-                />
-                <div
-                  className={`bys-tl-card${isPast ? ' is-past' : ''}`}
-                  style={{ left: e.cardLeft, top: cardTop, width: CARD_W, height: CARD_H }}
-                  title={`${timeFmt(e.at)} · ${e.item.title}`}
-                >
-                  {e.item.thumbnail_url ? (
-                    <img src={e.item.thumbnail_url} alt="" loading="lazy" className="bys-tl-thumb" />
-                  ) : (
-                    <div className="bys-tl-thumb" />
-                  )}
-                  <div className="bys-tl-meta">
-                    <span className="bys-tl-time">{timeFmt(e.at)}</span>
-                    <span className="bys-tl-format">
-                      {e.item.content_type === 'short' ? 'Short' : 'Long'}
-                    </span>
+            {/* Stems */}
+            <svg className="bys-tl-stems" width={width} height={height} aria-hidden="true">
+              {placed.map((e) => {
+                const cardTop = e.side === 'top' ? axisY - STEM - CARD_H : axisY + STEM;
+                const y2 = e.side === 'top' ? cardTop + CARD_H : cardTop;
+                const x2 = e.cardLeft + CARD_W / 2;
+                return (
+                  <line
+                    key={e.item.id}
+                    x1={e.x}
+                    y1={axisY}
+                    x2={x2}
+                    y2={y2}
+                    stroke="var(--color-text-secondary)"
+                    strokeWidth={1}
+                    strokeDasharray="3 3"
+                    opacity={0.6}
+                  />
+                );
+              })}
+            </svg>
+
+            {/* Now marker */}
+            <div className="bys-tl-now" style={{ left: nowX, top: 0, height }}>
+              <span className="bys-tl-now-label" style={{ top: axisY - 26 }}>
+                Now {timeFmt(now)}
+              </span>
+            </div>
+
+            {/* Events */}
+            {placed.map((e) => {
+              const isPast = e.at < now;
+              const cardTop = e.side === 'top' ? axisY - STEM - CARD_H : axisY + STEM;
+              return (
+                <React.Fragment key={e.item.id}>
+                  <div
+                    className={`bys-tl-dot${isPast ? ' is-past' : ''}`}
+                    style={{ left: e.x, top: axisY }}
+                    title={`${timeFmt(e.at)} · ${e.item.title}`}
+                  />
+                  <div
+                    className={`bys-tl-card${isPast ? ' is-past' : ''}`}
+                    style={{ left: e.cardLeft, top: cardTop, width: CARD_W, height: CARD_H }}
+                    title={`${timeFmt(e.at)} · ${e.item.title}`}
+                  >
+                    {e.item.thumbnail_url ? (
+                      <img src={e.item.thumbnail_url} alt="" loading="lazy" className="bys-tl-thumb" />
+                    ) : (
+                      <div className="bys-tl-thumb" />
+                    )}
+                    <div className="bys-tl-meta">
+                      <span className="bys-tl-time">{timeFmt(e.at)}</span>
+                      <span className="bys-tl-format">
+                        {e.item.content_type === 'short' ? 'Short' : 'Long'}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </React.Fragment>
-            );
-          })}
+                </React.Fragment>
+              );
+            })}
+          </div>
         </div>
-      </div>
-    </SurfacePanel>
+      </VStack>
+    </Card>
   );
 };

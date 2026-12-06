@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
-import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
-import { SectionHeader, SkeletonPanel, StatusBadge, SurfacePanel } from '@/components/ui';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
 import type { MonetizationResponse, YppChannelProgress } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 
@@ -33,135 +41,153 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
   const [selectedId, setSelectedId] = useState<string>('');
 
   if (loading && !data) {
-    return <SkeletonPanel lines={4} className="h-full" />;
+    return (
+      <Card padding={5} height="100%">
+        <VStack gap={3}>
+          <Skeleton width={180} height={20} />
+          <Skeleton height={130} />
+        </VStack>
+      </Card>
+    );
   }
 
   const active: YppChannelProgress | undefined =
     channels.find((ch) => ch.channel_id === selectedId) ?? channels[0];
 
-  const rows = active
-    ? [
-        {
-          label: `Subscribers (${active.channel_name})`,
-          currentText: `${active.subscribers.toLocaleString()} / ${active.subscribers_target.toLocaleString()}`,
-          valuePct: pct(active.subscribers, active.subscribers_target),
-          done: active.subscribers >= active.subscribers_target,
-          pace: `${active.subs_pace_28d_per_day}/day (28d) · ${formatEta(active.est_days_to_1k_subs)}`,
-          ariaLabel: 'Subscribers toward YPP target',
-        },
-        {
-          label: 'Long-Form Watch Hours (365d)',
-          currentText: `${active.longform_watch_hours_365d.toLocaleString()}h / ${active.watch_hours_target.toLocaleString()}h`,
-          valuePct: pct(active.longform_watch_hours_365d, active.watch_hours_target),
-          done: active.longform_watch_hours_365d >= active.watch_hours_target,
-          pace: `${active.watch_hours_pace_28d_per_day}h/day (28d) · ${formatEta(active.est_days_to_ypp_watch_hours)}`,
-          ariaLabel: 'Long-form watch hours toward YPP target',
-        },
-        {
-          label: 'Shorts Views (90d · Alt Path)',
-          currentText: `${formatCompactNumber(active.shorts_views_90d)} / ${formatCompactNumber(active.shorts_views_target)}`,
-          valuePct: pct(active.shorts_views_90d, active.shorts_views_target),
-          done: active.shorts_views_90d >= active.shorts_views_target,
-          pace: `${formatCompactNumber(active.shorts_views_pace_28d_per_day)}/day (28d) · ${formatEta(active.est_days_to_ypp_shorts)}`,
-          ariaLabel: 'Shorts views toward YPP target',
-        },
-      ]
-    : [];
-
   return (
-    <SurfacePanel className="flex h-full flex-col justify-between gap-5">
-      <div className="flex flex-col gap-4">
-        <SectionHeader
-          title="YPP & Monetization"
-          action={
-            <div className="flex items-center gap-2">
+    <Card padding={5} height="100%">
+      <VStack gap={4} height="100%" justify="between">
+        <VStack gap={3}>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+            <Heading level={3} weight="semibold">
+              YPP &amp; Monetization
+            </Heading>
+            <HStack gap={2} vAlign="center">
               {active?.ypp_eligible && (
-                <StatusBadge tone="success">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  YPP Ready
-                </StatusBadge>
+                <HStack gap={1.5} vAlign="center">
+                  <StatusDot variant="success" label="YPP eligible" />
+                  <Text size="xsm" weight="medium" className="bys-text-success">
+                    YPP Ready
+                  </Text>
+                </HStack>
               )}
-              {data && <StatusBadge tone="neutral">{data.sponsor_readiness_tier}</StatusBadge>}
-            </div>
-          }
-        />
+              {data && <Badge variant="neutral" label={data.sponsor_readiness_tier} />}
+            </HStack>
+          </HStack>
 
-        {channels.length > 1 && active && (
-          <div className="max-w-full overflow-x-auto pb-0.5">
-            <GlassTabs
-              aria-label="Select channel for YPP tracker"
+          {channels.length > 1 && active && (
+            <SegmentedControl
+              label="Select channel for YPP tracker"
               size="sm"
               value={active.channel_id}
-              onValueChange={setSelectedId}
-              options={channels.map((ch) => ({
-                value: ch.channel_id,
-                label: ch.channel_name,
-              }))}
-              className="self-start"
-            />
-          </div>
-        )}
+              onChange={setSelectedId}
+            >
+              {channels.map((ch) => (
+                <SegmentedControlItem
+                  key={ch.channel_id}
+                  value={ch.channel_id}
+                  label={ch.channel_name}
+                />
+              ))}
+            </SegmentedControl>
+          )}
 
-        {!active ? (
-          <p className="text-[13px] text-[var(--lg-text-secondary)]">
-            Connect a YouTube channel to track YPP eligibility and RPM projections.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3.5">
-            {rows.map((row) => (
-              <div key={row.label} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 text-[13px]">
-                  <span className="font-medium text-[var(--lg-text-primary)]">{row.label}</span>
-                  <span className="tabular-nums font-semibold text-[var(--lg-text-primary)]">
-                    {row.currentText}
-                  </span>
-                </div>
-                <div
-                  role="progressbar"
-                  aria-label={row.ariaLabel}
-                  aria-valuenow={Math.round(row.valuePct)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="h-2 w-full overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
-                >
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-300 ${
-                      row.done ? 'bg-emerald-500' : 'bg-neutral-700 dark:bg-neutral-300'
-                    }`}
-                    style={{ width: `${row.valuePct}%` }}
-                  />
-                </div>
-                <span className="tabular-nums text-[11.5px] text-[var(--lg-text-secondary)]">
-                  {row.pace}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          {!active ? (
+            <Text type="supporting" color="secondary">
+              Connect a YouTube channel to track YPP eligibility and RPM projections.
+            </Text>
+          ) : (
+            <VStack gap={3}>
+              <VStack gap={1}>
+                <HStack hAlign="between" vAlign="center" gap={2}>
+                  <Text size="sm" weight="medium">
+                    Subscribers ({active.channel_name})
+                  </Text>
+                  <Text size="sm" weight="semibold" hasTabularNumbers>
+                    {active.subscribers.toLocaleString()} / {active.subscribers_target.toLocaleString()}
+                  </Text>
+                </HStack>
+                <ProgressBar
+                  label="Subscribers toward YPP target"
+                  isLabelHidden
+                  value={pct(active.subscribers, active.subscribers_target)}
+                  max={100}
+                  variant={active.subscribers >= active.subscribers_target ? 'success' : 'neutral'}
+                />
+                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                  {active.subs_pace_28d_per_day}/day (28d) · {formatEta(active.est_days_to_1k_subs)}
+                </Text>
+              </VStack>
 
-      {active && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--lg-border)] pt-3.5">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[11.5px] text-[var(--lg-text-secondary)]">
-              Post-YPP AdSense Run-Rate
-            </span>
-            <span className="tabular-nums text-[13.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {formatUsd(active.est_monthly_revenue_low_usd)} –{' '}
-              {formatUsd(active.est_monthly_revenue_high_usd)}/mo
-            </span>
-          </div>
-          <div className="flex flex-col items-end gap-0.5">
-            <span className="text-[11.5px] text-[var(--lg-text-secondary)]">
-              All-Platform 28d Reach
-            </span>
-            <span className="tabular-nums text-[13.5px] font-semibold text-[var(--lg-text-primary)]">
-              {formatCompactNumber(data?.combined_monthly_views_28d ?? 0)} /{' '}
-              {formatCompactNumber(data?.sponsor_next_milestone_views ?? 500_000)}
-            </span>
-          </div>
-        </div>
-      )}
-    </SurfacePanel>
+              <VStack gap={1}>
+                <HStack hAlign="between" vAlign="center" gap={2}>
+                  <Text size="sm" weight="medium">
+                    Long-Form Watch Hours (365d)
+                  </Text>
+                  <Text size="sm" weight="semibold" hasTabularNumbers>
+                    {active.longform_watch_hours_365d.toLocaleString()}h / {active.watch_hours_target.toLocaleString()}h
+                  </Text>
+                </HStack>
+                <ProgressBar
+                  label="Long-form watch hours toward YPP target"
+                  isLabelHidden
+                  value={pct(active.longform_watch_hours_365d, active.watch_hours_target)}
+                  max={100}
+                  variant={active.longform_watch_hours_365d >= active.watch_hours_target ? 'success' : 'neutral'}
+                />
+                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                  {active.watch_hours_pace_28d_per_day}h/day (28d) · {formatEta(active.est_days_to_ypp_watch_hours)}
+                </Text>
+              </VStack>
+
+              <VStack gap={1}>
+                <HStack hAlign="between" vAlign="center" gap={2}>
+                  <Text size="sm" weight="medium">
+                    Shorts Views (90d · Alt Path)
+                  </Text>
+                  <Text size="sm" weight="semibold" hasTabularNumbers>
+                    {formatCompactNumber(active.shorts_views_90d)} / {formatCompactNumber(active.shorts_views_target)}
+                  </Text>
+                </HStack>
+                <ProgressBar
+                  label="Shorts views toward YPP target"
+                  isLabelHidden
+                  value={pct(active.shorts_views_90d, active.shorts_views_target)}
+                  max={100}
+                  variant={active.shorts_views_90d >= active.shorts_views_target ? 'success' : 'neutral'}
+                />
+                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                  {formatCompactNumber(active.shorts_views_pace_28d_per_day)}/day (28d) · {formatEta(active.est_days_to_ypp_shorts)}
+                </Text>
+              </VStack>
+            </VStack>
+          )}
+        </VStack>
+
+        {active && (
+          <VStack gap={3}>
+            <Divider />
+            <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+              <VStack gap={0.5}>
+                <Text type="supporting" color="secondary" size="xsm">
+                  Post-YPP AdSense Run-Rate
+                </Text>
+                <Text size="sm" weight="semibold" hasTabularNumbers className="bys-text-success">
+                  {formatUsd(active.est_monthly_revenue_low_usd)} – {formatUsd(active.est_monthly_revenue_high_usd)}/mo
+                </Text>
+              </VStack>
+              <VStack gap={0.5} align="end">
+                <Text type="supporting" color="secondary" size="xsm">
+                  All-Platform 28d Reach
+                </Text>
+                <Text size="sm" weight="semibold" hasTabularNumbers>
+                  {formatCompactNumber(data?.combined_monthly_views_28d ?? 0)} / {formatCompactNumber(data?.sponsor_next_milestone_views ?? 500_000)}
+                </Text>
+              </VStack>
+            </HStack>
+          </VStack>
+        )}
+      </VStack>
+    </Card>
   );
 };

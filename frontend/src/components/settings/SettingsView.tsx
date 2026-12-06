@@ -1,25 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Code } from '@astryxdesign/core/Code';
+import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { KeyRound, Plus, RefreshCw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Switch } from '@/components/liquid-glass/controls/Switch';
-import { GlassButton } from '@/components/liquid-glass/glass-button';
-import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '@/components/liquid-glass/glass-dialog';
-import { GlassSelect, type GlassSelectOption } from '@/components/liquid-glass/glass-select';
-import {
-  EmptyState,
-  Input,
-  SectionHeader,
-  StatusBadge,
-  SurfacePanel,
-  useAppToast,
-} from '@/components/ui';
 import { api } from '../../api/client';
 import type { AppSettings, Channel, SyncRun, SyncStatus } from '../../api/types';
 import { formatRelativeTime } from '../../utils/format';
@@ -34,6 +35,8 @@ interface SettingsViewProps {
   onDefaultChannelChanged?: () => void;
 }
 
+type SyncRunRow = SyncRun & Record<string, unknown>;
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   channels,
   settings,
@@ -42,22 +45,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDefaultChannelChanged,
 }) => {
   const qc = useQueryClient();
-  const { notify } = useAppToast();
   const cookieFileRef = useRef<HTMLInputElement | null>(null);
   const [showAddSource, setShowAddSource] = useState(false);
 
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [queueSource, setQueueSource] = useState('');
-  const [apiInterval, setApiInterval] = useState('60');
-  const [studioInterval, setStudioInterval] = useState('150');
-  const [deepInterval, setDeepInterval] = useState('30');
-  const [histInterval, setHistInterval] = useState('360');
-  const [breakoutTh, setBreakoutTh] = useState('1.8');
-  const [flatlinedTh, setFlatlinedTh] = useState('0.5');
-  const [minRateViews, setMinRateViews] = useState('100');
+  const [apiInterval, setApiInterval] = useState(60);
+  const [studioInterval, setStudioInterval] = useState(150);
+  const [deepInterval, setDeepInterval] = useState(30);
+  const [histInterval, setHistInterval] = useState(360);
+  const [breakoutTh, setBreakoutTh] = useState(1.8);
+  const [flatlinedTh, setFlatlinedTh] = useState(0.5);
+  const [minRateViews, setMinRateViews] = useState(100);
   const [minPublishedDate, setMinPublishedDate] = useState('');
   const [defaultChannelId, setDefaultChannelId] = useState('');
-  const [switchResetMap, setSwitchResetMap] = useState<Record<string, number>>({});
 
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -75,13 +76,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     if (!settings) return;
     setQueueSource(settings.queue_feed_source);
-    setApiInterval(String(settings.live_pulse_api_interval_sec));
-    setStudioInterval(String(settings.live_pulse_studio_interval_sec));
-    setDeepInterval(String(settings.deep_studio_interval_min));
-    setHistInterval(String(settings.historical_interval_min));
-    setBreakoutTh(String(settings.outlier_breakout_threshold));
-    setFlatlinedTh(String(settings.outlier_flatlined_threshold));
-    setMinRateViews(String(settings.min_views_for_rate_metrics ?? 100));
+    setApiInterval(settings.live_pulse_api_interval_sec);
+    setStudioInterval(settings.live_pulse_studio_interval_sec);
+    setDeepInterval(settings.deep_studio_interval_min);
+    setHistInterval(settings.historical_interval_min);
+    setBreakoutTh(settings.outlier_breakout_threshold);
+    setFlatlinedTh(settings.outlier_flatlined_threshold);
+    setMinRateViews(settings.min_views_for_rate_metrics ?? 100);
     setMinPublishedDate(settings.video_min_published_date ?? '');
     setDefaultChannelId(settings.default_channel_id ?? '');
   }, [settings]);
@@ -105,9 +106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         default_channel_id: defaultChannelId,
       });
       setApiKeyInput('');
-      const msg = 'Settings saved and tiered scheduler updated.';
-      setSaveNotice({ type: 'success', text: msg });
-      notify({ tone: 'success', title: msg });
+      setSaveNotice({ type: 'success', text: 'Settings saved and tiered scheduler updated.' });
       if (defaultChannelId !== (settings?.default_channel_id ?? '')) {
         onDefaultChannelChanged?.();
       }
@@ -119,9 +118,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       qc.invalidateQueries({ queryKey: ['experiments'] });
       qc.invalidateQueries({ queryKey: ['cross-platform'] });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to save settings';
-      setSaveNotice({ type: 'error', text: msg });
-      notify({ tone: 'error', title: 'Save failed', description: msg });
+      setSaveNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save settings',
+      });
     } finally {
       setSaving(false);
     }
@@ -135,14 +135,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       await api.deleteChannel(target.id);
       setPendingDeleteChannel(null);
-      const msg = `Removed channel "${target.name}" and its local cached data.`;
-      setSessionNotice({ type: 'success', text: msg });
-      notify({ tone: 'success', title: 'Channel removed', description: msg });
+      setSessionNotice({
+        type: 'success',
+        text: `Removed channel "${target.name}" and its local cached data.`,
+      });
       qc.invalidateQueries();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : `Failed to remove ${target.name}`;
-      setSessionNotice({ type: 'error', text: msg });
-      notify({ tone: 'error', title: 'Remove failed', description: msg });
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Failed to remove ${target.name}`,
+      });
     } finally {
       setDeletingChannelId(null);
     }
@@ -155,10 +157,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['sync-status'] });
     } catch (err) {
-      setSwitchResetMap((prev) => ({ ...prev, [channelId]: (prev[channelId] ?? 0) + 1 }));
-      const msg = err instanceof Error ? err.message : 'Failed to update channel state';
-      setSessionNotice({ type: 'error', text: msg });
-      notify({ tone: 'error', title: msg });
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update channel state',
+      });
     }
   };
 
@@ -167,18 +169,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setRefreshingChannelId(ch.id);
     try {
       const res = await api.refreshChannelSession(ch.id);
-      const msg = `${ch.name}: ${res.message}`;
-      setSessionNotice({ type: res.ok ? 'success' : 'warning', text: msg });
-      notify({ tone: res.ok ? 'success' : 'warning', title: msg });
+      setSessionNotice({
+        type: res.ok ? 'success' : 'warning',
+        text: `${ch.name}: ${res.message}`,
+      });
       if (!res.ok) {
         setCookieEditChannelId(ch.id);
       }
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['sync-status'] });
     } catch (err) {
-      const msg = `${ch.name}: ${err instanceof Error ? err.message : 'Session refresh failed'}`;
-      setSessionNotice({ type: 'error', text: msg });
-      notify({ tone: 'error', title: msg });
+      setSessionNotice({
+        type: 'error',
+        text: `${ch.name}: ${err instanceof Error ? err.message : 'Session refresh failed'}`,
+      });
     } finally {
       setRefreshingChannelId(null);
     }
@@ -199,15 +203,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       });
       setCookieInput('');
       setCookieEditChannelId(null);
-      const msg = `${ch.name}: Fresh session cookies saved.`;
-      setSessionNotice({ type: 'success', text: msg });
-      notify({ tone: 'success', title: msg });
+      setSessionNotice({
+        type: 'success',
+        text: `${ch.name}: Fresh session cookies saved.`,
+      });
       qc.invalidateQueries({ queryKey: ['channels'] });
       qc.invalidateQueries({ queryKey: ['sync-status'] });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Invalid cookie JSON';
-      setSessionNotice({ type: 'error', text: msg });
-      notify({ tone: 'error', title: msg });
+      setSessionNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Invalid cookie JSON',
+      });
     } finally {
       setCookieSaving(false);
     }
@@ -226,8 +232,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
-  const defaultChannelOptions = useMemo<GlassSelectOption[]>(() => {
-    const opts: GlassSelectOption[] = [
+  const defaultChannelOptions = useMemo<SelectorOptionData[]>(() => {
+    const opts: SelectorOptionData[] = [
       { value: '__auto__', label: 'Auto (Primary Channel)' },
       { value: 'all', label: 'All Channels' },
     ];
@@ -250,499 +256,454 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ? defaultChannelId
         : '__auto__';
 
-  const recentRuns: SyncRun[] = syncStatus?.recent_runs ?? [];
+  const syncRunColumns = useMemo<TableColumn<SyncRunRow>[]>(
+    () => [
+      {
+        key: 'started_at',
+        header: 'When',
+        width: pixel(118),
+        renderCell: (run) => (
+          <Text size="sm" color="secondary" hasTabularNumbers>
+            {formatRelativeTime(run.started_at)}
+          </Text>
+        ),
+      },
+      {
+        key: 'tier',
+        header: 'Tier',
+        width: pixel(112),
+        renderCell: (run) => <Text size="sm">{run.tier}</Text>,
+      },
+      {
+        key: 'provider',
+        header: 'Provider',
+        width: pixel(120),
+        renderCell: (run) => <Text size="sm" color="secondary">{run.provider}</Text>,
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        width: pixel(136),
+        renderCell: (run) => {
+          const variant =
+            run.status === 'success'
+              ? 'success'
+              : run.status === 'session_expired' || run.status === 'partial'
+                ? 'warning'
+                : 'error';
+          return (
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot variant={variant} label={run.status} />
+              <Text size="sm">{run.status}</Text>
+            </HStack>
+          );
+        },
+      },
+      {
+        key: 'videos_updated',
+        header: 'Videos',
+        align: 'end',
+        width: pixel(84),
+        renderCell: (run) => (
+          <Text size="sm" hasTabularNumbers>
+            {run.videos_updated}
+          </Text>
+        ),
+      },
+      {
+        key: 'message',
+        header: 'Details',
+        width: proportional(2, { minWidth: 200 }),
+        renderCell: (run) => (
+          <Text type="supporting" color="secondary" size="xsm" maxLines={1}>
+            {run.message || '—'}
+          </Text>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const recentRuns = (syncStatus?.recent_runs ?? []) as SyncRunRow[];
 
   return (
-    <div className="space-y-6">
-      <h1 className="hidden md:block text-[22px] font-semibold tracking-[-0.025em] text-[var(--lg-text-primary)]">
-        Settings
-      </h1>
+    <VStack gap={6}>
+      <div className="bys-page-header">
+        <Heading level={1}>Settings</Heading>
+      </div>
 
       {/* Connected Channels */}
-      <SurfacePanel padding="none" className="overflow-hidden">
-        <div className="border-b border-[var(--lg-border)] px-5 py-4">
-          <SectionHeader
-            title="Connected Channels"
-            subtitle="Studio sessions, CSV imports, and YouTube Data API v3 links"
-            action={
-              <GlassButton
-                material="tinted"
-                size="sm"
-                icon={<Plus size={14} />}
-                onClick={() => setShowAddSource((s) => !s)}
-                className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
-              >
-                {showAddSource ? 'Hide Connect Panel' : 'Add Channel / CSV'}
-              </GlassButton>
-            }
-          />
-        </div>
+      <Card padding={5}>
+        <VStack gap={4}>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+            <VStack gap={0.5}>
+              <Heading level={3} weight="semibold">
+                Connected Channels
+              </Heading>
+              <Text type="supporting" color="secondary" size="xsm">
+                Studio sessions, CSV imports, and YouTube Data API v3 links
+              </Text>
+            </VStack>
 
-        {sessionNotice ? (
-          <div className="border-b border-[var(--lg-border)] px-5 py-3">
-            <div
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} />}
+              label={showAddSource ? 'Hide Connect Panel' : 'Add Channel / CSV'}
+              onClick={() => setShowAddSource((s) => !s)}
+            />
+          </HStack>
+
+          {sessionNotice && (
+            <Banner
+              status={sessionNotice.type}
               role={sessionNotice.type === 'error' ? 'alert' : undefined}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-[12.5px] ${
-                sessionNotice.type === 'error'
-                  ? 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                  : sessionNotice.type === 'warning'
-                    ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                    : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              }`}
-            >
-              <span>{sessionNotice.text}</span>
-              <button
-                type="button"
-                onClick={() => setSessionNotice(null)}
-                className="shrink-0 cursor-pointer text-[11px] font-medium opacity-70 hover:opacity-100"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        ) : null}
+              title={sessionNotice.text}
+              isDismissable
+              onDismiss={() => setSessionNotice(null)}
+            />
+          )}
 
-        {channels.length === 0 ? (
-          <div className="p-6">
-            <EmptyState title="No channels connected yet" />
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--lg-border)]">
-            {channels.map((ch) => {
-              const hasSession = Boolean(ch.studio_session_path);
-              const expDays = ch.session_expires_in_days;
-              const expSoon = expDays !== null && expDays !== undefined && expDays <= 14;
-              const expPast = expDays !== null && expDays !== undefined && expDays <= 0;
-              const isRefreshing = refreshingChannelId === ch.id;
-              const editingCookies = cookieEditChannelId === ch.id;
+          {channels.length === 0 ? (
+            <EmptyState isCompact title="No channels connected yet" />
+          ) : (
+            <div className="bys-list">
+              {channels.map((ch) => {
+                const hasSession = Boolean(ch.studio_session_path);
+                const expDays = ch.session_expires_in_days;
+                const expSoon = expDays !== null && expDays !== undefined && expDays <= 14;
+                const expPast = expDays !== null && expDays !== undefined && expDays <= 0;
+                const isRefreshing = refreshingChannelId === ch.id;
+                const editingCookies = cookieEditChannelId === ch.id;
 
-              return (
-                <div key={ch.id} className="space-y-3 px-5 py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <PlatformBadge platform={ch.platform} compact />
-                        <span className="text-[13.5px] font-semibold text-[var(--lg-text-primary)]">
-                          {ch.name}
-                        </span>
-                        {ch.source_types.map((st) => (
-                          <StatusBadge key={st} tone="neutral">
-                            {st.replace('_', ' ')}
-                          </StatusBadge>
-                        ))}
-                        {!ch.enabled ? <StatusBadge tone="neutral">Disabled</StatusBadge> : null}
-                        {ch.session_status === 'expired' ? (
-                          <StatusBadge tone="warning">
-                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                            Session Expired
-                          </StatusBadge>
-                        ) : null}
-                        {ch.session_status === 'active' ? (
-                          <StatusBadge tone="success">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                            Active
-                          </StatusBadge>
-                        ) : null}
-                        {hasSession && expDays !== null && expDays !== undefined ? (
-                          <span
-                            title={
-                              `Earliest auth cookie expires ${formatExpiryDate(ch.session_expires_at)}` +
-                              (ch.session_refreshed_at
-                                ? ` · Rotated ${formatRelativeTime(ch.session_refreshed_at)}`
-                                : '') +
-                              '. Click Refresh Session to verify and rotate cookies.'
-                            }
-                            className={`border-b border-dotted border-[var(--lg-text-muted)] text-[12px] tabular-nums cursor-help ${
-                              expPast
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : expSoon
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-[var(--lg-text-secondary)]'
-                            }`}
+                return (
+                  <div
+                    key={ch.id}
+                    className="bys-list-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}
+                  >
+                    <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                      <VStack gap={1} style={{ minWidth: 0, flex: 1 }}>
+                        <HStack gap={2} vAlign="center" wrap="wrap">
+                          <PlatformBadge platform={ch.platform} compact />
+                          <Text size="sm" weight="semibold">
+                            {ch.name}
+                          </Text>
+                          {ch.source_types.map((st) => (
+                            <Badge key={st} variant="neutral" label={st.replace('_', ' ')} />
+                          ))}
+                          {!ch.enabled && <Badge variant="neutral" label="Disabled" />}
+                          {ch.session_status === 'expired' && (
+                            <HStack gap={1} vAlign="center">
+                              <StatusDot variant="warning" label="Session expired" />
+                              <Text size="xsm" weight="medium" className="bys-text-warning">
+                                Session Expired
+                              </Text>
+                            </HStack>
+                          )}
+                          {ch.session_status === 'active' && (
+                            <HStack gap={1} vAlign="center">
+                              <StatusDot variant="success" label="Studio active" />
+                              <Text size="xsm" color="secondary">
+                                Active
+                              </Text>
+                            </HStack>
+                          )}
+                          {hasSession && expDays !== null && expDays !== undefined && (
+                            <Tooltip
+                              content={
+                                `Earliest auth cookie expires ${formatExpiryDate(ch.session_expires_at)}` +
+                                (ch.session_refreshed_at
+                                  ? ` · Rotated ${formatRelativeTime(ch.session_refreshed_at)}`
+                                  : '') +
+                                '. Click Refresh Session to verify and rotate cookies.'
+                              }
+                            >
+                              <span
+                                className={`bys-help-underline tabular-nums ${
+                                  expPast
+                                    ? 'bys-text-error'
+                                    : expSoon
+                                      ? 'bys-text-warning'
+                                      : 'bys-text-secondary'
+                                }`}
+                                style={{ fontSize: 12 }}
+                              >
+                                {formatSessionExpiryLabel(expDays)}
+                              </span>
+                            </Tooltip>
+                          )}
+                        </HStack>
+
+                        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                          {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) · Last synced{' '}
+                          {formatRelativeTime(ch.last_synced_at)}
+                          {hasSession && ch.session_expires_at
+                            ? ` · Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
+                            : ''}
+                        </Text>
+
+                        {ch.session_message && (
+                          <Text
+                            type="supporting"
+                            size="xsm"
+                            className={ch.session_status === 'expired' ? 'bys-text-warning' : 'bys-text-secondary'}
                           >
-                            {formatSessionExpiryLabel(expDays)}
-                          </span>
-                        ) : null}
-                      </div>
+                            {ch.session_message}
+                          </Text>
+                        )}
+                      </VStack>
 
-                      <p className="text-[12px] text-[var(--lg-text-secondary)] tabular-nums">
-                        {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) · Last synced{' '}
-                        {formatRelativeTime(ch.last_synced_at)}
-                        {hasSession && ch.session_expires_at
-                          ? ` · Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
-                          : ''}
-                      </p>
-
-                      {ch.session_message ? (
-                        <p
-                          className={`text-[12px] ${
-                            ch.session_status === 'expired'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-[var(--lg-text-secondary)]'
-                          }`}
-                        >
-                          {ch.session_message}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex [&_label]:sr-only [&>div]:gap-0">
+                      <HStack gap={2} vAlign="center" wrap="wrap">
                         <Switch
-                          key={`${ch.id}-${switchResetMap[ch.id] ?? 0}`}
                           size="sm"
                           label={`Toggle fetching for ${ch.name}`}
-                          color="#52525b"
-                          checked={ch.enabled}
+                          isLabelHidden
+                          value={ch.enabled}
                           onChange={(checked) => handleToggleChannel(ch.id, checked)}
                         />
-                      </div>
 
-                      {hasSession ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={isRefreshing}
-                            title="Verify login in headless Chromium and rotate auth cookies"
-                            onClick={() => handleRefreshSession(ch)}
-                            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--lg-border)] bg-black/[0.04] px-3 text-[12px] font-medium text-[var(--lg-text-primary)] transition-colors hover:bg-black/[0.08] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
-                          >
-                            <ShieldCheck size={13} />
-                            <span>{isRefreshing ? 'Refreshing…' : 'Refresh Session'}</span>
-                          </button>
+                        {hasSession && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              isLoading={isRefreshing}
+                              tooltip="Verify login in headless Chromium and rotate auth cookies"
+                              icon={<ShieldCheck size={13} />}
+                              label={isRefreshing ? 'Refreshing…' : 'Refresh Session'}
+                              onClick={() => handleRefreshSession(ch)}
+                            />
+                            <Button
+                              size="sm"
+                              variant={ch.session_status === 'expired' ? 'primary' : 'ghost'}
+                              icon={<KeyRound size={13} />}
+                              label={editingCookies ? 'Cancel' : 'Cookies'}
+                              onClick={() => {
+                                setCookieInput('');
+                                setCookieEditChannelId(editingCookies ? null : ch.id);
+                              }}
+                            />
+                          </>
+                        )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCookieInput('');
-                              setCookieEditChannelId(editingCookies ? null : ch.id);
-                            }}
-                            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors ${
-                              ch.session_status === 'expired'
-                                ? 'border-transparent bg-neutral-800 text-white hover:bg-neutral-700 dark:bg-neutral-200 dark:text-neutral-950 dark:hover:bg-neutral-300'
-                                : 'border-[var(--lg-border)] bg-transparent text-[var(--lg-text-secondary)] hover:bg-black/[0.05] hover:text-[var(--lg-text-primary)] dark:hover:bg-white/[0.08]'
-                            }`}
-                          >
-                            <KeyRound size={13} />
-                            <span>{editingCookies ? 'Cancel' : 'Cookies'}</span>
-                          </button>
-                        </>
-                      ) : null}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={!ch.enabled}
+                          icon={<RefreshCw size={13} />}
+                          label="Sync"
+                          onClick={() => onSyncChannel(ch.id)}
+                        />
 
-                      <button
-                        type="button"
-                        disabled={!ch.enabled}
-                        onClick={() => onSyncChannel(ch.id)}
-                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--lg-border)] bg-black/[0.04] px-3 text-[12px] font-medium text-[var(--lg-text-primary)] transition-colors hover:bg-black/[0.08] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
-                      >
-                        <RefreshCw size={13} />
-                        <span>Sync</span>
-                      </button>
+                        <IconButton
+                          size="sm"
+                          variant="ghost"
+                          label={`Remove channel ${ch.name}`}
+                          tooltip={`Remove ${ch.name}`}
+                          isDisabled={deletingChannelId === ch.id}
+                          icon={<Trash2 size={14} />}
+                          onClick={() => setPendingDeleteChannel(ch)}
+                        />
+                      </HStack>
+                    </HStack>
 
-                      <button
-                        type="button"
-                        aria-label={`Remove channel ${ch.name}`}
-                        title={`Remove ${ch.name}`}
-                        disabled={deletingChannelId === ch.id}
-                        onClick={() => setPendingDeleteChannel(ch)}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--lg-text-secondary)] transition-colors hover:bg-rose-500/12 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:text-rose-400"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+                    {hasSession && editingCookies && (
+                      <VStack gap={3} paddingBlockStart={2}>
+                        <Divider />
+                        <Text type="supporting" color="secondary" size="xsm">
+                          Paste fresh Playwright <Code>storage_state.json</Code> or exported browser cookie array for{' '}
+                          <strong>{ch.name}</strong>:
+                        </Text>
+                        <TextArea
+                          label="Fresh cookie JSON"
+                          isLabelHidden
+                          rows={4}
+                          value={cookieInput}
+                          onChange={setCookieInput}
+                          placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
+                        />
+                        <input
+                          ref={cookieFileRef}
+                          type="file"
+                          hidden
+                          accept=".json,application/json"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (file) setCookieInput(await file.text());
+                            e.target.value = '';
+                          }}
+                        />
+                        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label="Load JSON File"
+                            onClick={() => cookieFileRef.current?.click()}
+                          />
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={cookieSaving}
+                            isDisabled={!cookieInput.trim()}
+                            label={cookieSaving ? 'Saving…' : 'Save Fresh Cookies'}
+                            onClick={() => handleSaveChannelCookies(ch)}
+                          />
+                        </HStack>
+                      </VStack>
+                    )}
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </VStack>
+      </Card>
 
-                  {hasSession && editingCookies ? (
-                    <div className="space-y-3 border-t border-[var(--lg-border)] pt-3">
-                      <p className="text-[12px] text-[var(--lg-text-secondary)]">
-                        Paste fresh Playwright{' '}
-                        <code className="rounded bg-black/[0.06] px-1.5 py-0.5 font-mono text-[11px] dark:bg-white/[0.1]">
-                          storage_state.json
-                        </code>{' '}
-                        or exported browser cookie array for <strong>{ch.name}</strong>:
-                      </p>
-                      <textarea
-                        aria-label="Fresh cookie JSON"
-                        rows={4}
-                        value={cookieInput}
-                        onChange={(e) => setCookieInput(e.target.value)}
-                        placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
-                        className="w-full rounded-xl border border-[var(--lg-border)] bg-[var(--lg-surface)] px-3 py-2 font-mono text-[12px] text-[var(--lg-text-primary)] placeholder:text-[var(--lg-text-muted)] backdrop-blur-md focus:border-[var(--lg-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--lg-accent)]/25"
-                      />
-                      <input
-                        ref={cookieFileRef}
-                        type="file"
-                        hidden
-                        accept=".json,application/json"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (file) setCookieInput(await file.text());
-                          e.target.value = '';
-                        }}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <GlassButton
-                          size="sm"
-                          onClick={() => cookieFileRef.current?.click()}
-                        >
-                          Load JSON File
-                        </GlassButton>
-                        <GlassButton
-                          material="tinted"
-                          size="sm"
-                          disabled={cookieSaving || !cookieInput.trim()}
-                          onClick={() => handleSaveChannelCookies(ch)}
-                          className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
-                        >
-                          {cookieSaving ? 'Saving…' : 'Save Fresh Cookies'}
-                        </GlassButton>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </SurfacePanel>
-
-      {showAddSource ? (
-        <SurfacePanel variant="subtle" padding="md">
+      {showAddSource && (
+        <Card padding={5} variant="muted">
           <ConnectOnboarding onConnected={() => setShowAddSource(false)} />
-        </SurfacePanel>
-      ) : null}
+        </Card>
+      )}
 
       {/* Sync Schedule, API & Thresholds */}
-      <SurfacePanel padding="md">
-        <form onSubmit={handleSaveSettings} className="space-y-5">
-          <SectionHeader
-            title="Sync Schedule, API & Thresholds"
-            subtitle="Tiered sync intervals automatically add jitter to avoid Studio lockouts"
-            action={
-              <GlassButton
+      <Card padding={5}>
+        <form onSubmit={handleSaveSettings}>
+          <VStack gap={5}>
+            <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+              <VStack gap={0.5}>
+                <Heading level={3} weight="semibold">
+                  Sync Schedule, API &amp; Thresholds
+                </Heading>
+                <Text type="supporting" color="secondary" size="xsm">
+                  Tiered sync intervals automatically add jitter to avoid Studio lockouts
+                </Text>
+              </VStack>
+              <Button
                 type="submit"
-                material="tinted"
+                variant="primary"
                 size="sm"
-                disabled={saving}
+                isLoading={saving}
                 icon={<Save size={14} />}
-                className="bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950"
-              >
-                {saving ? 'Saving…' : 'Save Settings'}
-              </GlassButton>
-            }
-          />
+                label={saving ? 'Saving…' : 'Save Settings'}
+              />
+            </HStack>
 
-          {saveNotice ? (
-            <div
-              role={saveNotice.type === 'error' ? 'alert' : undefined}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-[12.5px] ${
-                saveNotice.type === 'error'
-                  ? 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                  : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              }`}
-            >
-              <span>{saveNotice.text}</span>
-              <button
-                type="button"
-                onClick={() => setSaveNotice(null)}
-                className="shrink-0 cursor-pointer text-[11px] font-medium opacity-70 hover:opacity-100"
-              >
-                Dismiss
-              </button>
-            </div>
-          ) : null}
+            {saveNotice && (
+              <Banner
+                status={saveNotice.type}
+                role={saveNotice.type === 'error' ? 'alert' : undefined}
+                title={saveNotice.text}
+                isDismissable
+                onDismiss={() => setSaveNotice(null)}
+              />
+            )}
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-api-key"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                YouTube Data API v3 Key <span className="text-[var(--lg-text-muted)]">(optional)</span>
-              </label>
-              <Input
-                id="settings-api-key"
+            <div className="bys-form-grid-2">
+              <TextInput
+                label="YouTube Data API v3 Key"
+                isOptional
                 type="password"
+                size="sm"
                 value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
+                onChange={setApiKeyInput}
                 placeholder={
                   settings?.youtube_api_key_configured
                     ? `Configured (${settings.youtube_api_key_masked}) — enter new key to replace`
                     : 'AIzaSy...'
                 }
+                description="Enables 1-minute live pulse"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Enables 1-minute live pulse</p>
-            </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-queue-source"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                External Queue Feed Source <span className="text-[var(--lg-text-muted)]">(optional)</span>
-              </label>
-              <Input
-                id="settings-queue-source"
+              <TextInput
+                label="External Queue Feed Source"
+                isOptional
+                size="sm"
                 value={queueSource}
-                onChange={(e) => setQueueSource(e.target.value)}
+                onChange={setQueueSource}
                 placeholder="queue/feed.json or https://example.com/queue.json"
+                description="Local JSON in ./data/queue/ or URL"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Local JSON in ./data/queue/ or URL</p>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 border-t border-[var(--lg-border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-api-interval"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Live Pulse (API, sec)
-              </label>
-              <Input
-                id="settings-api-interval"
-                type="number"
-                required
+            <div className="bys-form-grid-4">
+              <NumberInput
+                label="Live Pulse (API, sec)"
+                size="sm"
+                isIntegerOnly
+                value={apiInterval}
+                onChange={setApiInterval}
                 min={30}
                 max={3600}
-                step={1}
-                value={apiInterval}
-                onChange={(e) => setApiInterval(e.target.value)}
+                description="Videos ≤ 24h"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Videos ≤ 24h</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-studio-interval"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Live Pulse (Studio, sec)
-              </label>
-              <Input
-                id="settings-studio-interval"
-                type="number"
-                required
+              <NumberInput
+                label="Live Pulse (Studio, sec)"
+                size="sm"
+                isIntegerOnly
+                value={studioInterval}
+                onChange={setStudioInterval}
                 min={60}
                 max={3600}
-                step={1}
-                value={studioInterval}
-                onChange={(e) => setStudioInterval(e.target.value)}
+                description="Default 150s"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Default 150s</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-deep-interval"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Deep Studio (min)
-              </label>
-              <Input
-                id="settings-deep-interval"
-                type="number"
-                required
+              <NumberInput
+                label="Deep Studio (min)"
+                size="sm"
+                isIntegerOnly
+                value={deepInterval}
+                onChange={setDeepInterval}
                 min={5}
                 max={720}
-                step={1}
-                value={deepInterval}
-                onChange={(e) => setDeepInterval(e.target.value)}
+                description="Videos ≤ 48h"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Videos ≤ 48h</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-hist-interval"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Historical Sync (min)
-              </label>
-              <Input
-                id="settings-hist-interval"
-                type="number"
-                required
+              <NumberInput
+                label="Historical Sync (min)"
+                size="sm"
+                isIntegerOnly
+                value={histInterval}
+                onChange={setHistInterval}
                 min={30}
                 max={2880}
-                step={1}
-                value={histInterval}
-                onChange={(e) => setHistInterval(e.target.value)}
+                description="Videos > 48h"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Videos &gt; 48h</p>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 border-t border-[var(--lg-border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-breakout-th"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Breakout Threshold (× median)
-              </label>
-              <Input
-                id="settings-breakout-th"
-                type="number"
-                required
+            <div className="bys-form-grid-4">
+              <NumberInput
+                label="Breakout Threshold (× median)"
+                size="sm"
+                value={breakoutTh}
+                onChange={setBreakoutTh}
                 min={1.1}
                 max={10}
                 step={0.1}
-                value={breakoutTh}
-                onChange={(e) => setBreakoutTh(e.target.value)}
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-flatlined-th"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Flatlined Threshold (× median)
-              </label>
-              <Input
-                id="settings-flatlined-th"
-                type="number"
-                required
+              <NumberInput
+                label="Flatlined Threshold (× median)"
+                size="sm"
+                value={flatlinedTh}
+                onChange={setFlatlinedTh}
                 min={0.05}
                 max={0.95}
                 step={0.05}
-                value={flatlinedTh}
-                onChange={(e) => setFlatlinedTh(e.target.value)}
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-min-rate-views"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Min Views for Rate Metrics
-              </label>
-              <Input
-                id="settings-min-rate-views"
-                type="number"
-                required
+              <NumberInput
+                label="Min Views for Rate Metrics"
+                size="sm"
+                isIntegerOnly
+                value={minRateViews}
+                onChange={setMinRateViews}
                 min={0}
                 max={100000}
                 step={25}
-                value={minRateViews}
-                onChange={(e) => setMinRateViews(e.target.value)}
+                description="Min views for rate averages (0 = all)"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">
-                Min views for rate averages (0 = all)
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <GlassSelect
-                label={
-                  <span className="text-[12px] font-medium text-[var(--lg-text-secondary)]">
-                    Default Channel on Load
-                  </span>
-                }
+              <Selector
+                label="Default Channel on Load"
+                size="sm"
                 value={effectiveDefaultSelectValue}
-                onValueChange={(val) => {
+                onChange={(val) => {
                   if (!val || val === '__auto__') {
                     setDefaultChannelId('');
                   } else {
@@ -750,144 +711,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 }}
                 options={defaultChannelOptions}
-                className="w-full! [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:truncate [&_[data-glass-host]]:gap-1.5"
+                description="Selected on load"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Selected on load</p>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 border-t border-[var(--lg-border)] pt-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-min-published"
-                className="block text-[12px] font-medium text-[var(--lg-text-secondary)]"
-              >
-                Show Videos Published After
-              </label>
-              <Input
-                id="settings-min-published"
+            <div className="bys-form-grid-4">
+              <TextInput
+                label="Show Videos Published After"
+                size="sm"
                 placeholder="YYYY-MM-DD"
                 value={minPublishedDate}
-                onChange={(e) => setMinPublishedDate(e.target.value)}
+                onChange={setMinPublishedDate}
+                description="Hide uploads before this date"
               />
-              <p className="text-[11.5px] text-[var(--lg-text-muted)]">Hide uploads before this date</p>
             </div>
-          </div>
+          </VStack>
         </form>
-      </SurfacePanel>
+      </Card>
 
       {/* Recent Sync Activity */}
-      <SurfacePanel padding="none" className="overflow-hidden">
-        <div className="border-b border-[var(--lg-border)] px-5 py-4">
-          <SectionHeader title="Recent Sync Activity" />
-        </div>
-        {recentRuns.length === 0 ? (
-          <div className="p-6">
-            <EmptyState title="No sync runs recorded yet" />
+      <Card padding={0}>
+        <VStack gap={0}>
+          <div style={{ padding: '18px 20px 12px' }}>
+            <Heading level={3} weight="semibold">
+              Recent Sync Activity
+            </Heading>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-[var(--lg-border)] bg-black/[0.02] dark:bg-white/[0.02]">
-                  <th className="px-4 py-3 text-left text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    When
-                  </th>
-                  <th className="px-4 py-3 text-left text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    Tier
-                  </th>
-                  <th className="px-4 py-3 text-left text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    Provider
-                  </th>
-                  <th className="px-4 py-3 text-left text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    Status
-                  </th>
-                  <th className="px-4 py-3 text-right text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    Videos
-                  </th>
-                  <th className="px-4 py-3 text-left text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                    Details
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--lg-border)]">
-                {recentRuns.map((run) => {
-                  const tone =
-                    run.status === 'success'
-                      ? 'success'
-                      : run.status === 'session_expired' || run.status === 'partial'
-                        ? 'warning'
-                        : 'danger';
-                  const dotClass =
-                    tone === 'success'
-                      ? 'bg-emerald-500'
-                      : tone === 'warning'
-                        ? 'bg-amber-500'
-                        : 'bg-rose-500';
-                  return (
-                    <tr
-                      key={run.id}
-                      className="transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-                    >
-                      <td className="px-4 py-3 align-middle text-[13px] text-[var(--lg-text-secondary)] tabular-nums whitespace-nowrap">
-                        {formatRelativeTime(run.started_at)}
-                      </td>
-                      <td className="px-4 py-3 align-middle text-[13px] text-[var(--lg-text-primary)] whitespace-nowrap">
-                        {run.tier}
-                      </td>
-                      <td className="px-4 py-3 align-middle text-[13px] text-[var(--lg-text-secondary)] whitespace-nowrap">
-                        {run.provider}
-                      </td>
-                      <td className="px-4 py-3 align-middle whitespace-nowrap">
-                        <StatusBadge tone={tone}>
-                          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                          {run.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-4 py-3 text-right align-middle text-[13px] text-[var(--lg-text-primary)] tabular-nums whitespace-nowrap">
-                        {run.videos_updated}
-                      </td>
-                      <td className="px-4 py-3 align-middle text-[12px] text-[var(--lg-text-secondary)] max-w-[320px] truncate">
-                        {run.message || '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </SurfacePanel>
-
-      {/* Delete Channel Confirmation */}
-      <GlassDialog
-        alert
-        open={Boolean(pendingDeleteChannel)}
+          <Table<SyncRunRow>
+            data={recentRuns}
+            columns={syncRunColumns}
+            idKey="id"
+            density="balanced"
+            dividers="rows"
+            emptyState={<EmptyState isCompact title="No sync runs recorded yet" />}
+          />
+        </VStack>
+      </Card>
+      <AlertDialog
+        isOpen={Boolean(pendingDeleteChannel)}
         onOpenChange={(open) => {
           if (!open && !deletingChannelId) setPendingDeleteChannel(null);
         }}
-      >
-        <GlassDialogContent>
-          <GlassDialogTitle>
-            {pendingDeleteChannel ? `Remove "${pendingDeleteChannel.name}"?` : 'Remove channel?'}
-          </GlassDialogTitle>
-          <GlassDialogDescription>
-            Deletes this channel, metrics, notes, comments, and cookies. Cannot be undone.
-          </GlassDialogDescription>
-          <GlassDialogFooter className="mt-5 flex items-center justify-end gap-2">
-            <GlassDialogClose disabled={Boolean(deletingChannelId)}>Cancel</GlassDialogClose>
-            <GlassButton
-              material="tinted"
-              size="md"
-              disabled={Boolean(deletingChannelId)}
-              onClick={handleConfirmDeleteChannel}
-              className="bg-rose-600 text-white dark:bg-rose-500 dark:text-white"
-            >
-              {deletingChannelId ? 'Removing…' : 'Remove Channel'}
-            </GlassButton>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
-    </div>
+        title={pendingDeleteChannel ? `Remove "${pendingDeleteChannel.name}"?` : 'Remove channel?'}
+        description="Deletes this channel, metrics, notes, comments, and cookies. Cannot be undone."
+        cancelLabel="Cancel"
+        actionLabel="Remove Channel"
+        actionVariant="destructive"
+        isActionLoading={Boolean(deletingChannelId)}
+        onAction={handleConfirmDeleteChannel}
+      />
+    </VStack>
   );
 };

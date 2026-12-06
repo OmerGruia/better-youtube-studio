@@ -228,7 +228,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Button
             variant="primary"
             size="sm"
-            label={syncing ? 'Syncing' : 'Sync'}
+            label="Sync"
             isLoading={syncing}
             isDisabled={channels.length === 0}
             icon={<RefreshCw size={13} strokeWidth={2} />}

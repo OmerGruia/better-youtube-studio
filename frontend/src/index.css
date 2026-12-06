@@ -1165,12 +1165,13 @@ body,
   justify-content: space-between;
   gap: 12px;
   min-height: 36px;
-  transition: opacity var(--motion-fast) var(--ease-out);
+  transition: opacity var(--motion-fast) var(--ease-out) 120ms;
 }
 
 .bys-mobile-topbar-normal.is-hidden {
   opacity: 0;
   pointer-events: none;
+  transition: opacity 60ms var(--ease-out) 0ms;
 }
 
 .bys-mobile-topbar-search {

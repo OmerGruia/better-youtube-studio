@@ -142,7 +142,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
         value="all"
         label={filterMode === 'all' && commentsQuery.data ? `All (${comments.length})` : 'All'}
       />
-      <SegmentedControlItem value="unhearted" label={isMobile ? 'Unhearted' : 'Not Hearted'} />
+      <SegmentedControlItem value="unhearted" label={isMobile ? 'New' : 'Not Hearted'} />
       <SegmentedControlItem value="hearted" label="Hearted" />
     </SegmentedControl>
   );

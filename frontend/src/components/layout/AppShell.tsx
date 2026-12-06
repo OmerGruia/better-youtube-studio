@@ -634,7 +634,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               />
             )}
 
-            <span id="bys-mobile-filter-slot" style={{ display: 'contents' }} />
+            <span id="bys-mobile-filter-slot" className="bys-mobile-filter-slot" />
           </div>
         )}
 

@@ -1641,15 +1641,73 @@ body,
 .bys-mobile-filter-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
   padding: 6px 16px 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
 
-.bys-mobile-filter-bar::-webkit-scrollbar {
+.bys-mobile-filter-bar .bys-glass-trigger {
+  padding: 0 10px;
+  gap: 5px;
+}
+
+.bys-mobile-filter-bar > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bys-mobile-filter-slot {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.bys-mobile-filter-slot:empty {
   display: none;
+}
+
+.bys-glass-icon-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9999px;
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 1px 0 var(--glass-specular);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
+}
+
+.bys-glass-icon-trigger:active {
+  transform: scale(0.95);
+}
+
+.bys-glass-icon-trigger.is-active {
+  background-color: color-mix(in srgb, var(--color-accent) 14%, var(--glass-bg));
+  border-color: color-mix(in srgb, var(--color-accent) 42%, var(--glass-rim));
+}
+
+.bys-glass-icon-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--color-accent);
+  box-shadow: 0 0 0 1.5px var(--color-background-surface);
+  pointer-events: none;
 }
 
 /* Portaled Quick Search Results Panel */

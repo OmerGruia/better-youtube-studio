@@ -444,9 +444,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       }
     >
       {isMobile ? (
-        <button type="button" className="bys-glass-trigger">
-          <SlidersHorizontal size={13} strokeWidth={1.85} aria-hidden="true" />
-          <span className="bys-glass-trigger-label">{sectionsLabel}</span>
+        <button
+          type="button"
+          className={`bys-glass-icon-trigger${hasCustomVisibility ? ' is-active' : ''}`}
+          aria-label={sectionsLabel}
+          title={sectionsLabel}
+        >
+          <SlidersHorizontal size={15} strokeWidth={1.85} aria-hidden="true" />
+          {hasCustomVisibility && <span className="bys-glass-icon-dot" aria-hidden="true" />}
         </button>
       ) : (
         <Button

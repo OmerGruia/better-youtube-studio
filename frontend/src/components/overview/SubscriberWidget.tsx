@@ -89,7 +89,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
               className="tabular-nums"
               style={{
                 fontSize: 32,
-                fontWeight: 510,
+                fontWeight: 500,
                 letterSpacing: '-0.03em',
                 lineHeight: 1.1,
                 color: 'var(--color-text-primary)',

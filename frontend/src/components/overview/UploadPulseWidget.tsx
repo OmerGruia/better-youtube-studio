@@ -146,7 +146,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             maxWidth: 260,
           }}
         >
-          <div style={{ fontWeight: 510, marginBottom: 2 }}>{p.title}</div>
+          <div style={{ fontWeight: 500, marginBottom: 2 }}>{p.title}</div>
           <div
             style={{
               color: 'var(--color-text-secondary)',
@@ -160,7 +160,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
             <span
               className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
-              style={{ fontWeight: 510 }}
+              style={{ fontWeight: 500 }}
             >
               {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
             </span>
@@ -250,7 +250,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={points}
-                margin={{ top: 10, right: 8, left: 0, bottom: 0 }}
+                margin={{ top: 18, right: 8, left: 0, bottom: 0 }}
                 onClick={(state) => {
                   const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
                   if (vid) onSelectVideo(vid);
@@ -260,14 +260,15 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 <XAxis
                   dataKey="video_id"
                   tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11, fontFamily: 'var(--font-family-code)' }}
                   axisLine={{ stroke: CHART_TOKENS.axisStroke }}
                   tickLine={false}
                   minTickGap={18}
                 />
                 <YAxis
                   tickFormatter={(v) => formatCompactNumber(Number(v))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
+                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11, fontFamily: 'var(--font-family-code)' }}
+                  padding={{ top: 14 }}
                   axisLine={false}
                   tickLine={false}
                   width={44}
@@ -303,10 +304,24 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                     <Cell
                       key={entry.video_id}
                       fill={getPointColor(entry)}
-                      fillOpacity={entry.isThrottled || entry.isBreakout ? 0.9 : 0.85}
+                      fillOpacity={entry.isThrottled || entry.isBreakout ? 0.95 : 1}
                     />
                   ))}
                 </Bar>
+                {normalAvg > 0 && (
+                  <ReferenceLine
+                    y={normalAvg}
+                    stroke={CHART_TOKENS.baselineStroke}
+                    strokeDasharray="4 3"
+                    label={{
+                      value: `${formatCompactNumber(normalAvg)} avg`,
+                      position: 'insideBottomLeft',
+                      fill: CHART_TOKENS.warningText,
+                      fontSize: 10,
+                      fontFamily: 'var(--font-family-code)',
+                    }}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>

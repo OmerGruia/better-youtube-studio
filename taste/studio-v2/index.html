@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Better YouTube Studio v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Warm obsidian canvas chrome */
+  :root {
+    --canvas: #141210;
+    --canvas-ink: #8c847a;
+    --canvas-ink-strong: #f5f1eb;
+    --canvas-panel: rgba(24, 21, 18, .94);
+    --canvas-line: rgba(255, 240, 224, .1);
+  }
+  /* Committed Studio Console palette & tokens */
+  :root {
+    --taste-ground: #0c0b0a;
+    --taste-rail: #13110f;
+    --taste-surface: #161411;
+    --taste-elevated: #1e1b18;
+    --taste-ink: #f5f1eb;
+    --taste-ink-body: #c9c1b7;
+    --taste-ink-soft: #8c847a;
+    --taste-line: rgba(255, 240, 224, 0.09);
+    --taste-accent: #e8452c;
+    --taste-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --taste-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+    --taste-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Better YouTube Studio v2 (Broadcast Console)
+Source:   Original Operate direction crafted with pbakaus/impeccable + ibelick/skills · 2026-12-06
+Feels:    warm color-grading bay meets live broadcast desk; espresso-obsidian surfaces, bone ink, broadcast vermilion tally, razor tabular telemetry
+Rules:    - Ground #0c0b0a, rail #13110f, panels #161411, elevated #1e1b18; warm hairlines 1px rgba(255,240,224,0.09)
+          - Instrument Sans (600 KPIs at -0.025em, 500 UI, 400 body 14/22); IBM Plex Mono for numerals & telemetry
+          - Broadcast vermilion #e8452c reserved for primary CTA, live on-air tally, throttle alerts and 2px focus rings
+          - Asymmetric lead metric (48h velocity + tally) beside compact KPI strip; Upload Pulse anchored to 1.0x baseline
+          - Transitions 120-160ms cubic-bezier(.22,1,.36,1); single elevation (1px warm hairline on dark, no ghost blur)
+Swaps:    none (Instrument Sans + IBM Plex Mono are open-licence Google Fonts)
+Avoid:    cold blue-grey dark mode, generic Inter/indigo defaults, eyebrows/kickers above headings, nested cards, gradient text
+-->
+
+<template id="palette" data-name="Palette · warm obsidian ground, espresso rail and broadcast vermilion" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 12px/16px var(--taste-sans); }
+    .wrap { padding: 24px; }
+    .strip { display: flex; height: 92px; border-radius: 10px; overflow: hidden; border: 1px solid var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; margin-top: 20px; }
+    .swatch { display: flex; align-items: flex-start; gap: 10px; }
+    .chip { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 1px; border-radius: 4px; border: 1px solid rgba(255,240,224,0.16); }
+    .hex { font-family: var(--taste-mono); font-size: 12px; color: var(--taste-ink); }
+    .role { color: var(--taste-ink-soft); margin-top: 2px; line-height: 1.35; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:38;background:#0c0b0a"></div>
+      <div style="flex:22;background:#13110f"></div>
+      <div style="flex:16;background:#161411"></div>
+      <div style="flex:8;background:#1e1b18"></div>
+      <div style="flex:5;background:#f5f1eb"></div>
+      <div style="flex:4;background:#c9c1b7"></div>
+      <div style="flex:3;background:#e8452c"></div>
+      <div style="flex:2;background:#2fbf71"></div>
+      <div style="flex:1;background:#e5a93c"></div>
+      <div style="flex:1;background:#6898d8"></div>
+    </div>
+    <div class="keys">
+      <div class="swatch"><i class="chip" style="background:#0c0b0a"></i><div><div class="hex">#0c0b0a</div><div class="role">ground · grading bay</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#13110f"></i><div><div class="hex">#13110f</div><div class="role">shell rail · committed</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#161411"></i><div><div class="hex">#161411</div><div class="role">panel · work zones</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#1e1b18"></i><div><div class="hex">#1e1b18</div><div class="role">elevated · popovers</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#f5f1eb"></i><div><div class="hex">#f5f1eb</div><div class="role">ink · bone headings</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#c9c1b7"></i><div><div class="hex">#c9c1b7</div><div class="role">ink · primary body</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#8c847a"></i><div><div class="hex">#8c847a</div><div class="role">ink · stone labels</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#e8452c"></i><div><div class="hex">#e8452c</div><div class="role">tally · CTA &amp; alert</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#2fbf71"></i><div><div class="hex">#2fbf71</div><div class="role">signal · breakout</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#e5a93c"></i><div><div class="hex">#e5a93c</div><div class="role">lamp · scheduled</div></div></div>
+      <div class="swatch"><i class="chip" style="background:#6898d8"></i><div><div class="hex">#6898d8</div><div class="role">series · cross-plat</div></div></div>
+      <div class="swatch"><i class="chip" style="background:rgba(255,240,224,0.09)"></i><div><div class="hex">warm @9%</div><div class="role">hairline · 1px rules</div></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Instrument Sans and IBM Plex Mono" data-w="580">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 24px; display: grid; gap: 20px; }
+    .block { padding: 20px; border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); }
+    .top { display: grid; grid-template-columns: auto 1fr; gap: 6px 24px; align-items: end; }
+    .aa { font-size: 76px; line-height: 0.86; letter-spacing: -0.03em; font-weight: 600; color: var(--taste-ink); }
+    .mono .aa { font-family: var(--taste-mono); font-weight: 500; font-size: 64px; }
+    .set { font-size: 13px; line-height: 20px; color: var(--taste-ink-soft); word-break: break-all; }
+    .mono .set { font-family: var(--taste-mono); font-size: 12px; }
+    .weights { margin-top: 16px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--taste-line); font-size: 16px; color: var(--taste-ink-body); }
+    .mono .weights div { font-family: var(--taste-mono); font-size: 13.5px; }
+    .weights span { font-size: 12px; font-weight: 400; color: var(--taste-ink-soft); font-family: var(--taste-sans); white-space: nowrap; }
+  </style>
+  <div class="wrap">
+    <div class="block">
+      <div class="top">
+        <div class="aa">Aa</div>
+        <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+      </div>
+      <div class="weights">
+        <div style="font-weight:600;color:#f5f1eb">Better YouTube Studio <span>600 · KPIs, view headings</span></div>
+        <div style="font-weight:500">Upload Pulse &amp; Velocity <span>500 · nav, buttons, row titles</span></div>
+        <div style="font-weight:400">Chronological views per upload <span>400 · body, descriptions</span></div>
+      </div>
+    </div>
+    <div class="block mono">
+      <div class="top">
+        <div class="aa">2.4×</div>
+        <div class="set">0123456789 :./×+- % ABCDEFGHIJKLMNOPQRSTUVWXYZ</div>
+      </div>
+      <div class="weights">
+        <div style="font-weight:500;color:#f5f1eb">148.2K · +24.8% · 48h <span>500 · outlier multiples, deltas</span></div>
+        <div style="font-weight:400">synced 14s ago · 1080p60 <span>400 · timestamps, video IDs</span></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · lead numerals to dense telemetry" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 224px; align-items: baseline; gap: 20px; padding: 14px 24px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 22px; }
+    .row:last-child { padding-bottom: 22px; }
+    .label { font-size: 11.5px; line-height: 16px; color: var(--taste-ink-soft); font-family: var(--taste-mono); text-align: right; }
+  </style>
+  <div class="row">
+    <span style="font: 600 38px/1.05 var(--taste-sans); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: #f5f1eb">482,910</span>
+    <span class="label">lead KPI · 600 · 38/40 · -0.03em</span>
+  </div>
+  <div class="row">
+    <span style="font: 600 22px/1.2 var(--taste-sans); letter-spacing: -0.02em; color: #f5f1eb">Overview</span>
+    <span class="label">page h1 · 600 · 22/26 · -0.02em</span>
+  </div>
+  <div class="row">
+    <span style="font: 600 15px/1.3 var(--taste-sans); letter-spacing: -0.015em; color: #f5f1eb">Upload Pulse</span>
+    <span class="label">section · 600 · 15/20 · -0.015em</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 14px/1.55 var(--taste-sans); color: #c9c1b7">Compare recent uploads against your 30-video median baseline.</span>
+    <span class="label">body · 400 · 14/22 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 500 13px/1.4 var(--taste-sans); color: #f5f1eb">Studio lighting teardown &amp; LUT comparison</span>
+    <span class="label">row title · 500 · 13/18 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 500 11.5px/16px var(--taste-mono); color: #8c847a">2.4× AVG · 48H VELOCITY · SYNCED 14S AGO</span>
+    <span class="label">telemetry · 500 · 11.5/16 · mono</span>
+  </div>
+</template>
+
+<template id="signature" data-name="Signature · Desktop Studio Overview with Lead Velocity &amp; Upload Pulse" data-w="960">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .shell { display: grid; grid-template-columns: 204px 1fr; min-height: 508px; background: var(--taste-ground); }
+    .rail { background: var(--taste-rail); border-right: 1px solid var(--taste-line); padding: 16px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; border-bottom: 1px solid var(--taste-line); }
+    .rec { width: 22px; height: 22px; border-radius: 6px; background: #1e1b18; border: 1px solid rgba(232,69,44,0.45); display: grid; place-items: center; }
+    .rec i { width: 8px; height: 8px; border-radius: 50%; background: var(--taste-accent); box-shadow: 0 0 8px rgba(232,69,44,0.65); }
+    .brand-name { font: 600 13.5px/1.2 var(--taste-sans); letter-spacing: -0.015em; color: var(--taste-ink); }
+    .brand-sub { font: 400 11px/1.2 var(--taste-mono); color: var(--taste-ink-soft); margin-top: 2px; }
+    .nav { margin-top: 12px; display: grid; gap: 3px; }
+    .nav-btn { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 7px; border: 0; background: transparent;
+               color: var(--taste-ink-soft); font: 500 13px/18px var(--taste-sans); text-align: left; cursor: pointer;
+               transition: background-color 120ms var(--taste-ease), color 120ms var(--taste-ease); }
+    .nav-btn:hover { background: rgba(255,240,224,0.04); color: var(--taste-ink-body); }
+    .nav-btn[aria-current="page"] { background: rgba(255,240,224,0.07); color: var(--taste-ink); }
+    .nav-btn:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 1px; }
+    .nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--taste-accent); }
+    .rail-foot { padding: 10px 8px 2px; border-top: 1px solid var(--taste-line); font: 400 11px/16px var(--taste-mono); color: var(--taste-ink-soft); display: flex; justify-content: space-between; }
+
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 52px; padding: 0 22px; border-bottom: 1px solid var(--taste-line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .filters { display: flex; align-items: center; gap: 8px; }
+    .select-pill { height: 30px; padding: 0 10px; border-radius: 7px; background: var(--taste-surface); border: 1px solid var(--taste-line);
+                   color: var(--taste-ink); font: 500 12px/1 var(--taste-sans); display: inline-flex; align-items: center; gap: 8px; }
+    .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--taste-rail); border: 1px solid var(--taste-line); }
+    .seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--taste-ink-soft);
+                  font: 500 11.5px/1 var(--taste-sans); cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--taste-elevated); color: var(--taste-ink); }
+    .seg button:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 1px; }
+    .sync { display: inline-flex; align-items: center; gap: 8px; }
+    .live-pill { height: 28px; padding: 0 10px; border-radius: 9999px; background: rgba(47,191,113,0.1); border: 1px solid rgba(47,191,113,0.28);
+                 color: #7ee3aa; font: 500 11px/1 var(--taste-mono); display: inline-flex; align-items: center; gap: 6px; }
+    .live-pill i { width: 6px; height: 6px; border-radius: 50%; background: #2fbf71; }
+    .sync-btn { height: 28px; padding: 0 12px; border-radius: 7px; border: 0; background: var(--taste-accent); color: #fff8f5;
+                font: 500 12px/1 var(--taste-sans); cursor: pointer; }
+    .sync-btn:hover { background: #f05239; }
+    .sync-btn:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+
+    .body { padding: 20px 22px 22px; display: grid; gap: 18px; }
+    /* Asymmetric Lead Metric + Precision Telemetry Strip */
+    .kpi-band { display: grid; grid-template-columns: 230px 1fr; border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); overflow: hidden; }
+    .lead { padding: 18px 20px; background: linear-gradient(155deg, rgba(232,69,44,0.12) 0%, rgba(22,20,17,0) 68%); border-right: 1px solid var(--taste-line); display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+    .lead-top { display: flex; align-items: center; justify-content: space-between; font: 500 12px/16px var(--taste-sans); color: var(--taste-ink-body); }
+    .tally { display: inline-flex; align-items: center; gap: 5px; font: 500 10.5px/1 var(--taste-mono); color: #ff9c8a; }
+    .tally i { width: 6px; height: 6px; border-radius: 50%; background: var(--taste-accent); }
+    .lead-val { font: 600 34px/1 var(--taste-sans); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--taste-ink); }
+    .lead-foot { font: 500 11.5px/16px var(--taste-mono); color: #7ee3aa; }
+    .sub-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .cell { padding: 16px 16px; border-right: 1px solid var(--taste-line); display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+    .cell:last-child { border-right: 0; }
+    .c-lbl { font: 500 11.5px/15px var(--taste-sans); color: var(--taste-ink-soft); }
+    .c-val { font: 600 20px/1.1 var(--taste-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--taste-ink); }
+    .c-sub { font: 400 11px/14px var(--taste-mono); color: var(--taste-ink-soft); }
+    .up { color: #7ee3aa; } .warn { color: #f1c46d; }
+
+    /* Signature Upload Pulse Meter */
+    .pulse { border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); padding: 18px 20px; }
+    .pulse-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .pulse-t { font: 600 15px/20px var(--taste-sans); letter-spacing: -0.015em; color: var(--taste-ink); }
+    .pulse-s { font: 400 12px/16px var(--taste-sans); color: var(--taste-ink-soft); margin-top: 2px; }
+    .legend { display: flex; align-items: center; gap: 12px; font: 400 11.5px/16px var(--taste-mono); color: var(--taste-ink-soft); flex-shrink: 0; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .legend i { width: 7px; height: 7px; border-radius: 2px; }
+
+    .meter { position: relative; height: 144px; display: grid; grid-template-columns: repeat(16, 1fr); align-items: end; gap: 6px; padding: 12px 0 22px; border-bottom: 1px solid var(--taste-line); }
+    .baseline { position: absolute; left: 0; right: 0; bottom: 72px; border-top: 1px dashed rgba(229,169,60,0.45); pointer-events: none; }
+    .baseline span { position: absolute; right: 0; top: -16px; font: 500 10px/14px var(--taste-mono); color: #f1c46d; background: var(--taste-surface); padding-left: 6px; }
+    .cliff { position: absolute; right: 17.5%; top: 8px; bottom: 22px; border-left: 1.5px dashed rgba(232,69,44,0.8); pointer-events: none; }
+    .cliff span { position: absolute; left: 6px; top: 0; font: 500 10px/14px var(--taste-mono); color: #ff9c8a; white-space: nowrap; }
+    .bar { border-radius: 3px 3px 1px 1px; background: #4a443e; transition: opacity 120ms var(--taste-ease), background-color 120ms var(--taste-ease); cursor: pointer; position: relative; }
+    .bar:hover { opacity: 1; background: #756c62; }
+    .bar.hi { background: #2fbf71; }
+    .bar.lo { background: #e8452c; }
+    .bar-lbl { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font: 400 9.5px/12px var(--taste-mono); color: #6b645c; white-space: nowrap; }
+    @media (prefers-reduced-motion: reduce) { .nav-btn, .bar { transition: none; } }
+  </style>
+  <div class="shell">
+    <aside class="rail">
+      <div>
+        <div class="brand">
+          <span class="rec"><i></i></span>
+          <div>
+            <div class="brand-name">Better YT Studio</div>
+            <div class="brand-sub">2 CHANNELS</div>
+          </div>
+        </div>
+        <nav class="nav" aria-label="Studio navigation">
+          <button class="nav-btn" type="button" aria-current="page"><span>Overview</span><i class="nav-dot"></i></button>
+          <button class="nav-btn" type="button"><span>Videos</span></button>
+          <button class="nav-btn" type="button"><span>Comments</span></button>
+          <button class="nav-btn" type="button"><span>Experiments</span></button>
+          <button class="nav-btn" type="button"><span>Queue</span></button>
+          <button class="nav-btn" type="button"><span>Cross-Platform</span></button>
+        </nav>
+      </div>
+      <div class="rail-foot"><span>SYNC 14S</span><span>v1.0</span></div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="filters">
+          <span class="select-pill">All channels (2)</span>
+          <div class="seg" role="group" aria-label="Date range">
+            <button type="button" aria-pressed="false">7D</button>
+            <button type="button" aria-pressed="true">28D</button>
+            <button type="button" aria-pressed="false">90D</button>
+          </div>
+        </div>
+        <div class="sync">
+          <span class="live-pill"><i></i>LIVE PULSE</span>
+          <button class="sync-btn" type="button">Sync now</button>
+        </div>
+      </header>
+
+      <div class="body">
+        <section class="kpi-band">
+          <div class="lead">
+            <div class="lead-top"><span>48h Velocity</span><span class="tally"><i></i>ON AIR</span></div>
+            <div class="lead-val">42.8K</div>
+            <div class="lead-foot">+31.4% vs 28d pace</div>
+          </div>
+          <div class="sub-grid">
+            <div class="cell"><div class="c-lbl">28d Views</div><div class="c-val">482.9K</div><div class="c-sub up">+18.2%</div></div>
+            <div class="cell"><div class="c-lbl">Subscribers</div><div class="c-val">+1,840</div><div class="c-sub">84.2K total</div></div>
+            <div class="cell"><div class="c-lbl">Avg CTR</div><div class="c-val">6.8%</div><div class="c-sub up">+0.9 pts</div></div>
+            <div class="cell"><div class="c-lbl">Avg AVD</div><div class="c-val">06:42</div><div class="c-sub warn">52% retention</div></div>
+          </div>
+        </section>
+
+        <section class="pulse">
+          <div class="pulse-h">
+            <div>
+              <div class="pulse-t">Upload Pulse</div>
+              <div class="pulse-s">Views per upload anchored to 1.0× channel baseline · click any bar to inspect</div>
+            </div>
+            <div class="legend">
+              <span><i style="background:#4a443e"></i>14.2K avg</span>
+              <span><i style="background:#2fbf71"></i>Breakout</span>
+              <span><i style="background:#e8452c"></i>Throttle cliff (3)</span>
+            </div>
+          </div>
+          <div class="meter">
+            <div class="baseline"><span>1.0× MEDIAN · 14.2K</span></div>
+            <div class="cliff"><span>CLIFF ONSET</span></div>
+            <div class="bar" style="height:48%"><span class="bar-lbl">02</span></div>
+            <div class="bar" style="height:62%"></div>
+            <div class="bar" style="height:44%"></div>
+            <div class="bar hi" style="height:94%"><span class="bar-lbl">07</span></div>
+            <div class="bar" style="height:56%"></div>
+            <div class="bar" style="height:52%"></div>
+            <div class="bar hi" style="height:86%"></div>
+            <div class="bar" style="height:60%"><span class="bar-lbl">14</span></div>
+            <div class="bar" style="height:49%"></div>
+            <div class="bar" style="height:54%"></div>
+            <div class="bar hi" style="height:100%"></div>
+            <div class="bar" style="height:64%"><span class="bar-lbl">21</span></div>
+            <div class="bar" style="height:58%"></div>
+            <div class="bar lo" style="height:12%"></div>
+            <div class="bar lo" style="height:9%"></div>
+            <div class="bar lo" style="height:7%"><span class="bar-lbl">28</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+  taste.setup('signature', (root) => {
+    const segBtns = [...root.querySelectorAll('.seg button')];
+    segBtns.forEach((b) => b.addEventListener('click', () => {
+      segBtns.forEach((el) => el.setAttribute('aria-pressed', String(el === b)));
+    }));
+  });
+</script>
+
+<template id="buttons" data-name="Controls · vermilion primary, tactile secondary and ghost states" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: 96px repeat(4, auto); justify-content: start; gap: 14px 16px; padding: 24px; align-items: center; }
+    .head { font: 400 11.5px/16px var(--taste-mono); color: var(--taste-ink-soft); }
+    .kind { font: 500 12px/16px var(--taste-sans); color: var(--taste-ink-soft); }
+    button { font: 500 13px/1 var(--taste-sans); cursor: pointer; border: 0;
+             transition: background-color 140ms var(--taste-ease), color 120ms var(--taste-ease), border-color 140ms var(--taste-ease), transform 100ms var(--taste-ease); }
+    .primary { height: 34px; padding: 0 14px; border-radius: 8px; background: var(--taste-accent); color: #fff8f5; }
+    .primary:hover, .primary.is-hover { background: #f2553c; }
+    .primary:active, .primary.is-press { background: #cf3922; transform: scale(0.98); }
+
+    .secondary { height: 34px; padding: 0 13px; border-radius: 8px; background: var(--taste-elevated); color: var(--taste-ink); border: 1px solid var(--taste-line); }
+    .secondary:hover, .secondary.is-hover { background: #26221e; border-color: rgba(255,240,224,0.16); }
+    .secondary:active, .secondary.is-press { background: #191613; transform: scale(0.98); }
+
+    .ghost { height: 34px; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--taste-ink-soft); }
+    .ghost:hover, .ghost.is-hover { background: rgba(255,240,224,0.06); color: var(--taste-ink); }
+    .ghost:active, .ghost.is-press { background: rgba(255,240,224,0.1); color: var(--taste-ink); }
+
+    button:focus-visible, button.is-focus { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="grid">
+    <span></span><span class="head">rest</span><span class="head">hover</span><span class="head">press</span><span class="head">focus</span>
+
+    <span class="kind">Vermilion CTA</span>
+    <button class="primary" type="button">Sync now</button>
+    <button class="primary is-hover" type="button">Sync now</button>
+    <button class="primary is-press" type="button">Sync now</button>
+    <button class="primary is-focus" type="button">Sync now</button>
+
+    <span class="kind">Secondary</span>
+    <button class="secondary" type="button">Export CSV</button>
+    <button class="secondary is-hover" type="button">Export CSV</button>
+    <button class="secondary is-press" type="button">Export CSV</button>
+    <button class="secondary is-focus" type="button">Export CSV</button>
+
+    <span class="kind">Ghost nav</span>
+    <button class="ghost" type="button">Experiments</button>
+    <button class="ghost is-hover" type="button">Experiments</button>
+    <button class="ghost is-press" type="button">Experiments</button>
+    <button class="ghost is-focus" type="button">Experiments</button>
+  </div>
+</template>
+
+<template id="badges" data-name="Telemetry · tally pills, outlier multiples and status signals" data-w="540">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .wrap { padding: 24px; display: grid; gap: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px; font: 500 11.5px/14px var(--taste-mono);
+            background: var(--taste-surface); border: 1px solid var(--taste-line); color: var(--taste-ink-body); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; }
+    .ok { background: rgba(47,191,113,0.12); border-color: rgba(47,191,113,0.3); color: #7ee3aa; }
+    .err { background: rgba(232,69,44,0.13); border-color: rgba(232,69,44,0.34); color: #ff9c8a; }
+    .warn { background: rgba(229,169,60,0.12); border-color: rgba(229,169,60,0.32); color: #f1c46d; }
+    .info { background: rgba(104,152,216,0.12); border-color: rgba(104,152,216,0.32); color: #9ec2f2; }
+    .mult { font: 500 11.5px/14px var(--taste-mono); padding: 3px 8px; border-radius: 6px; background: var(--taste-elevated); border: 1px solid var(--taste-line); color: var(--taste-ink); }
+  </style>
+  <div class="wrap">
+    <div class="row">
+      <span class="pill err"><i class="dot" style="background:#e8452c"></i>ON AIR · 48H</span>
+      <span class="pill ok"><i class="dot" style="background:#2fbf71"></i>BREAKOUT 3.1×</span>
+      <span class="pill warn"><i class="dot" style="background:#e5a93c"></i>SCHEDULED 18:00</span>
+      <span class="pill info"><i class="dot" style="background:#6898d8"></i>SHORTS + IG</span>
+    </div>
+    <div class="row">
+      <span class="mult">CTR 7.4%</span>
+      <span class="mult">AVD 07:18</span>
+      <span class="mult">LUFS -14.0</span>
+      <span class="mult">4K60 MASTER</span>
+    </div>
+  </div>
+</template>
+
+<template id="video-rows" data-name="Videos · dense studio release rows with outlier meter" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .wrap { padding: 20px; }
+    .list { border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); overflow: hidden; }
+    .row { width: 100%; box-sizing: border-box; display: grid; grid-template-columns: 56px minmax(0, 1fr) 78px 64px 72px; align-items: center; gap: 14px;
+           padding: 11px 16px; background: transparent; border: 0; border-top: 1px solid var(--taste-line); text-align: left; cursor: pointer;
+           transition: background-color 120ms var(--taste-ease); }
+    .row > div { min-width: 0; }
+    .row:first-child { border-top: 0; }
+    .row:hover { background: rgba(255,240,224,0.03); }
+    .row[aria-selected="true"] { background: rgba(255,240,224,0.065); }
+    .row:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: -2px; }
+    .thumb { width: 56px; height: 32px; border-radius: 5px; border: 1px solid var(--taste-line); background: linear-gradient(135deg, #2b2520, #161310); position: relative; overflow: hidden; }
+    .thumb::after { content: ""; position: absolute; inset: auto 4px 4px auto; width: 16px; height: 4px; border-radius: 2px; background: rgba(245,241,235,0.28); }
+    .t { font: 500 13px/18px var(--taste-sans); color: var(--taste-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m { font: 400 11px/15px var(--taste-mono); color: var(--taste-ink-soft); margin-top: 2px; }
+    .num { font: 500 12.5px/16px var(--taste-mono); color: var(--taste-ink-body); text-align: right; }
+    .tag { font: 500 11px/14px var(--taste-mono); padding: 2px 7px; border-radius: 9999px; text-align: center; }
+    .tag.ok { background: rgba(47,191,113,0.12); border: 1px solid rgba(47,191,113,0.3); color: #7ee3aa; }
+    .tag.lo { background: rgba(232,69,44,0.12); border: 1px solid rgba(232,69,44,0.3); color: #ff9c8a; }
+    .tag.mid { background: rgba(255,240,224,0.05); border: 1px solid var(--taste-line); color: var(--taste-ink-soft); }
+    @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
+  </style>
+  <div class="wrap">
+    <div class="list" role="listbox" aria-label="Recent uploads">
+      <button class="row" type="button" role="option" aria-selected="true">
+        <span class="thumb"></span>
+        <div><div class="t">Why your audio sounds thin on studio monitors</div><div class="m">2d ago · 14:22</div></div>
+        <span class="num">44.8K</span>
+        <span class="num">7.6%</span>
+        <span class="tag ok">3.1×</span>
+      </button>
+      <button class="row" type="button" role="option" aria-selected="false">
+        <span class="thumb"></span>
+        <div><div class="t">Color grading log footage in 6 minutes</div><div class="m">5d ago · 08:40</div></div>
+        <span class="num">15.9K</span>
+        <span class="num">6.1%</span>
+        <span class="tag mid">1.1×</span>
+      </button>
+      <button class="row" type="button" role="option" aria-selected="false">
+        <span class="thumb"></span>
+        <div><div class="t">Desk rig teardown &amp; cable routing update</div><div class="m">9d ago · 11:05</div></div>
+        <span class="num">1.4K</span>
+        <span class="num">2.3%</span>
+        <span class="tag lo">0.1×</span>
+      </button>
+    </div>
+  </div>
+</template>
+<script>
+  taste.setup('video-rows', (root) => {
+    const rows = [...root.querySelectorAll('.row')];
+    rows.forEach((btn) => btn.addEventListener('click', () => {
+      rows.forEach((el) => el.setAttribute('aria-selected', String(el === btn)));
+    }));
+  });
+</script>
+
+<template id="mobile-preview" data-name="Mobile · iOS PWA shell, lead velocity, video card &amp; bottom dock" data-w="390">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .phone { background: var(--taste-ground); display: flex; flex-direction: column; }
+    .top { padding: 12px 16px; border-bottom: 1px solid var(--taste-line); background: rgba(12,11,10,0.88); display: flex; justify-content: space-between; align-items: center; }
+    .top-l { display: flex; align-items: center; gap: 8px; font: 600 15px/20px var(--taste-sans); }
+    .top-l i { width: 7px; height: 7px; border-radius: 50%; background: var(--taste-accent); }
+    .chip { font: 500 11px/14px var(--taste-mono); padding: 4px 9px; border-radius: 9999px; background: var(--taste-surface); border: 1px solid var(--taste-line); color: var(--taste-ink-soft); }
+    .content { padding: 14px 14px 16px; display: grid; gap: 12px; }
+    .m-kpi { display: grid; grid-template-columns: 1fr 1fr; border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); overflow: hidden; }
+    .m-cell { padding: 12px 14px; border-right: 1px solid var(--taste-line); }
+    .m-cell:last-child { border-right: 0; }
+    .m-cell.lead { background: linear-gradient(150deg, rgba(232,69,44,0.12), transparent 72%); }
+    .m-l { font: 500 11px/14px var(--taste-sans); color: var(--taste-ink-soft); }
+    .m-v { margin-top: 4px; font: 600 21px/1.1 var(--taste-sans); font-variant-numeric: tabular-nums; }
+    .m-s { margin-top: 3px; font: 500 10.5px/14px var(--taste-mono); color: #7ee3aa; }
+    .vcard { border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); padding: 12px; display: grid; gap: 10px; }
+    .vtop { display: flex; gap: 10px; align-items: flex-start; }
+    .vthumb { width: 76px; height: 44px; border-radius: 6px; border: 1px solid var(--taste-line); background: linear-gradient(135deg, #2b2520, #161310); flex-shrink: 0; }
+    .vtitle { font: 500 13px/1.3 var(--taste-sans); color: var(--taste-ink); }
+    .vmeta { margin-top: 4px; font: 400 11px/14px var(--taste-mono); color: var(--taste-ink-soft); display: flex; justify-content: space-between; }
+    .vstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 8px; border-top: 1px solid var(--taste-line); font-family: var(--taste-mono); }
+    .vstats span { font-size: 10px; color: var(--taste-ink-soft); display: block; }
+    .vstats b { font-size: 12px; font-weight: 500; color: var(--taste-ink); }
+    .dock { border-top: 1px solid var(--taste-line); background: rgba(19,17,15,0.92); padding: 8px 12px 10px; display: grid; gap: 8px; }
+    .dock-bar { display: flex; gap: 8px; }
+    .dock-pill { flex: 1; height: 36px; padding: 0 12px; border-radius: 9999px; background: var(--taste-elevated); border: 1px solid var(--taste-line); color: var(--taste-ink-body); font: 500 12px/36px var(--taste-sans); }
+    .dock-sync { width: 36px; height: 36px; border-radius: 9999px; background: var(--taste-accent); color: #fff8f5; border: 0; font: 600 13px/1 var(--taste-sans); cursor: pointer; }
+    .dock-sync:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; font: 500 10.5px/1.2 var(--taste-sans); color: var(--taste-ink-soft); }
+    .tabs .on { color: var(--taste-ink); background: rgba(255,240,224,0.07); border-radius: 6px; padding: 6px 2px; }
+    .tabs span { padding: 6px 2px; }
+  </style>
+  <div class="phone">
+    <div class="top">
+      <div class="top-l"><i></i>Overview</div>
+      <span class="chip">SYNCED 14S</span>
+    </div>
+    <div class="content">
+      <div class="m-kpi">
+        <div class="m-cell lead"><div class="m-l">48h Velocity</div><div class="m-v">42.8K</div><div class="m-s">+31.4%</div></div>
+        <div class="m-cell"><div class="m-l">28d Views</div><div class="m-v">482.9K</div><div class="m-s">+18.2%</div></div>
+      </div>
+      <div class="vcard">
+        <div class="vtop">
+          <div class="vthumb"></div>
+          <div>
+            <div class="vtitle">Why your audio sounds thin on studio monitors</div>
+            <div class="vmeta"><span>2d ago</span><span style="color:#7ee3aa">3.1× BREAKOUT</span></div>
+          </div>
+        </div>
+        <div class="vstats">
+          <div><span>VIEWS</span><b>44.8K</b></div>
+          <div><span>CTR</span><b>7.6%</b></div>
+          <div><span>AVD</span><b>07:18</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="dock">
+      <div class="dock-bar">
+        <div class="dock-pill">All channels · 28d</div>
+        <button class="dock-sync" type="button" aria-label="Sync">↻</button>
+      </div>
+      <div class="tabs">
+        <span class="on">Overview</span><span>Videos</span><span>Comments</span><span>Queue</span><span>More</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="application" data-name="Application · Experiment Verdict &amp; Thumbnail Packaging Card" data-w="580">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 24px; }
+    .card { border-radius: 12px; background: var(--taste-surface); border: 1px solid var(--taste-line); overflow: hidden; }
+    .head { display: flex; justify-content: space-between; align-items: center; padding: 15px 18px; border-bottom: 1px solid var(--taste-line); }
+    .head h3 { margin: 0; font: 600 15px/20px var(--taste-sans); letter-spacing: -0.015em; }
+    .head span { font: 500 11px/14px var(--taste-mono); padding: 3px 8px; border-radius: 9999px; background: rgba(47,191,113,0.12); border: 1px solid rgba(47,191,113,0.3); color: #7ee3aa; }
+    .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid var(--taste-line); }
+    .v-title { font: 500 13px/18px var(--taste-sans); color: var(--taste-ink); }
+    .v-sub { font: 400 12px/16px var(--taste-sans); color: var(--taste-ink-soft); margin-top: 2px; }
+    .bar-wrap { width: 150px; display: grid; gap: 5px; text-align: right; }
+    .pct { font: 500 12px/14px var(--taste-mono); color: var(--taste-ink); }
+    .track { height: 6px; border-radius: 9999px; background: var(--taste-elevated); overflow: hidden; }
+    .fill { height: 100%; border-radius: 9999px; }
+    .foot { display: flex; justify-content: space-between; align-items: center; padding: 13px 18px; background: var(--taste-rail); }
+    .meta { font: 400 11.5px/16px var(--taste-mono); color: var(--taste-ink-soft); }
+    .actions { display: flex; gap: 8px; }
+    .sec { height: 30px; padding: 0 12px; border-radius: 7px; background: var(--taste-elevated); border: 1px solid var(--taste-line); color: var(--taste-ink-body); font: 500 12px/1 var(--taste-sans); cursor: pointer; }
+    .pri { height: 30px; padding: 0 13px; border-radius: 7px; background: var(--taste-accent); border: 0; color: #fff8f5; font: 500 12px/1 var(--taste-sans); cursor: pointer; }
+    .sec:focus-visible, .pri:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+  </style>
+  <div class="wrap">
+    <div class="card">
+      <div class="head">
+        <h3>Title &amp; Thumbnail Test · Audio Monitors</h3>
+        <span>WINNER · +1.8% CTR</span>
+      </div>
+      <div class="row">
+        <div>
+          <div class="v-title">Variant B · Warm close-up + waveform cutout</div>
+          <div class="v-sub">Watch time share 58.4% across 19,200 impressions</div>
+        </div>
+        <div class="bar-wrap">
+          <span class="pct" style="color:#7ee3aa">7.6% CTR</span>
+          <div class="track"><div class="fill" style="width:76%;background:#2fbf71"></div></div>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <div class="v-title">Variant A · Wide desk shot (control)</div>
+          <div class="v-sub">Watch time share 41.6% across 18,950 impressions</div>
+        </div>
+        <div class="bar-wrap">
+          <span class="pct">5.8% CTR</span>
+          <div class="track"><div class="fill" style="width:58%;background:#6b645c"></div></div>
+        </div>
+      </div>
+      <div class="foot">
+        <span class="meta">96% CONFIDENCE · 38.1K IMPR</span>
+        <div class="actions">
+          <button class="sec" type="button">Keep testing</button>
+          <button class="pri" type="button">Promote B</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+</body>
+</html>

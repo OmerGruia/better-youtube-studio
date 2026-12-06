@@ -101,7 +101,7 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
                   </HStack>
 
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 510 }}>
+                    <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 500 }}>
                       {formatCountdown(item.scheduled_for)}
                     </div>
                     <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>

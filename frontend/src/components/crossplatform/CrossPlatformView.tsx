@@ -55,7 +55,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
             style={{ justifyContent: 'flex-end', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}
             onClick={() => onSelectVideo(entry.video_id)}
           >
-            <span className="bys-video-title tabular-nums" style={{ fontSize: 13.5, fontWeight: 510 }}>
+            <span className="bys-video-title tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
               {formatCompactNumber(entry.views)}
             </span>
             <span className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>

@@ -42,7 +42,7 @@ export function useThemeMode() {
       const resolved =
         computed && computed !== 'rgba(0, 0, 0, 0)' && computed !== 'transparent'
           ? computed
-          : '#08090a';
+          : '#0c0b0a';
       meta.setAttribute('content', resolved);
     };
 
@@ -71,7 +71,8 @@ export const CHART_TOKENS = {
   primaryFill: 'var(--color-text-primary)',
   secondaryStroke: 'var(--color-text-secondary)',
   secondaryFill: 'var(--color-data-gray-3)',
-  mutedBar: 'var(--color-data-gray-4)',
+  mutedBar: 'var(--taste-bar-muted)',
+  baselineStroke: 'var(--taste-baseline-stroke)',
   gridStroke: 'var(--color-border)',
   axisStroke: 'var(--color-border)',
   axisTick: 'var(--color-text-secondary)',
@@ -104,6 +105,6 @@ export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
 
 export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
   color: 'var(--color-text-secondary)',
-  fontWeight: 510,
+  fontWeight: 500,
   marginBottom: '2px',
 };

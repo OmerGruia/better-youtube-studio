@@ -431,16 +431,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* 1. Unified Hairline KPI Strip */}
       {showKpiStrip && (
         <div
-          className="bys-stat-strip"
+          className={
+            visibleKpiCells.length >= 2
+              ? 'bys-stat-strip bys-stat-strip-has-lead'
+              : 'bys-stat-strip'
+          }
           style={
             {
               '--bys-kpi-cols': visibleKpiCells.length,
+              '--bys-kpi-sub-cols': Math.max(1, visibleKpiCells.length - 1),
               '--bys-kpi-cols-tablet': Math.min(visibleKpiCells.length, 4),
               '--bys-kpi-cols-mobile': Math.min(visibleKpiCells.length, 2),
             } as React.CSSProperties
           }
         >
-          {visibleKpiCells.map((cell) => {
+          {visibleKpiCells.map((cell, idx) => {
+            const isLead = idx === 0;
             const content = (
               <>
                 <div className="bys-stat-label">
@@ -451,7 +457,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   ) : (
                     <span>{cell.label}</span>
                   )}
-                  {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
+                  {cell.accent ? (
+                    <StatusDot variant="success" label="Active breakouts" />
+                  ) : (
+                    isLead && <span className="bys-stat-tally-dot" aria-hidden="true" />
+                  )}
                 </div>
                 <div
                   key={`${cell.id}-${cell.value}`}
@@ -467,17 +477,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <div className="bys-stat-sub">{cell.sub}</div>
               </>
             );
+            const leadClass = isLead ? ' bys-stat-cell-lead' : '';
             return cell.onClick ? (
               <button
                 key={cell.id}
                 type="button"
-                className="bys-stat-cell bys-stat-cell-btn"
+                className={`bys-stat-cell bys-stat-cell-btn${leadClass}`}
                 onClick={cell.onClick}
               >
                 {content}
               </button>
             ) : (
-              <div key={cell.id} className="bys-stat-cell">
+              <div key={cell.id} className={`bys-stat-cell${leadClass}`}>
                 {content}
               </div>
             );
@@ -683,7 +694,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </Text>
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 510 }}>
+                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
                             {formatCompactNumber(v.views)}
                           </div>
                           <HStack gap={1} vAlign="center" hAlign="end">
@@ -909,7 +920,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </HStack>
 
                           <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 510 }}>
+                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 500 }}>
                               {formatSignedExact(item.views_gained_24h)}
                             </div>
                             <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>

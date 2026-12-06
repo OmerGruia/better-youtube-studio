@@ -13,7 +13,6 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { ThemeMode } from '@astryxdesign/core/theme';
 import {
-  Activity,
   BarChart3,
   CalendarClock,
   Film,
@@ -192,7 +191,30 @@ export const AppShell: React.FC<AppShellProps> = ({
         <SideNavHeading
           heading="Better YT Studio"
           subheading="Local Studio"
-          icon={<Activity size={18} strokeWidth={2} />}
+          icon={
+            <span
+              aria-hidden="true"
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 6,
+                background: 'var(--color-background-surface)',
+                border: '1px solid light-dark(rgba(201, 53, 30, 0.35), rgba(232, 69, 44, 0.45))',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: '#e8452c',
+                  boxShadow: '0 0 8px rgba(232, 69, 44, 0.55)',
+                }}
+              />
+            </span>
+          }
         />
       }
       footer={
@@ -283,9 +305,21 @@ export const AppShell: React.FC<AppShellProps> = ({
     return (
       <div ref={mobileShellRef} className="bys-mobile-shell">
         <header className="bys-mobile-topbar">
-          <Text weight="semibold" maxLines={1}>
-            {VIEW_TITLES[activeView]}
-          </Text>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: '#e8452c',
+                flexShrink: 0,
+              }}
+            />
+            <Text weight="semibold" maxLines={1}>
+              {VIEW_TITLES[activeView]}
+            </Text>
+          </div>
 
           <button
             type="button"

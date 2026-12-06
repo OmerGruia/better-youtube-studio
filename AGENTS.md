@@ -1,7 +1,7 @@
 # Better YouTube Studio — Agent Instructions
 
 ## UI Design System
-- Before UI work, read the canvas in taste/linear: its :root values, header rules and the pieces of the kinds the work needs.
+- Before UI work, read the canvas in taste/studio-v2: its :root values, header rules and the pieces of the kinds the work needs.
 
 ## Deployment & Running Instance
 - **Production runs in Docker on `gruia-home-server`**, NOT on this local machine.

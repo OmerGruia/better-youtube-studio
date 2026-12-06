@@ -94,7 +94,7 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                     <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={64} height={24} />
 
                     <div style={{ textAlign: 'right', minWidth: 64 }}>
-                      <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 510 }}>
+                      <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
                         {formatCompactNumber(v.views)}
                       </div>
                       <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>

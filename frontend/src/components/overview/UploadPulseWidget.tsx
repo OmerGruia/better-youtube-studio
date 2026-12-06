@@ -175,7 +175,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             maxWidth: 260,
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 2 }}>{p.title}</div>
+          <div style={{ fontWeight: 510, marginBottom: 2 }}>{p.title}</div>
           <div
             style={{
               color: 'var(--color-text-secondary)',
@@ -189,7 +189,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
             <span
               className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
-              style={{ fontWeight: 600 }}
+              style={{ fontWeight: 510 }}
             >
               {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
             </span>

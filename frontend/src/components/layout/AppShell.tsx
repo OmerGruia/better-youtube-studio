@@ -124,11 +124,36 @@ export const AppShell: React.FC<AppShellProps> = ({
   }, [activeView, isMobile]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === 'true';
+      const stored = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+      if (stored !== null) {
+        return stored === 'true';
+      }
+      return typeof window !== 'undefined' && window.innerWidth <= 1120;
     } catch {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(max-width: 1120px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      try {
+        if (window.localStorage.getItem(COLLAPSE_STORAGE_KEY) !== null) {
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setCollapsed(event.matches);
+    };
+    mql.addEventListener('change', onChange);
+    return () => {
+      mql.removeEventListener('change', onChange);
+    };
+  }, []);
 
   const handleCollapsedChange = (next: boolean) => {
     setCollapsed(next);
@@ -324,7 +349,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <AstryxAppShell
       height="fill"
-      variant="surface"
+      variant="wash"
       contentPadding={0}
       banner={banner}
       topNav={topBar}

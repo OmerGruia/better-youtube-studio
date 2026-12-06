@@ -683,7 +683,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </Text>
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 510 }}>
                             {formatCompactNumber(v.views)}
                           </div>
                           <HStack gap={1} vAlign="center" hAlign="end">
@@ -909,7 +909,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </HStack>
 
                           <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            <div className="tabular-nums bys-text-success" style={{ fontSize: 13.5, fontWeight: 510 }}>
                               {formatSignedExact(item.views_gained_24h)}
                             </div>
                             <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>

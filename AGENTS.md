@@ -1,5 +1,8 @@
 # Better YouTube Studio — Agent Instructions
 
+## UI Design System
+- Before UI work, read the canvas in taste/linear: its :root values, header rules and the pieces of the kinds the work needs.
+
 ## Deployment & Running Instance
 - **Production runs in Docker on `gruia-home-server`**, NOT on this local machine.
   - **URL:** `http://gruia-home-server:8420` (health check: `http://gruia-home-server:8420/api/health`)

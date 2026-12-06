@@ -42,7 +42,7 @@ export function useThemeMode() {
       const resolved =
         computed && computed !== 'rgba(0, 0, 0, 0)' && computed !== 'transparent'
           ? computed
-          : '#0F1117';
+          : '#08090a';
       meta.setAttribute('content', resolved);
     };
 
@@ -104,6 +104,6 @@ export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
 
 export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
   color: 'var(--color-text-secondary)',
-  fontWeight: 600,
+  fontWeight: 510,
   marginBottom: '2px',
 };

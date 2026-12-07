@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -228,6 +228,35 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
     video?.thumbnail_url ||
     (video && isYouTube ? `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg` : '');
 
+  const velocityChartData = useMemo(() => {
+    if (!video?.velocity_curve?.length) return [];
+    return video.velocity_curve
+      .map((pt) => ({ ...pt, captured_ms: Date.parse(pt.captured_at) }))
+      .filter((pt) => !Number.isNaN(pt.captured_ms));
+  }, [video?.velocity_curve]);
+
+  const velocitySpanHours =
+    velocityChartData.length >= 2
+      ? (velocityChartData[velocityChartData.length - 1].captured_ms -
+          velocityChartData[0].captured_ms) /
+        3_600_000
+      : 0;
+
+  const velocitySpansMultipleDays =
+    velocityChartData.length >= 2 &&
+    new Date(velocityChartData[0].captured_ms).toDateString() !==
+      new Date(velocityChartData[velocityChartData.length - 1].captured_ms).toDateString();
+
+  const formatVelocityTick = (ms: number) => {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    if (!velocitySpansMultipleDays) return `${hh}:${mm}`;
+    const monDay = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return velocitySpanHours > 72 ? monDay : `${monDay} ${hh}:${mm}`;
+  };
+
   const detailBody = (
     <div style={{ paddingTop: 16, paddingBottom: 16 }}>
       {isError ? (
@@ -352,7 +381,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     ))}
                   </div>
 
-                  {video.velocity_curve.length < 2 ? (
+                  {velocityChartData.length < 2 ? (
                     <Text type="supporting" color="secondary" size="xsm">
                       Waiting for additional sync snapshots to plot the velocity curve.
                     </Text>
@@ -360,7 +389,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     <div style={{ width: '100%', height: 190, color: CHART_TOKENS.primaryFill }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <AreaChart
-                          data={video.velocity_curve}
+                          data={velocityChartData}
                           margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
                         >
                           <defs>
@@ -371,8 +400,12 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                           </defs>
                           <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
                           <XAxis
-                            dataKey="hours_since_publish"
-                            tickFormatter={(h) => `${h}h`}
+                            dataKey="captured_ms"
+                            type="number"
+                            scale="time"
+                            domain={['dataMin', 'dataMax']}
+                            minTickGap={36}
+                            tickFormatter={(ms) => formatVelocityTick(Number(ms))}
                             tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
                             axisLine={{ stroke: CHART_TOKENS.axisStroke }}
                             tickLine={false}
@@ -388,7 +421,10 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                             contentStyle={RECHARTS_TOOLTIP_STYLE}
                             itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                             labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                            labelFormatter={(h) => `${h}h since publish`}
+                            labelFormatter={(ms) => {
+                              const d = new Date(Number(ms));
+                              return Number.isNaN(d.getTime()) ? '' : formatShortDateTime(d.toISOString());
+                            }}
                             formatter={(val: number, name: string) => [
                               formatExactNumber(val),
                               name === 'views' ? 'Total Views' : 'Views/hr',

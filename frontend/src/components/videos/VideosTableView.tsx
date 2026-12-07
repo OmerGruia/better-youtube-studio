@@ -33,6 +33,7 @@ import {
   formatShortDate,
   formatShortTime,
   formatSignedCompact,
+  toCompactThumbnailUrl,
 } from '../../utils/format';
 import { InlineSparkline } from './InlineSparkline';
 
@@ -47,6 +48,7 @@ interface VideosTableViewProps {
   externalSearch?: string;
   onChangeExternalSearch?: (value: string) => void;
   onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
 }
 
 type VideoTableRow = VideoRow & Record<string, unknown>;
@@ -68,6 +70,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   externalSearch,
   onChangeExternalSearch,
   onSelectVideo,
+  onPrefetchVideo,
 }) => {
   const isMobile = useIsMobile();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -170,19 +173,25 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         sortable: true,
         width: proportional(2.4, { minWidth: 260 }),
         renderCell: (row) => {
-          const thumbSrc =
-            row.thumbnail_url ||
-            ((row.platform ?? 'youtube') === 'youtube'
-              ? `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`
-              : '');
+          const thumbSrc = toCompactThumbnailUrl(row.thumbnail_url, row.video_id, row.platform);
           return (
             <button
               type="button"
               className="bys-table-video-btn"
               onClick={() => onSelectVideo(row.video_id)}
+              onMouseEnter={() => onPrefetchVideo?.(row.video_id)}
+              onFocus={() => onPrefetchVideo?.(row.video_id)}
             >
               {thumbSrc ? (
-                <img src={thumbSrc} alt="" loading="lazy" className="bys-thumb" />
+                <img
+                  src={thumbSrc}
+                  alt=""
+                  width={56}
+                  height={32}
+                  loading="lazy"
+                  decoding="async"
+                  className="bys-thumb"
+                />
               ) : (
                 <div className="bys-thumb" aria-hidden="true" />
               )}
@@ -601,11 +610,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         ) : (
           <div className={shouldFade ? 'bys-video-feed bys-stagger bys-content-fade' : 'bys-video-feed bys-stagger'}>
             {pageRows.map((v) => {
-              const thumbSrc =
-                v.thumbnail_url ||
-                ((v.platform ?? 'youtube') === 'youtube'
-                  ? `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg`
-                  : '');
+              const thumbSrc = toCompactThumbnailUrl(v.thumbnail_url, v.video_id, v.platform);
               const pubDate = formatShortDate(v.published_at);
               const pubTime = formatShortTime(v.published_at);
               const isShort = v.content_type === 'short';
@@ -625,10 +630,20 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                   type="button"
                   className="bys-video-card"
                   onClick={() => onSelectVideo(v.video_id)}
+                  onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+                  onFocus={() => onPrefetchVideo?.(v.video_id)}
                 >
                   <div className="bys-video-card-top">
                     {thumbSrc ? (
-                      <img src={thumbSrc} alt="" loading="lazy" className="bys-video-card-thumb" />
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        width={88}
+                        height={50}
+                        loading="lazy"
+                        decoding="async"
+                        className="bys-video-card-thumb"
+                      />
                     ) : (
                       <div className="bys-video-card-thumb" aria-hidden="true" />
                     )}

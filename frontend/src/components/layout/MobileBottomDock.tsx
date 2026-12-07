@@ -25,6 +25,7 @@ import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
 export interface MobileBottomDockProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
+  onPrefetchView?: (view: NavView) => void;
   hasExpiredSessions: boolean;
   themeMode: ThemeMode;
   onChangeThemeMode: (mode: ThemeMode) => void;
@@ -45,9 +46,10 @@ const TAB_ITEMS: Array<{ id: NavView; label: string; icon: React.ReactNode }> = 
 
 const MORE_VIEWS: NavView[] = ['queue', 'experiments', 'cross_platform', 'settings'];
 
-export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
+export const MobileBottomDock: React.FC<MobileBottomDockProps> = React.memo(({
   activeView,
   onSelectView,
+  onPrefetchView,
   hasExpiredSessions,
   themeMode,
   onChangeThemeMode,
@@ -146,6 +148,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 }
                 onSelectView(tab.id);
               }}
+              onMouseEnter={() => onPrefetchView?.(tab.id)}
+              onFocus={() => onPrefetchView?.(tab.id)}
             >
               <span
                 className={`bys-mobile-tab-icon ${nudgedTab === tab.id ? 'bys-tab-nudge' : ''}`}
@@ -239,4 +243,4 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       </button>
     </div>
   );
-};
+});

@@ -115,3 +115,21 @@ export function formatShortDateTime(iso: string | null | undefined): string {
   const timePart = formatShortTime(iso);
   return timePart ? `${datePart} ${timePart}` : datePart;
 }
+
+export function toCompactThumbnailUrl(
+  thumbnailUrl: string | null | undefined,
+  videoId?: string | null,
+  platform?: string | null,
+): string {
+  const raw = (thumbnailUrl ?? '').trim();
+  if (raw) {
+    return raw.replace(
+      /^(https?:\/\/i\.ytimg\.com\/vi(?:_webp)?\/[^/]+\/)hqdefault\.(jpg|webp)/i,
+      '$1mqdefault.$2',
+    );
+  }
+  if (videoId && (platform ?? 'youtube') === 'youtube') {
+    return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+  }
+  return '';
+}

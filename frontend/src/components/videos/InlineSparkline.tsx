@@ -10,7 +10,7 @@ interface InlineSparklineProps {
   height?: number;
 }
 
-export const InlineSparkline: React.FC<InlineSparklineProps> = ({
+export const InlineSparkline: React.FC<InlineSparklineProps> = React.memo(({
   points,
   status = 'normal',
   width = 84,
@@ -69,4 +69,4 @@ export const InlineSparkline: React.FC<InlineSparklineProps> = ({
       />
     </svg>
   );
-};
+});

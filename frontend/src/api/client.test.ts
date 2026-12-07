@@ -24,6 +24,18 @@ describe('api client', () => {
       '/api/videos?content_type=short&date_range=28d',
       undefined,
     );
+
+    await api.getOverview({
+      channel_id: 'all',
+      platform: 'all',
+      content_type: 'all',
+      date_range: '28d',
+      include_videos: true,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/analytics/overview?content_type=all&date_range=28d&include_videos=true',
+      undefined,
+    );
   });
 
   it('passes specific channel_id and platform filters and encodes path segments', async () => {

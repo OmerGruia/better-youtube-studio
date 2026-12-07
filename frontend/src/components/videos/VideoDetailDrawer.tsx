@@ -63,6 +63,7 @@ import {
   formatPercent,
   formatShortDateTime,
   formatSignedExact,
+  toCompactThumbnailUrl,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 
@@ -227,9 +228,9 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   const shouldFade = useLoadedFade(Boolean(videoId) && (isLoading || !video));
 
   const isYouTube = (video?.platform ?? 'youtube') === 'youtube';
-  const thumbSrc =
-    video?.thumbnail_url ||
-    (video && isYouTube ? `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg` : '');
+  const thumbSrc = video
+    ? toCompactThumbnailUrl(video.thumbnail_url, video.video_id, video.platform)
+    : '';
 
   const velocityChartData = useMemo(() => {
     if (!video?.velocity_curve?.length) return [];
@@ -310,7 +311,14 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
             )}
                   <HStack gap={3} vAlign="center">
                     {thumbSrc ? (
-                      <img src={thumbSrc} alt="" className="bys-thumb-lg" />
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        width={120}
+                        height={68}
+                        decoding="async"
+                        className="bys-thumb-lg"
+                      />
                     ) : (
                       <div className="bys-thumb-lg" aria-hidden="true" />
                     )}

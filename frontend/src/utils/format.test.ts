@@ -7,6 +7,7 @@ import {
   formatPercent,
   formatSignedCompact,
   formatSignedExact,
+  toCompactThumbnailUrl,
 } from './format';
 
 describe('format utilities', () => {
@@ -41,5 +42,21 @@ describe('format utilities', () => {
     expect(formatDuration(65)).toBe('1:05');
     expect(formatDuration(3661)).toBe('1:01:01');
     expect(formatDuration(-10)).toBe('0:00');
+  });
+
+  it('rewrites YouTube hqdefault thumbnails to 16:9 mqdefault and generates YouTube fallback', () => {
+    expect(
+      toCompactThumbnailUrl('https://i.ytimg.com/vi/abc123/hqdefault.jpg', 'abc123', 'youtube'),
+    ).toBe('https://i.ytimg.com/vi/abc123/mqdefault.jpg');
+    expect(
+      toCompactThumbnailUrl('https://i.ytimg.com/vi/abc123/hqdefault.jpg?sqp=1', 'abc123', 'youtube'),
+    ).toBe('https://i.ytimg.com/vi/abc123/mqdefault.jpg?sqp=1');
+    expect(toCompactThumbnailUrl(null, 'xyz789', 'youtube')).toBe(
+      'https://i.ytimg.com/vi/xyz789/mqdefault.jpg',
+    );
+    expect(toCompactThumbnailUrl(null, 'tt_1', 'tiktok')).toBe('');
+    expect(toCompactThumbnailUrl('https://cdn.tiktok.com/thumb.jpg', 'tt_1', 'tiktok')).toBe(
+      'https://cdn.tiktok.com/thumb.jpg',
+    );
   });
 });

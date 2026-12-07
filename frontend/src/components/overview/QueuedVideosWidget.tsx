@@ -8,7 +8,7 @@ import { Pagination } from '@astryxdesign/core/Pagination';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { QueueFeedResponse } from '../../api/types';
-import { formatCountdown, formatReleaseDateTime } from '../../utils/format';
+import { formatCountdown, formatReleaseDateTime, toCompactThumbnailUrl } from '../../utils/format';
 import { platformMeta } from '../common/PlatformBadge';
 
 interface QueuedVideosWidgetProps {
@@ -18,7 +18,7 @@ interface QueuedVideosWidgetProps {
 
 const PAGE_SIZE = 6;
 
-export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
+export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = React.memo(({
   queueData,
   onNavigateQueue,
 }) => {
@@ -78,14 +78,23 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
         ) : (
           <>
             <div className="bys-list">
-              {pageItems.map((item) => (
+              {pageItems.map((item) => {
+                const thumbSrc = toCompactThumbnailUrl(
+                  item.thumbnail_url,
+                  item.video_id,
+                  item.platform,
+                );
+                return (
                 <div key={item.id} className="bys-list-row">
                   <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
-                    {item.thumbnail_url && (
+                    {thumbSrc && (
                       <img
-                        src={item.thumbnail_url}
+                        src={thumbSrc}
                         alt=""
+                        width={56}
+                        height={32}
                         loading="lazy"
+                        decoding="async"
                         className="bys-thumb"
                       />
                     )}
@@ -109,7 +118,8 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {totalPages > 1 && (
@@ -133,4 +143,4 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
       </VStack>
     </Card>
   );
-};
+});

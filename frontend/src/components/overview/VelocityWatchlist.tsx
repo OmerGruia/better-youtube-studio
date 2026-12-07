@@ -21,11 +21,13 @@ import { InlineSparkline } from '../videos/InlineSparkline';
 interface VelocityWatchlistProps {
   videos: VideoRow[];
   onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
 }
 
-export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
+export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = React.memo(({
   videos,
   onSelectVideo,
+  onPrefetchVideo,
 }) => {
   const visibleVideos = videos.slice(0, 6);
 
@@ -64,6 +66,8 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
                   type="button"
                   className="bys-list-row-btn"
                   onClick={() => onSelectVideo(v.video_id)}
+                  onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+                  onFocus={() => onPrefetchVideo?.(v.video_id)}
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
@@ -140,4 +144,4 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
       </VStack>
     </Card>
   );
-};
+});

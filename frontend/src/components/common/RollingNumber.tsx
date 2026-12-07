@@ -20,7 +20,7 @@ interface RollState {
   transitionId: number;
 }
 
-export const RollingNumber: React.FC<RollingNumberProps> = ({
+export const RollingNumber: React.FC<RollingNumberProps> = React.memo(({
   value,
   numericValue,
   resetKey,
@@ -127,4 +127,4 @@ export const RollingNumber: React.FC<RollingNumberProps> = ({
       </span>
     </span>
   );
-};
+});

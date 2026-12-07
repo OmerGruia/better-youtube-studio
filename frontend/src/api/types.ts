@@ -219,6 +219,7 @@ export interface OverviewResponse {
   live_watchlist: VideoRow[];
   top_performers: VideoRow[];
   views_24h_breakdown?: Views24hBreakdownItem[];
+  videos?: VideoRow[] | null;
 }
 
 export interface ExperimentVariant {

@@ -19,12 +19,11 @@ export interface UsePullToRefreshOptions {
   onRefresh: () => Promise<void> | void;
   threshold?: number;
   maxPull?: number;
+  onPullFrame?: (distance: number, progress: number, isDragging: boolean) => void;
 }
 
 export interface UsePullToRefreshResult {
   state: PullToRefreshState;
-  pullDistance: number;
-  progress: number;
   isDragging: boolean;
 }
 
@@ -112,16 +111,19 @@ export function usePullToRefresh({
   onRefresh,
   threshold = DEFAULT_PULL_THRESHOLD,
   maxPull = DEFAULT_MAX_PULL,
+  onPullFrame,
 }: UsePullToRefreshOptions): UsePullToRefreshResult {
-  const [pullDistance, setPullDistance] = useState(0);
+  const [state, setState] = useState<PullToRefreshState>('idle');
   const [isDragging, setIsDragging] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
+  const onPullFrameRef = useRef(onPullFrame);
+  onPullFrameRef.current = onPullFrame;
 
   const isMountedRef = useRef(true);
   const isRefreshingRef = useRef(false);
+  const rafIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -131,11 +133,29 @@ export function usePullToRefresh({
   }, []);
 
   useEffect(() => {
+    const cancelPendingRaf = () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+
+    const emitFrame = (distance: number, dragging: boolean) => {
+      const progress = isRefreshingRef.current
+        ? 1
+        : threshold > 0
+          ? Math.min(1, Math.max(0, distance / threshold))
+          : 0;
+      onPullFrameRef.current?.(distance, progress, dragging);
+    };
+
     const container = containerRef.current;
     if (!enabled || !container) {
+      cancelPendingRaf();
       setIsDragging(false);
       if (!isRefreshingRef.current) {
-        setPullDistance(0);
+        setState('idle');
+        emitFrame(0, false);
       }
       return;
     }
@@ -149,12 +169,14 @@ export function usePullToRefresh({
     };
 
     const resetGesture = (clearDistance: boolean) => {
+      cancelPendingRaf();
       gesture.active = false;
       gesture.locked = false;
       gesture.pullDistance = 0;
       setIsDragging(false);
       if (clearDistance && !isRefreshingRef.current) {
-        setPullDistance(0);
+        setState('idle');
+        emitFrame(0, false);
       }
     };
 
@@ -229,12 +251,23 @@ export function usePullToRefresh({
         e.preventDefault();
       }
 
-      const nextDistance = computePullDistance(dy - PULL_SLOP_PX, maxPull);
-      gesture.pullDistance = nextDistance;
-      setPullDistance(nextDistance);
+      gesture.pullDistance = computePullDistance(dy - PULL_SLOP_PX, maxPull);
+      if (rafIdRef.current === null) {
+        rafIdRef.current = requestAnimationFrame(() => {
+          rafIdRef.current = null;
+          if (!gesture.active || isRefreshingRef.current) {
+            return;
+          }
+          const d = gesture.pullDistance;
+          const nextState = resolvePullState(d, threshold, false);
+          setState((prev) => (prev === nextState ? prev : nextState));
+          emitFrame(d, true);
+        });
+      }
     };
 
     const handleTouchEnd = () => {
+      cancelPendingRaf();
       if (!gesture.active) {
         return;
       }
@@ -249,14 +282,15 @@ export function usePullToRefresh({
 
       if (!shouldRefresh) {
         if (!isRefreshingRef.current) {
-          setPullDistance(0);
+          setState('idle');
+          emitFrame(0, false);
         }
         return;
       }
 
       isRefreshingRef.current = true;
-      setIsRefreshing(true);
-      setPullDistance(Math.min(maxPull, REFRESH_HOLD_PX));
+      setState('refreshing');
+      emitFrame(Math.min(maxPull, REFRESH_HOLD_PX), false);
 
       void Promise.allSettled([
         Promise.resolve().then(() => onRefreshRef.current()),
@@ -264,13 +298,14 @@ export function usePullToRefresh({
       ]).finally(() => {
         isRefreshingRef.current = false;
         if (isMountedRef.current) {
-          setIsRefreshing(false);
-          setPullDistance(0);
+          setState('idle');
+          emitFrame(0, false);
         }
       });
     };
 
     const handleTouchCancel = () => {
+      cancelPendingRaf();
       if (!gesture.active) {
         return;
       }
@@ -283,6 +318,7 @@ export function usePullToRefresh({
     container.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
+      cancelPendingRaf();
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchmove', handleTouchMove);
       container.removeEventListener('touchend', handleTouchEnd);
@@ -290,17 +326,8 @@ export function usePullToRefresh({
     };
   }, [containerRef, enabled, maxPull, threshold]);
 
-  const state = resolvePullState(pullDistance, threshold, isRefreshing);
-  const progress = isRefreshing
-    ? 1
-    : threshold > 0
-      ? Math.min(1, Math.max(0, pullDistance / threshold))
-      : 0;
-
   return {
     state,
-    pullDistance,
-    progress,
     isDragging,
   };
 }

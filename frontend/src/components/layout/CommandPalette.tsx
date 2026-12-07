@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { CommandPalette as AstryxCommandPalette } from '@astryxdesign/core/CommandPalette';
 import { createStaticSource, type SearchableItem } from '@astryxdesign/core/Typeahead';
 import { HStack } from '@astryxdesign/core/Stack';
@@ -61,17 +61,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onSelectVideo,
     onSyncNow,
   };
-
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        onOpenChange(!open);
-      }
-    };
-    document.addEventListener('keydown', down);
-    return () => document.removeEventListener('keydown', down);
-  }, [open, onOpenChange]);
 
   const { items, actions } = useMemo(() => {
     const list: PaletteItem[] = [];

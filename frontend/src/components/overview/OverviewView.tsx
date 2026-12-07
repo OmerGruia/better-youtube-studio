@@ -62,8 +62,10 @@ import {
   formatShortDate,
   formatSignedCompact,
   formatSignedExact,
+  toCompactThumbnailUrl,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { useMobileFilterSlot } from '../layout/MobileFilterSlotContext';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
 import { SubscriberWidget } from './SubscriberWidget';
 import { UploadPulseWidget } from './UploadPulseWidget';
@@ -82,6 +84,7 @@ interface OverviewViewProps {
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
   onNavigateComments: () => void;
   onNavigateQueue: () => void;
 }
@@ -116,7 +119,7 @@ const KPI_METRIC_SPECS: SectionSpec[] = [
 
 const ALL_LAYOUT_SPECS: SectionSpec[] = [...CURATED_SECTIONS, ...KPI_METRIC_SPECS];
 
-export const OverviewView: React.FC<OverviewViewProps> = ({
+export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   data,
   monetizationData,
   queueData,
@@ -128,35 +131,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   contentType,
   dateRange,
   onSelectVideo,
+  onPrefetchVideo,
   onNavigateComments,
   onNavigateQueue,
 }) => {
   const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
   const isMobile = useIsMobile();
-  const [mobileFilterSlot, setMobileFilterSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!isMobile || typeof document === 'undefined') {
-      setMobileFilterSlot(null);
-      return;
-    }
-    const findSlot = () => document.getElementById('bys-mobile-filter-slot');
-    const existing = findSlot();
-    if (existing) {
-      setMobileFilterSlot(existing);
-      return;
-    }
-    const observer = new MutationObserver(() => {
-      const el = findSlot();
-      if (el) {
-        setMobileFilterSlot(el);
-        observer.disconnect();
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [isMobile]);
+  const mobileFilterSlot = useMobileFilterSlot();
   const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && !data);
+  const hasTrendCharts = Boolean(data) && (data?.daily_trends?.length ?? 0) > 0;
+  const [chartsMounted, setChartsMounted] = useState(false);
+
+  useEffect(() => {
+    if (chartsMounted || !hasTrendCharts) return;
+    const timer = window.setTimeout(() => setChartsMounted(true), 360);
+    return () => window.clearTimeout(timer);
+  }, [chartsMounted, hasTrendCharts]);
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const heartMutation = useHeartComment();
@@ -639,7 +630,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           stroke={CHART_TOKENS.primaryStroke}
                           strokeWidth={1.75}
                           fill={`url(#${viewsGradId})`}
-                          isAnimationActive={!prefersReducedMotion}
+                          isAnimationActive={!prefersReducedMotion && !chartsMounted}
                           animationDuration={320}
                           animationEasing="ease-out"
                         />
@@ -695,7 +686,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           name="Watch Hours"
                           fill={CHART_TOKENS.mutedBar}
                           radius={[3, 3, 0, 0]}
-                          isAnimationActive={!prefersReducedMotion}
+                          isAnimationActive={!prefersReducedMotion && !chartsMounted}
                           animationDuration={320}
                           animationEasing="ease-out"
                         />
@@ -716,6 +707,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <VelocityWatchlist
               videos={data?.live_watchlist ?? []}
               onSelectVideo={onSelectVideo}
+              onPrefetchVideo={onPrefetchVideo}
             />
           )}
 
@@ -741,6 +733,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         type="button"
                         className="bys-list-row-btn"
                         onClick={() => onSelectVideo(v.video_id)}
+                        onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+                        onFocus={() => onPrefetchVideo?.(v.video_id)}
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
@@ -999,10 +993,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 ) : (
                   <div className="bys-breakdown-cards">
                     {breakdown.map((item, idx) => {
-                      const isYouTube = item.platform === 'youtube';
-                      const thumbSrc =
-                        item.thumbnail_url ||
-                        (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
+                      const thumbSrc = toCompactThumbnailUrl(
+                        item.thumbnail_url,
+                        item.video_id,
+                        item.platform,
+                      );
                       const barColor =
                         idx < 3 ? driverColors[idx] : 'var(--color-border-emphasized)';
                       const barWidth = Math.min(100, Math.max(item.share_pct, 2));
@@ -1015,10 +1010,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             setBreakdownOpen(false);
                             onSelectVideo(item.video_id);
                           }}
+                          onMouseEnter={() => onPrefetchVideo?.(item.video_id)}
                         >
                           <div className="bys-breakdown-card-row">
                             {thumbSrc ? (
-                              <img src={thumbSrc} alt="" className="bys-breakdown-thumb" />
+                              <img
+                                src={thumbSrc}
+                                alt=""
+                                width={84}
+                                height={47}
+                                decoding="async"
+                                className="bys-breakdown-thumb"
+                              />
                             ) : (
                               <div className="bys-breakdown-thumb" aria-hidden="true" />
                             )}
@@ -1057,4 +1060,4 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       })()}
     </VStack>
   );
-};
+});

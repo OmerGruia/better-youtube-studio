@@ -1,10 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
 import type { ThemeMode } from '@astryxdesign/core/theme';
-import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
+import { api } from './api/client';
+import type {
+  Channel,
+  CommentItem,
+  ContentFilter,
+  DateRangeFilter,
+  NavView,
+  PlatformFilter,
+  VideoRow,
+} from './api/types';
 import { useIsMobile } from './hooks/useIsMobile';
 import {
   invalidateDashboardDataQueries,
@@ -21,18 +32,65 @@ import {
   useVideos,
 } from './hooks/useDashboardData';
 import { AppShell } from './components/layout/AppShell';
-import { CommandPalette } from './components/layout/CommandPalette';
 import { MobileBottomDock } from './components/layout/MobileBottomDock';
 import { TopBar } from './components/layout/TopBar';
-import { ConnectOnboarding } from './components/onboarding/ConnectOnboarding';
 import { OverviewView } from './components/overview/OverviewView';
-import { CrossPlatformView } from './components/crossplatform/CrossPlatformView';
-import { VideosTableView } from './components/videos/VideosTableView';
-import { VideoDetailDrawer } from './components/videos/VideoDetailDrawer';
-import { CommentsView } from './components/comments/CommentsView';
-import { ExperimentsView } from './components/experiments/ExperimentsView';
-import { QueueView } from './components/queue/QueueView';
-import { SettingsView } from './components/settings/SettingsView';
+
+const loadVideosTableView = () =>
+  import('./components/videos/VideosTableView').then((m) => ({ default: m.VideosTableView }));
+const loadCommentsView = () =>
+  import('./components/comments/CommentsView').then((m) => ({ default: m.CommentsView }));
+const loadExperimentsView = () =>
+  import('./components/experiments/ExperimentsView').then((m) => ({ default: m.ExperimentsView }));
+const loadQueueView = () =>
+  import('./components/queue/QueueView').then((m) => ({ default: m.QueueView }));
+const loadCrossPlatformView = () =>
+  import('./components/crossplatform/CrossPlatformView').then((m) => ({
+    default: m.CrossPlatformView,
+  }));
+const loadSettingsView = () =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }));
+const loadConnectOnboarding = () =>
+  import('./components/onboarding/ConnectOnboarding').then((m) => ({
+    default: m.ConnectOnboarding,
+  }));
+const loadVideoDetailDrawer = () =>
+  import('./components/videos/VideoDetailDrawer').then((m) => ({
+    default: m.VideoDetailDrawer,
+  }));
+const loadCommandPalette = () =>
+  import('./components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }));
+
+const VideosTableView = lazy(loadVideosTableView);
+const CommentsView = lazy(loadCommentsView);
+const ExperimentsView = lazy(loadExperimentsView);
+const QueueView = lazy(loadQueueView);
+const CrossPlatformView = lazy(loadCrossPlatformView);
+const SettingsView = lazy(loadSettingsView);
+const ConnectOnboarding = lazy(loadConnectOnboarding);
+const VideoDetailDrawer = lazy(loadVideoDetailDrawer);
+const CommandPalette = lazy(loadCommandPalette);
+
+const VIEW_PREFETCHERS: Partial<Record<NavView, () => Promise<unknown>>> = {
+  videos: loadVideosTableView,
+  comments: loadCommentsView,
+  experiments: loadExperimentsView,
+  queue: loadQueueView,
+  cross_platform: loadCrossPlatformView,
+  settings: loadSettingsView,
+};
+
+const LAST_CHANNEL_STORAGE_KEY = 'bys_last_channel_id';
+const EMPTY_CHANNELS: Channel[] = [];
+const EMPTY_VIDEOS: VideoRow[] = [];
+const EMPTY_COMMENTS: CommentItem[] = [];
+
+const ViewLoadingFallback: React.FC = () => (
+  <VStack gap={4}>
+    <Skeleton height={44} />
+    <Skeleton height={280} />
+  </VStack>
+);
 
 interface AppProps {
   themeMode: ThemeMode;
@@ -92,18 +150,91 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   const [dateRange, setDateRange] = useState<DateRangeFilter>('28d');
   const [selectedTagKey, setSelectedTagKey] = useState<string | undefined>(undefined);
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const [hasOpenedDrawer, setHasOpenedDrawer] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [hasOpenedCmd, setHasOpenedCmd] = useState(false);
+  const [cachedChannelId] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(LAST_CHANNEL_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const prefetchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setHasOpenedCmd(true);
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (selectedVideoId !== null) {
+      setHasOpenedDrawer(true);
+    }
+  }, [selectedVideoId]);
+
+  useEffect(() => {
+    if (cmdOpen) {
+      setHasOpenedCmd(true);
+    }
+  }, [cmdOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (prefetchTimerRef.current !== null) {
+        window.clearTimeout(prefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePrefetchView = useCallback((view: NavView) => {
+    const loader = VIEW_PREFETCHERS[view];
+    if (loader) {
+      void loader();
+    }
+  }, []);
+
+  const handlePrefetchVideo = useCallback(
+    (videoId: string) => {
+      setHasOpenedDrawer(true);
+      void loadVideoDetailDrawer();
+      if (prefetchTimerRef.current !== null) {
+        window.clearTimeout(prefetchTimerRef.current);
+      }
+      prefetchTimerRef.current = window.setTimeout(() => {
+        prefetchTimerRef.current = null;
+        void queryClient.prefetchQuery({
+          queryKey: ['video-detail', videoId],
+          queryFn: () => api.getVideoDetail(videoId),
+          staleTime: 60_000,
+        });
+      }, 150);
+    },
+    [queryClient],
+  );
 
   const channelsQuery = useChannels();
   const settingsQuery = useSettings();
-  const channels = channelsQuery.data ?? [];
+  const channels = channelsQuery.data ?? EMPTY_CHANNELS;
   const hasChannels = channels.length > 0;
   const connectedPlatforms = useMemo(
     () => new Set(channels.map((c) => c.platform ?? 'youtube')),
     [channels],
   );
-  const platformChannels =
-    platform === 'all' ? channels : channels.filter((c) => (c.platform ?? 'youtube') === platform);
+  const platformChannels = useMemo(
+    () =>
+      platform === 'all'
+        ? channels
+        : channels.filter((c) => (c.platform ?? 'youtube') === platform),
+    [channels, platform],
+  );
 
   useEffect(() => {
     if (channelsQuery.isLoading || channelsQuery.isError) return;
@@ -137,6 +268,14 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     }
   }, [selectedVideoId, cmdOpen, activeView]);
 
+  const channelsReady =
+    !channelsQuery.isLoading && !channelsQuery.isError && !settingsQuery.isLoading && hasChannels;
+  const isBootingWithCache =
+    (channelsQuery.isLoading || settingsQuery.isLoading) &&
+    !channelsQuery.isError &&
+    Boolean(cachedChannelId);
+  const canBootQueries = channelsReady || isBootingWithCache;
+
   const configuredDefaultChannel = (settingsQuery.data?.default_channel_id ?? '').trim();
   const defaultChannelId =
     configuredDefaultChannel === 'all'
@@ -146,11 +285,30 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         : platformChannels.find((c) => /\b(main|default)\b/i.test(c.name) || /(main|default)/i.test(c.id))?.id ??
           platformChannels[0]?.id ??
           'all';
-  const effectiveChannelId =
+  const resolvedChannelId =
     selectedChannelId === 'all' ||
     (selectedChannelId !== null && platformChannels.some((c) => c.id === selectedChannelId))
       ? selectedChannelId
       : defaultChannelId;
+  const effectiveChannelId = isBootingWithCache ? cachedChannelId! : resolvedChannelId;
+
+  useEffect(() => {
+    try {
+      if (channelsReady) {
+        window.localStorage.setItem(LAST_CHANNEL_STORAGE_KEY, effectiveChannelId);
+      } else if (!channelsQuery.isLoading && !channelsQuery.isError && !hasChannels) {
+        window.localStorage.removeItem(LAST_CHANNEL_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    channelsReady,
+    channelsQuery.isLoading,
+    channelsQuery.isError,
+    hasChannels,
+    effectiveChannelId,
+  ]);
 
   const handleChangePlatform = useCallback((next: PlatformFilter) => {
     setPlatform(next);
@@ -172,7 +330,6 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     [channels, platform],
   );
 
-  const channelsReady = !channelsQuery.isLoading && !channelsQuery.isError && !settingsQuery.isLoading && hasChannels;
   const hasYoutube = connectedPlatforms.size === 0 || connectedPlatforms.has('youtube');
   const effectiveContentType: ContentFilter =
     platform === 'tiktok' || platform === 'instagram' || !hasYoutube ? 'short' : contentType;
@@ -185,11 +342,12 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
-    channelsReady && activeView === 'overview',
+    canBootQueries && activeView === 'overview',
+    true,
   );
   const monetizationQuery = useMonetization(
     effectiveChannelId,
-    channelsReady &&
+    canBootQueries &&
       activeView === 'overview' &&
       hasYoutube &&
       platform !== 'tiktok' &&
@@ -197,7 +355,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   );
   const crossPlatformQuery = useCrossPlatform(
     dateRange,
-    channelsReady && activeView === 'cross_platform',
+    canBootQueries && activeView === 'cross_platform',
   );
   const videosQuery = useVideos(
     {
@@ -206,7 +364,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
-    channelsReady && (activeView === 'overview' || activeView === 'videos' || cmdOpen || mobileSearchOpen),
+    canBootQueries && (activeView === 'videos' || cmdOpen || mobileSearchOpen),
   );
   const experimentsQuery = useExperiments(
     {
@@ -216,12 +374,12 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
-    channelsReady && activeView === 'experiments',
+    canBootQueries && activeView === 'experiments',
   );
   const queueQuery = useQueueFeed(
     effectiveChannelId,
     platform,
-    channelsReady && (activeView === 'overview' || activeView === 'queue'),
+    canBootQueries && (activeView === 'overview' || activeView === 'queue'),
   );
   const overviewCommentsQuery = useComments(
     {
@@ -230,55 +388,92 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       content_type: effectiveContentType,
       date_range: dateRange,
     },
-    channelsReady && activeView === 'overview',
+    canBootQueries && activeView === 'overview',
   );
   const syncMutation = useTriggerSync();
-  const prevSyncedAtRef = useRef<string | null | undefined>(undefined);
+  const prevSyncTokenRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const latest = syncStatusQuery.data?.last_synced_at;
-    const prev = prevSyncedAtRef.current;
-    prevSyncedAtRef.current = latest;
-    if (prev && latest && latest !== prev && !syncMutation.isPending) {
+    const data = syncStatusQuery.data;
+    if (!data) return;
+    const latestRun = data.recent_runs?.[0];
+    const nextToken = `${data.last_synced_at ?? ''}|${latestRun?.id ?? ''}:${latestRun?.status ?? ''}:${latestRun?.finished_at ?? ''}`;
+    const prevToken = prevSyncTokenRef.current;
+    prevSyncTokenRef.current = nextToken;
+    if (
+      prevToken !== undefined &&
+      nextToken !== prevToken &&
+      latestRun?.status !== 'running' &&
+      !syncMutation.isPending
+    ) {
       void invalidateDashboardDataQueries(queryClient);
     }
-  }, [syncStatusQuery.data?.last_synced_at, syncMutation.isPending, queryClient]);
+  }, [syncStatusQuery.data, syncMutation.isPending, queryClient]);
 
-  const handleSyncNow = (channelIdOverride?: string) => {
-    const targetId = channelIdOverride ?? effectiveChannelId;
-    syncMutation.mutate(
-      { channelId: targetId, tier: 'manual' },
-      {
-        onSuccess: (res) => {
-          const expired = res.results.some((r) => r.status === 'session_expired');
-          if (expired) {
+  const handleSyncNow = useCallback(
+    (channelIdOverride?: string) => {
+      const targetId = channelIdOverride ?? effectiveChannelId;
+      syncMutation.mutate(
+        { channelId: targetId, tier: 'manual' },
+        {
+          onSuccess: (res) => {
+            const expired = res.results.some((r) => r.status === 'session_expired');
+            if (expired) {
+              showToast({
+                type: 'error',
+                body: 'One or more Studio sessions expired. Refresh session in Settings.',
+                autoHideDuration: 5000,
+              });
+            } else {
+              showToast({
+                type: 'info',
+                body: `Sync complete (${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked).`,
+                autoHideDuration: 4000,
+              });
+            }
+          },
+          onError: (err) => {
             showToast({
               type: 'error',
-              body: 'One or more Studio sessions expired. Refresh session in Settings.',
+              body: err instanceof Error ? err.message : 'Sync failed',
               autoHideDuration: 5000,
             });
-          } else {
-            showToast({
-              type: 'info',
-              body: `Sync complete (${res.results.length} channel${res.results.length === 1 ? '' : 's'} checked).`,
-              autoHideDuration: 4000,
-            });
-          }
+          },
         },
-        onError: (err) => {
-          showToast({
-            type: 'error',
-            body: err instanceof Error ? err.message : 'Sync failed',
-            autoHideDuration: 5000,
-          });
-        },
-      },
-    );
-  };
+      );
+    },
+    [effectiveChannelId, syncMutation, showToast],
+  );
+
+  const handleSyncTopBar = useCallback(() => {
+    handleSyncNow();
+  }, [handleSyncNow]);
 
   const handleQuickRefresh = useCallback(async () => {
     await queryClient.refetchQueries({ type: 'active' });
   }, [queryClient]);
+
+  const handleCloseDrawer = useCallback(() => setSelectedVideoId(null), []);
+  const handleNavigateComments = useCallback(() => navigateView('comments'), [navigateView]);
+  const handleNavigateQueue = useCallback(() => navigateView('queue'), [navigateView]);
+  const handleNavigateSettings = useCallback(() => navigateView('settings'), [navigateView]);
+  const handleOpenCommandPalette = useCallback(() => {
+    setHasOpenedCmd(true);
+    setCmdOpen(true);
+  }, []);
+  const handleSubmitMobileSearch = useCallback(() => {
+    if (activeView !== 'videos' && activeView !== 'comments') {
+      navigateView('videos', { preserveMobileSearch: true });
+    }
+  }, [activeView, navigateView]);
+  const handleSelectQuickSearchVideo = useCallback((videoId: string) => {
+    setSelectedVideoId(videoId);
+    setMobileSearchOpen(false);
+  }, []);
+  const handleOnConnected = useCallback(() => navigateView('overview'), [navigateView]);
+  const handleDefaultChannelChanged = useCallback(() => setSelectedChannelId(null), []);
+
+  const resolvedVideos = videosQuery.data ?? overviewQuery.data?.videos ?? EMPTY_VIDEOS;
 
   const renderMainContent = () => {
     if (channelsQuery.isError) {
@@ -305,7 +500,11 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     }
 
     if (!channelsQuery.isLoading && !hasChannels && activeView !== 'settings' && activeView !== 'queue') {
-      return <ConnectOnboarding onConnected={() => navigateView('overview')} />;
+      return (
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <ConnectOnboarding onConnected={handleOnConnected} />
+        </Suspense>
+      );
     }
 
     switch (activeView) {
@@ -315,81 +514,95 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             data={overviewQuery.data}
             monetizationData={monetizationQuery.data}
             queueData={queueQuery.data}
-            videos={videosQuery.data ?? []}
-            comments={overviewCommentsQuery.data ?? []}
+            videos={resolvedVideos}
+            comments={overviewCommentsQuery.data ?? EMPTY_COMMENTS}
             loading={overviewQuery.isLoading}
-            videosLoading={videosQuery.isLoading}
+            videosLoading={overviewQuery.isLoading || videosQuery.isLoading}
             monetizationLoading={monetizationQuery.isLoading}
             contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
-            onNavigateComments={() => navigateView('comments')}
-            onNavigateQueue={() => navigateView('queue')}
+            onPrefetchVideo={handlePrefetchVideo}
+            onNavigateComments={handleNavigateComments}
+            onNavigateQueue={handleNavigateQueue}
           />
         );
       case 'cross_platform':
         return (
-          <CrossPlatformView
-            data={crossPlatformQuery.data}
-            loading={crossPlatformQuery.isLoading}
-            onSelectVideo={setSelectedVideoId}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <CrossPlatformView
+              data={crossPlatformQuery.data}
+              loading={crossPlatformQuery.isLoading}
+              onSelectVideo={setSelectedVideoId}
+            />
+          </Suspense>
         );
       case 'videos':
         return (
-          <VideosTableView
-            videos={videosQuery.data ?? []}
-            loading={videosQuery.isLoading}
-            channelId={effectiveChannelId}
-            platform={platform}
-            contentType={effectiveContentType}
-            dateRange={dateRange}
-            minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
-            externalSearch={isMobile ? mobileSearchQuery : undefined}
-            onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
-            onSelectVideo={setSelectedVideoId}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <VideosTableView
+              videos={resolvedVideos}
+              loading={videosQuery.isLoading}
+              channelId={effectiveChannelId}
+              platform={platform}
+              contentType={effectiveContentType}
+              dateRange={dateRange}
+              minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
+              externalSearch={isMobile ? mobileSearchQuery : undefined}
+              onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
+              onSelectVideo={setSelectedVideoId}
+              onPrefetchVideo={handlePrefetchVideo}
+            />
+          </Suspense>
         );
       case 'comments':
         return (
-          <CommentsView
-            channelId={effectiveChannelId}
-            platform={platform}
-            contentType={effectiveContentType}
-            dateRange={dateRange}
-            externalSearch={isMobile ? mobileSearchQuery : undefined}
-            onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
-            onSelectVideo={setSelectedVideoId}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <CommentsView
+              channelId={effectiveChannelId}
+              platform={platform}
+              contentType={effectiveContentType}
+              dateRange={dateRange}
+              externalSearch={isMobile ? mobileSearchQuery : undefined}
+              onChangeExternalSearch={isMobile ? setMobileSearchQuery : undefined}
+              onSelectVideo={setSelectedVideoId}
+            />
+          </Suspense>
         );
       case 'experiments':
         return (
-          <ExperimentsView
-            data={experimentsQuery.data}
-            loading={experimentsQuery.isLoading}
-            selectedKey={selectedTagKey}
-            onSelectKey={setSelectedTagKey}
-            contentType={effectiveContentType}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <ExperimentsView
+              data={experimentsQuery.data}
+              loading={experimentsQuery.isLoading}
+              selectedKey={selectedTagKey}
+              onSelectKey={setSelectedTagKey}
+              contentType={effectiveContentType}
+            />
+          </Suspense>
         );
       case 'queue':
         return (
-          <QueueView
-            data={queueQuery.data}
-            loading={queueQuery.isLoading}
-            onOpenSettings={() => navigateView('settings')}
-            onSelectVideo={setSelectedVideoId}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <QueueView
+              data={queueQuery.data}
+              loading={queueQuery.isLoading}
+              onOpenSettings={handleNavigateSettings}
+              onSelectVideo={setSelectedVideoId}
+            />
+          </Suspense>
         );
       case 'settings':
         return (
-          <SettingsView
-            channels={channels}
-            settings={settingsQuery.data}
-            syncStatus={syncStatusQuery.data}
-            onSyncChannel={(cid) => handleSyncNow(cid)}
-            onDefaultChannelChanged={() => setSelectedChannelId(null)}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <SettingsView
+              channels={channels}
+              settings={settingsQuery.data}
+              syncStatus={syncStatusQuery.data}
+              onSyncChannel={handleSyncNow}
+              onDefaultChannelChanged={handleDefaultChannelChanged}
+            />
+          </Suspense>
         );
     }
   };
@@ -417,6 +630,8 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       <AppShell
         activeView={activeView}
         onSelectView={navigateView}
+        onPrefetchView={handlePrefetchView}
+        onPrefetchVideo={handlePrefetchVideo}
         channelCount={channels.length}
         hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
         themeMode={themeMode}
@@ -440,16 +655,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         onChangeMobileSearchQuery={setMobileSearchQuery}
         mobileSearchOpen={mobileSearchOpen}
         onChangeMobileSearchOpen={setMobileSearchOpen}
-        onSubmitMobileSearch={() => {
-          if (activeView !== 'videos' && activeView !== 'comments') {
-            navigateView('videos', { preserveMobileSearch: true });
-          }
-        }}
-        quickSearchVideos={videosQuery.data ?? []}
-        onSelectQuickSearchVideo={(videoId) => {
-          setSelectedVideoId(videoId);
-          setMobileSearchOpen(false);
-        }}
+        onSubmitMobileSearch={handleSubmitMobileSearch}
+        quickSearchVideos={resolvedVideos}
+        onSelectQuickSearchVideo={handleSelectQuickSearchVideo}
         externalMenuOpen={moreMenuOpen}
         topBar={
           <TopBar
@@ -465,15 +673,16 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             onChangeDateRange={setDateRange}
             syncStatus={syncStatusQuery.data}
             isSyncing={syncMutation.isPending}
-            onSyncNow={() => handleSyncNow()}
-            onOpenCommandPalette={() => setCmdOpen(true)}
-            onNavigateSettings={() => navigateView('settings')}
+            onSyncNow={handleSyncTopBar}
+            onOpenCommandPalette={handleOpenCommandPalette}
+            onNavigateSettings={handleNavigateSettings}
           />
         }
         mobileDock={
           <MobileBottomDock
             activeView={activeView}
-            onSelectView={(view) => navigateView(view)}
+            onSelectView={navigateView}
+            onPrefetchView={handlePrefetchView}
             hasExpiredSessions={Boolean(syncStatusQuery.data?.has_expired_sessions)}
             themeMode={themeMode}
             onChangeThemeMode={onChangeThemeMode}
@@ -481,7 +690,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             connectedPlatforms={connectedPlatforms}
             syncStatus={syncStatusQuery.data}
             isSyncing={syncMutation.isPending}
-            onSyncNow={() => handleSyncNow()}
+            onSyncNow={handleSyncTopBar}
             mobileSearchOpen={mobileSearchOpen}
             onMoreMenuOpenChange={setMoreMenuOpen}
           />
@@ -496,22 +705,30 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         </div>
       </AppShell>
 
-      <VideoDetailDrawer
-        videoId={selectedVideoId}
-        onClose={() => setSelectedVideoId(null)}
-      />
+      {hasOpenedDrawer && (
+        <Suspense fallback={null}>
+          <VideoDetailDrawer
+            videoId={selectedVideoId}
+            onClose={handleCloseDrawer}
+          />
+        </Suspense>
+      )}
 
-      <CommandPalette
-        open={cmdOpen}
-        onOpenChange={setCmdOpen}
-        channels={channels}
-        connectedPlatforms={connectedPlatforms}
-        videos={videosQuery.data ?? []}
-        onSelectView={(view) => navigateView(view)}
-        onSelectChannel={handleSelectChannel}
-        onSelectVideo={setSelectedVideoId}
-        onSyncNow={handleSyncNow}
-      />
+      {(hasOpenedCmd || cmdOpen) && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdOpen}
+            onOpenChange={setCmdOpen}
+            channels={channels}
+            connectedPlatforms={connectedPlatforms}
+            videos={resolvedVideos}
+            onSelectView={navigateView}
+            onSelectChannel={handleSelectChannel}
+            onSelectVideo={setSelectedVideoId}
+            onSyncNow={handleSyncTopBar}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

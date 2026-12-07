@@ -6,6 +6,11 @@ import { LayerProvider } from '@astryxdesign/core/Layer';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useThemeMode } from './theme';
 import { App } from './App';
+import '@fontsource/instrument-sans/latin-400.css';
+import '@fontsource/instrument-sans/latin-500.css';
+import '@fontsource/instrument-sans/latin-600.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-500.css';
 import './index.css';
 
 const queryClient = new QueryClient({

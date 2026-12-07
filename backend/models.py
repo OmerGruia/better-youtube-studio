@@ -262,6 +262,7 @@ class OverviewResponse(BaseModel):
     live_watchlist: list[VideoRowOut] = Field(default_factory=list)
     top_performers: list[VideoRowOut] = Field(default_factory=list)
     views_24h_breakdown: list[Views24hBreakdownItem] = Field(default_factory=list)
+    videos: list[VideoRowOut] | None = None
 
 
 class ExperimentVariantOut(BaseModel):

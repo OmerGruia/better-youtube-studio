@@ -499,11 +499,18 @@ class SyncService:
                     results = list(await asyncio.gather(*[_bounded_sync(ch) for ch in channels]))
                 if tier == "historical":
                     try:
-                        pruned = self.db.prune_old_snapshots(keep_full_days=14)
-                        if pruned:
-                            logger.info("Pruned %d old redundant video snapshots.", pruned)
-                    except Exception as prune_exc:
-                        logger.warning("Snapshot pruning skipped: %s", prune_exc)
+                        summary = await asyncio.to_thread(self.db.compact_snapshots)
+                        deleted = summary.get("total_snapshots_deleted", 0)
+                        if deleted or summary.get("sync_runs_pruned", 0):
+                            logger.info(
+                                "Compacted snapshots (deduped=%d, hourly=%d, daily=%d, runs=%d).",
+                                summary.get("deduped", 0),
+                                summary.get("hourly_rolled_up", 0),
+                                summary.get("daily_rolled_up", 0),
+                                summary.get("sync_runs_pruned", 0),
+                            )
+                    except Exception as compact_exc:
+                        logger.warning("Snapshot compaction skipped: %s", compact_exc)
                 return results
             finally:
                 self._is_syncing = False

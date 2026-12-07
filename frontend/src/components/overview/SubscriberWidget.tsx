@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
@@ -46,7 +46,7 @@ function getNextMilestone(count: number): { prev: number; next: number; pct: num
   return { prev: lower, next, pct, remaining: next - count };
 }
 
-export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
+export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
   totalSubscribers,
   subsGained,
   dateRange,
@@ -60,6 +60,13 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
     dateRange === '7d' ? 7 : dateRange === '28d' ? 28 : dateRange === '90d' ? 90 : null;
   const avgPerDay = daysInRange !== null ? subsGained / daysInRange : null;
   const hasTrendBars = trends.some((t) => t.subs_gained !== 0);
+  const [hasMountedChart, setHasMountedChart] = useState(false);
+
+  useEffect(() => {
+    if (hasMountedChart || !hasTrendBars) return;
+    const timer = window.setTimeout(() => setHasMountedChart(true), 360);
+    return () => window.clearTimeout(timer);
+  }, [hasMountedChart, hasTrendBars]);
 
   return (
     <Card padding={5} height="100%">
@@ -162,7 +169,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                     dataKey="subs_gained"
                     fill={CHART_TOKENS.mutedBar}
                     radius={[2, 2, 0, 0]}
-                    isAnimationActive={!prefersReducedMotion}
+                    isAnimationActive={!prefersReducedMotion && !hasMountedChart}
                     animationDuration={320}
                     animationEasing="ease-out"
                   />
@@ -174,4 +181,4 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
       </VStack>
     </Card>
   );
-};
+});

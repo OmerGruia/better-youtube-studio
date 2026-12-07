@@ -33,6 +33,7 @@ def read_overview(
     platform: PlatformFilter = Query(default="all"),
     content_type: ContentFilter = Query(default="all"),
     date_range: DateRangeFilter = Query(default="28d"),
+    include_videos: bool = Query(default=False),
     db: Database = Depends(get_db),
 ) -> OverviewResponse:
     return get_overview(
@@ -41,6 +42,7 @@ def read_overview(
         platform=platform,
         content_type=content_type,
         date_range=date_range,
+        include_videos=include_videos,
     )
 
 

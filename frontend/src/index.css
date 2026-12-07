@@ -450,8 +450,8 @@ body,
   color: inherit;
   cursor: pointer;
   transition:
+    border-color var(--motion-fast) var(--ease-out),
     background-color var(--motion-fast) var(--ease-out),
-    box-shadow var(--motion-fast) var(--ease-out),
     transform var(--motion-fast) var(--ease-out);
 }
 
@@ -1231,8 +1231,8 @@ body,
   z-index: 30;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   background-color: color-mix(in srgb, var(--color-background-body) 84%, transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -1307,22 +1307,41 @@ body,
 }
 
 .bys-mobile-main {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: clip;
 }
 
 .bys-ptr-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.bys-ptr-slot.is-idle {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .bys-ptr-slot.is-dragging {
   transition: none;
+}
+
+.bys-ptr-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .bys-ptr-pill {
@@ -1359,6 +1378,7 @@ body,
 
   .bys-ptr-slot,
   .bys-ptr-pill,
+  .bys-page-mobile,
   .bys-list-row-btn,
   .bys-dropzone,
   .bys-mobile-tab,
@@ -1404,6 +1424,31 @@ body,
 
 .bys-page-mobile {
   padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-astryx-theme="neutral"] {
+    --glass-bg: var(--taste-elevated);
+    --glass-bg-strong: var(--taste-elevated);
+    --glass-blur: none;
+  }
+
+  .bys-mobile-topbar,
+  .bys-glass-trigger,
+  .bys-glass-menu,
+  .bys-mobile-dock-pill,
+  .bys-mobile-sync-fab,
+  .bys-quick-search-panel,
+  .bys-popup-backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .bys-mobile-topbar {
+    background-color: var(--taste-ground);
+  }
 }
 
 .bys-page-mobile .bys-page-header h1 {
@@ -2234,6 +2279,8 @@ body,
 }
 
 .bys-video-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 116px;
   width: 100%;
   padding: 12px;
   border-radius: var(--radius-container);

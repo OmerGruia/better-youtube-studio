@@ -108,6 +108,7 @@ export const api = {
     platform?: PlatformFilter;
     content_type: ContentFilter;
     date_range: DateRangeFilter;
+    include_videos?: boolean;
   }) =>
     requestJson<OverviewResponse>(
       `/api/analytics/overview${qs({
@@ -115,6 +116,7 @@ export const api = {
         platform: filters.platform && filters.platform !== 'all' ? filters.platform : undefined,
         content_type: filters.content_type,
         date_range: filters.date_range,
+        include_videos: filters.include_videos ? 'true' : undefined,
       })}`,
     ),
 

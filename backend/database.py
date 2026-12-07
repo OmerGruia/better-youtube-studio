@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +17,21 @@ from backend.config import DEFAULT_SETTINGS
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _parse_utc_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
 
 
 SCHEMA_SQL = """
@@ -99,8 +116,9 @@ CREATE TABLE IF NOT EXISTS video_snapshots (
     realtime_views_60m INTEGER
 );
 
-CREATE INDEX IF NOT EXISTS idx_snapshots_video_time
-    ON video_snapshots(video_id, captured_at DESC);
+CREATE INDEX IF NOT EXISTS idx_snapshots_video_time_id_views
+    ON video_snapshots(video_id, captured_at DESC, id DESC, views);
+DROP INDEX IF EXISTS idx_snapshots_video_time;
 CREATE INDEX IF NOT EXISTS idx_snapshots_channel_time
     ON video_snapshots(channel_id, captured_at DESC);
 
@@ -121,6 +139,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics (
 
 CREATE INDEX IF NOT EXISTS idx_daily_metrics_channel_date
     ON daily_metrics(channel_id, date ASC);
+CREATE INDEX IF NOT EXISTS idx_daily_metrics_vid_date_ch
+    ON daily_metrics(video_id, date ASC, channel_id);
 
 CREATE TABLE IF NOT EXISTS video_tags (
     video_id TEXT NOT NULL REFERENCES videos(video_id) ON DELETE CASCADE,
@@ -207,16 +227,87 @@ class Database:
     ) -> None:
         self.db_path = db_path
         self._write_lock = threading.RLock()
+        self._conns_lock = threading.Lock()
+        self._all_conns: set[sqlite3.Connection] = set()
         self._local = threading.local()
+        self._write_conn: sqlite3.Connection | None = None
+        self._data_version: int = 0
+        self._cache_lock = threading.Lock()
+        self._analytics_cache: OrderedDict[Any, tuple[float, Any]] = OrderedDict()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema(default_youtube_api_key, default_queue_feed_source)
+
+    @property
+    def data_version(self) -> int:
+        with self._cache_lock:
+            return self._data_version
+
+    def _bump_data_version(self) -> None:
+        with self._cache_lock:
+            self._data_version += 1
+            self._analytics_cache.clear()
+
+    def cache_get(self, key: Any, ttl_sec: float = 30.0) -> Any | None:
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            entry = self._analytics_cache.get(key)
+            if entry is None:
+                return None
+            ts, value = entry
+            if now_mono - ts > ttl_sec:
+                del self._analytics_cache[key]
+                return None
+            self._analytics_cache.move_to_end(key)
+            return value
+
+    def cache_set(self, key: Any, value: Any, *, expected_version: int) -> None:
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            if expected_version != self._data_version:
+                return
+            self._analytics_cache[key] = (now_mono, value)
+            self._analytics_cache.move_to_end(key)
+            while len(self._analytics_cache) > 128:
+                self._analytics_cache.popitem(last=False)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        conn.execute("PRAGMA cache_size = -8192;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA mmap_size = 268435456;")
+        with self._conns_lock:
+            self._all_conns.add(conn)
         return conn
+
+    def _get_or_open_read_conn(self) -> tuple[sqlite3.Connection, int]:
+        conn = getattr(self._local, "read_conn", None)
+        if conn is not None:
+            try:
+                changes = conn.total_changes
+                return conn, changes
+            except sqlite3.ProgrammingError:
+                with self._conns_lock:
+                    self._all_conns.discard(conn)
+                self._local.read_conn = None
+        conn = self._connect()
+        self._local.read_conn = conn
+        return conn, conn.total_changes
+
+    def close(self) -> None:
+        with self._conns_lock:
+            conns = list(self._all_conns)
+            self._all_conns.clear()
+        with self._write_lock:
+            self._write_conn = None
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
@@ -224,15 +315,33 @@ class Database:
         if existing is not None:
             yield existing
             return
-        conn = self._connect()
+        depth = getattr(self._local, "conn_depth", 0)
+        conn, before_changes = self._get_or_open_read_conn()
+        self._local.conn_depth = depth + 1
+        exited_cleanly = False
         try:
             yield conn
-            conn.commit()
+            exited_cleanly = True
         except Exception:
-            conn.rollback()
+            if depth == 0:
+                try:
+                    conn.rollback()
+                except sqlite3.ProgrammingError:
+                    with self._conns_lock:
+                        self._all_conns.discard(conn)
+                    self._local.read_conn = None
             raise
         finally:
-            conn.close()
+            self._local.conn_depth = depth
+            if depth == 0 and exited_cleanly:
+                try:
+                    conn.commit()
+                    if conn.total_changes != before_changes:
+                        self._bump_data_version()
+                except sqlite3.ProgrammingError:
+                    with self._conns_lock:
+                        self._all_conns.discard(conn)
+                    self._local.read_conn = None
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -241,17 +350,35 @@ class Database:
             yield existing
             return
         with self._write_lock:
-            conn = self._connect()
+            conn = self._write_conn
+            before_changes = 0
+            if conn is not None:
+                try:
+                    before_changes = conn.total_changes
+                except sqlite3.ProgrammingError:
+                    with self._conns_lock:
+                        self._all_conns.discard(conn)
+                    conn = None
+            if conn is None:
+                conn = self._connect()
+                self._write_conn = conn
+                before_changes = conn.total_changes
             self._local.tx_conn = conn
             try:
                 yield conn
                 conn.commit()
+                if conn.total_changes != before_changes:
+                    self._bump_data_version()
             except Exception:
-                conn.rollback()
+                try:
+                    conn.rollback()
+                except sqlite3.ProgrammingError:
+                    with self._conns_lock:
+                        self._all_conns.discard(conn)
+                    self._write_conn = None
                 raise
             finally:
                 self._local.tx_conn = None
-                conn.close()
 
     def _init_schema(
         self, default_youtube_api_key: str, default_queue_feed_source: str
@@ -781,33 +908,60 @@ class Database:
                     "SELECT * FROM videos WHERE video_id = ?", (video_id,)
                 ).fetchone()
                 if merged is not None:
-                    conn.execute(
-                        """
-                        INSERT INTO video_snapshots (
-                            video_id, channel_id, captured_at, source,
-                            views, likes, comments, watch_time_hours,
-                            subs_gained, impressions, ctr_pct, avd_seconds,
-                            avg_pct_viewed, viewed_pct, realtime_views_60m
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            video_id,
-                            channel_id,
-                            snap_ts,
-                            source,
-                            merged["views"],
-                            merged["likes"],
-                            merged["comments"],
-                            merged["watch_time_hours"],
-                            merged["subs_gained"],
-                            merged["impressions"],
-                            merged["ctr_pct"],
-                            merged["avd_seconds"],
-                            merged["avg_pct_viewed"],
-                            merged["viewed_pct"],
-                            merged["realtime_views_60m"],
-                        ),
-                    )
+                    should_insert = True
+                    if snapshot_time is None:
+                        latest = conn.execute(
+                            """
+                            SELECT captured_at, source, views, likes, comments, realtime_views_60m
+                            FROM video_snapshots
+                            WHERE video_id = ?
+                            ORDER BY captured_at DESC, id DESC
+                            LIMIT 1
+                            """,
+                            (video_id,),
+                        ).fetchone()
+                        if (
+                            latest is not None
+                            and latest["source"] == source
+                            and latest["views"] == merged["views"]
+                            and latest["likes"] == merged["likes"]
+                            and latest["comments"] == merged["comments"]
+                            and latest["realtime_views_60m"] == merged["realtime_views_60m"]
+                        ):
+                            latest_dt = _parse_utc_iso(latest["captured_at"])
+                            snap_dt = _parse_utc_iso(snap_ts)
+                            if latest_dt is not None and snap_dt is not None:
+                                elapsed_sec = (snap_dt - latest_dt).total_seconds()
+                                if 0 <= elapsed_sec < 3600:
+                                    should_insert = False
+                    if should_insert:
+                        conn.execute(
+                            """
+                            INSERT INTO video_snapshots (
+                                video_id, channel_id, captured_at, source,
+                                views, likes, comments, watch_time_hours,
+                                subs_gained, impressions, ctr_pct, avd_seconds,
+                                avg_pct_viewed, viewed_pct, realtime_views_60m
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                video_id,
+                                channel_id,
+                                snap_ts,
+                                source,
+                                merged["views"],
+                                merged["likes"],
+                                merged["comments"],
+                                merged["watch_time_hours"],
+                                merged["subs_gained"],
+                                merged["impressions"],
+                                merged["ctr_pct"],
+                                merged["avd_seconds"],
+                                merged["avg_pct_viewed"],
+                                merged["viewed_pct"],
+                                merged["realtime_views_60m"],
+                            ),
+                        )
 
     def delete_videos(self, channel_id: str, video_ids: list[str]) -> int:
         """Delete removed videos (and cascading snapshots/tags) for a channel."""
@@ -837,7 +991,7 @@ class Database:
         """Insert backfilled historical (captured_at_iso, views) points without duplicating timestamps."""
         if not points:
             return 0
-        inserted = 0
+        to_insert: list[tuple[str, str, str, str, int]] = []
         with self.transaction() as conn:
             existing_ts = {
                 row["captured_at"]
@@ -849,17 +1003,18 @@ class Database:
             for ts_iso, views in points:
                 if ts_iso in existing_ts:
                     continue
-                conn.execute(
+                to_insert.append((video_id, channel_id, ts_iso, source, int(views)))
+                existing_ts.add(ts_iso)
+            if to_insert:
+                conn.executemany(
                     """
                     INSERT INTO video_snapshots (
                         video_id, channel_id, captured_at, source, views
                     ) VALUES (?, ?, ?, ?, ?)
                     """,
-                    (video_id, channel_id, ts_iso, source, int(views)),
+                    to_insert,
                 )
-                existing_ts.add(ts_iso)
-                inserted += 1
-        return inserted
+        return len(to_insert)
 
     def upsert_daily_metric(
         self,
@@ -1127,6 +1282,153 @@ class Database:
                 (cutoff, cutoff),
             )
             return int(cur.rowcount or 0)
+
+    def compact_snapshots(
+        self,
+        *,
+        keep_full_days: int = 7,
+        keep_hourly_days: int = 30,
+        max_sync_runs: int = 500,
+        now: datetime | None = None,
+    ) -> dict[str, int]:
+        """Deduplicate plateau snapshots (>48h), roll up older snapshots, and prune old sync_runs."""
+        ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+        full_days = max(1, keep_full_days)
+        hourly_days = max(full_days, keep_hourly_days)
+        cutoff_48h = (ref_now - timedelta(hours=48)).isoformat()
+        cutoff_full = (ref_now - timedelta(days=full_days)).isoformat()
+        cutoff_hourly = (ref_now - timedelta(days=hourly_days)).isoformat()
+
+        with self.transaction() as conn:
+            before = conn.total_changes
+            conn.execute(
+                """
+                WITH ranked AS (
+                    SELECT
+                        id,
+                        captured_at,
+                        views,
+                        likes,
+                        comments,
+                        realtime_views_60m,
+                        source,
+                        LAG(id) OVER w AS prev_id,
+                        LEAD(id) OVER w AS next_id,
+                        LAG(views) OVER w AS prev_views,
+                        LEAD(views) OVER w AS next_views,
+                        LAG(likes) OVER w AS prev_likes,
+                        LEAD(likes) OVER w AS next_likes,
+                        LAG(comments) OVER w AS prev_comments,
+                        LEAD(comments) OVER w AS next_comments,
+                        LAG(realtime_views_60m) OVER w AS prev_rt,
+                        LEAD(realtime_views_60m) OVER w AS next_rt,
+                        LAG(source) OVER w AS prev_source,
+                        LEAD(source) OVER w AS next_source
+                    FROM video_snapshots
+                    WINDOW w AS (PARTITION BY video_id ORDER BY captured_at ASC, id ASC)
+                )
+                DELETE FROM video_snapshots
+                WHERE id IN (
+                    SELECT id FROM ranked
+                    WHERE captured_at < ?
+                      AND prev_id IS NOT NULL
+                      AND next_id IS NOT NULL
+                      AND views IS prev_views AND views IS next_views
+                      AND likes IS prev_likes AND likes IS next_likes
+                      AND comments IS prev_comments AND comments IS next_comments
+                      AND realtime_views_60m IS prev_rt AND realtime_views_60m IS next_rt
+                      AND source IS prev_source AND source IS next_source
+                )
+                """,
+                (cutoff_48h,),
+            )
+            deduped = conn.total_changes - before
+
+            before = conn.total_changes
+            conn.execute(
+                """
+                WITH bounds AS (
+                    SELECT
+                        id,
+                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at ASC, id ASC) AS rn_asc,
+                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at DESC, id DESC) AS rn_desc
+                    FROM video_snapshots
+                ),
+                protected AS (
+                    SELECT id FROM bounds WHERE rn_asc = 1 OR rn_desc = 1
+                ),
+                hourly_ranked AS (
+                    SELECT
+                        id,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY video_id, substr(captured_at, 1, 13)
+                            ORDER BY views DESC, (source = 'studio_session_history') DESC, captured_at DESC, id DESC
+                        ) AS rn
+                    FROM video_snapshots
+                    WHERE captured_at >= ? AND captured_at < ?
+                )
+                DELETE FROM video_snapshots
+                WHERE id IN (SELECT id FROM hourly_ranked WHERE rn > 1)
+                  AND id NOT IN (SELECT id FROM protected)
+                """,
+                (cutoff_hourly, cutoff_full),
+            )
+            hourly_deleted = conn.total_changes - before
+
+            before = conn.total_changes
+            conn.execute(
+                """
+                WITH bounds AS (
+                    SELECT
+                        id,
+                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at ASC, id ASC) AS rn_asc,
+                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at DESC, id DESC) AS rn_desc
+                    FROM video_snapshots
+                ),
+                protected AS (
+                    SELECT id FROM bounds WHERE rn_asc = 1 OR rn_desc = 1
+                ),
+                daily_ranked AS (
+                    SELECT
+                        id,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY video_id, substr(captured_at, 1, 10)
+                            ORDER BY views DESC, (source = 'studio_session_history') DESC, captured_at DESC, id DESC
+                        ) AS rn
+                    FROM video_snapshots
+                    WHERE captured_at < ?
+                )
+                DELETE FROM video_snapshots
+                WHERE id IN (SELECT id FROM daily_ranked WHERE rn > 1)
+                  AND id NOT IN (SELECT id FROM protected)
+                """,
+                (cutoff_hourly,),
+            )
+            daily_deleted = conn.total_changes - before
+
+            before = conn.total_changes
+            conn.execute(
+                """
+                DELETE FROM sync_runs
+                WHERE id NOT IN (
+                    SELECT id FROM sync_runs ORDER BY id DESC LIMIT ?
+                )
+                """,
+                (max(1, max_sync_runs),),
+            )
+            sync_runs_pruned = conn.total_changes - before
+
+        with self.connection() as conn:
+            conn.execute("PRAGMA optimize;")
+            conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+
+        return {
+            "deduped": deduped,
+            "hourly_rolled_up": hourly_deleted,
+            "daily_rolled_up": daily_deleted,
+            "sync_runs_pruned": sync_runs_pruned,
+            "total_snapshots_deleted": deduped + hourly_deleted + daily_deleted,
+        }
 
     # ── Sync run logging ──────────────────────────────────────────────
 

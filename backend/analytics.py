@@ -122,20 +122,19 @@ def _clean_snapshot_series(
     if len(snapshots) <= 1:
         return snapshots
 
+    parsed_dts = [parse_iso_dt(s.get("captured_at")) for s in snapshots]
     history_dts = [
         dt
-        for s in snapshots
-        if s.get("source") == "studio_session_history"
-        and (dt := parse_iso_dt(s.get("captured_at"))) is not None
+        for s, dt in zip(snapshots, parsed_dts)
+        if dt is not None and s.get("source") == "studio_session_history"
     ]
     max_history_dt = max(history_dts) if history_dts else None
 
     cleaned: list[dict[str, Any]] = []
     running_max = -1
 
-    for snap in snapshots:
+    for snap, dt in zip(snapshots, parsed_dts):
         source = snap.get("source") or ""
-        dt = parse_iso_dt(snap.get("captured_at"))
         views = int(snap.get("views") or 0)
 
         # Within the time range covered by Studio's authoritative realtime curve,
@@ -174,7 +173,7 @@ def _load_snapshots_for_videos(
                 SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
                 FROM video_snapshots
                 WHERE {where_clause}
-                ORDER BY captured_at ASC
+                ORDER BY captured_at ASC, id ASC
                 """,
                 params,
             ).fetchall()
@@ -186,33 +185,26 @@ def _load_snapshots_for_videos(
 def _load_recent_snapshots_for_videos(
     db: Database, video_ids: list[str], per_video_limit: int = 48
 ) -> dict[str, list[dict[str, Any]]]:
-    """Load only the most recent N snapshots per video using a SQLite window function."""
+    """Load only the most recent N snapshots per video using indexed per-video seeks."""
     if not video_ids:
         return {}
     grouped: dict[str, list[dict[str, Any]]] = {}
-    chunk_size = 500
     with db.connection() as conn:
-        for start in range(0, len(video_ids), chunk_size):
-            chunk = video_ids[start : start + chunk_size]
-            placeholders = ",".join("?" for _ in chunk)
+        for vid in video_ids:
             rows = conn.execute(
-                f"""
+                """
                 SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
-                FROM (
-                    SELECT
-                        video_id, captured_at, source, views, likes, comments, realtime_views_60m,
-                        ROW_NUMBER() OVER (PARTITION BY video_id ORDER BY captured_at DESC, id DESC) AS rn
-                    FROM video_snapshots
-                    WHERE video_id IN ({placeholders})
-                )
-                WHERE rn <= ?
-                ORDER BY captured_at ASC
+                FROM video_snapshots
+                WHERE video_id = ?
+                ORDER BY captured_at DESC, id DESC
+                LIMIT ?
                 """,
-                [*chunk, per_video_limit],
+                (vid, per_video_limit),
             ).fetchall()
-            for row in rows:
-                grouped.setdefault(row["video_id"], []).append(dict(row))
-    return {vid: _clean_snapshot_series(items) for vid, items in grouped.items()}
+            if rows:
+                items = [dict(row) for row in reversed(rows)]
+                grouped[vid] = _clean_snapshot_series(items)
+    return grouped
 
 
 def _downsample_sparkline(
@@ -259,21 +251,41 @@ def _recent_views_per_hour(
     return None
 
 
+def _downsample_velocity_points(
+    points: list[VelocityCurvePoint], max_points: int = 180
+) -> list[VelocityCurvePoint]:
+    if len(points) <= max_points:
+        return points
+    mandatory: set[int] = {0, len(points) - 1}
+    for idx, pt in enumerate(points):
+        if pt.window_label is not None:
+            mandatory.add(idx)
+    remaining = max_points - len(mandatory)
+    if remaining <= 0:
+        return [points[i] for i in sorted(mandatory)]
+    non_mandatory = [i for i in range(len(points)) if i not in mandatory]
+    selected = set(mandatory)
+    step = len(non_mandatory) / remaining
+    for k in range(remaining):
+        selected.add(non_mandatory[min(int(k * step), len(non_mandatory) - 1)])
+    return [points[i] for i in sorted(selected)]
+
+
 def _build_velocity_curve(
     snapshots: list[dict[str, Any]], published_dt: datetime | None
 ) -> tuple[list[VelocityCurvePoint], VelocityMilestones]:
     if not snapshots:
         return [], VelocityMilestones()
 
+    parsed_dts = [parse_iso_dt(s.get("captured_at")) for s in snapshots]
     points: list[VelocityCurvePoint] = []
-    first_dt = parse_iso_dt(snapshots[0]["captured_at"])
+    first_dt = parsed_dts[0]
     anchor_dt = published_dt or first_dt
 
     prev_dt: datetime | None = None
     prev_views: int | None = None
 
-    for snap in snapshots:
-        dt = parse_iso_dt(snap["captured_at"])
+    for snap, dt in zip(snapshots, parsed_dts):
         if dt is None or anchor_dt is None:
             continue
         hours = max(0.0, (dt - anchor_dt).total_seconds() / 3600.0)
@@ -336,32 +348,28 @@ def _build_velocity_curve(
 
     if len(snapshots) >= 2:
         last_snap = snapshots[-1]
-        last_dt = parse_iso_dt(last_snap["captured_at"])
+        last_dt = parsed_dts[-1]
         last_views = int(last_snap["views"] or 0)
         if last_dt is not None:
-            for horizon_h, attr in ((1.0, "1h"), (24.0, "24h")):
-                target_dt = last_dt - timedelta(hours=horizon_h)
-                older = [
-                    s
-                    for s in snapshots[:-1]
-                    if (sdt := parse_iso_dt(s["captured_at"])) is not None
-                    and sdt <= last_dt - timedelta(minutes=15)
-                ]
-                if older:
-                    best = min(
+            min_gap_dt = last_dt - timedelta(minutes=15)
+            older = [
+                (s, sdt)
+                for s, sdt in zip(snapshots[:-1], parsed_dts[:-1])
+                if sdt is not None and sdt <= min_gap_dt
+            ]
+            if older:
+                for horizon_h, attr in ((1.0, "1h"), (24.0, "24h")):
+                    target_dt = last_dt - timedelta(hours=horizon_h)
+                    best_snap, best_dt = min(
                         older,
-                        key=lambda s: abs(
-                            ((parse_iso_dt(s["captured_at"]) or last_dt) - target_dt).total_seconds()
-                        ),
+                        key=lambda item: abs((item[1] - target_dt).total_seconds()),
                     )
-                    best_dt = parse_iso_dt(best["captured_at"])
-                    if best_dt is not None:
-                        elapsed_h = (last_dt - best_dt).total_seconds() / 3600.0
-                        if attr == "1h" and elapsed_h <= 3.0:
-                            delta_1h = max(0, last_views - int(best["views"] or 0))
-                            recent_vph = round(delta_1h / max(elapsed_h, 0.1), 1)
-                        elif attr == "24h" and elapsed_h <= 36.0:
-                            delta_24h = max(0, last_views - int(best["views"] or 0))
+                    elapsed_h = (last_dt - best_dt).total_seconds() / 3600.0
+                    if attr == "1h" and elapsed_h <= 3.0:
+                        delta_1h = max(0, last_views - int(best_snap["views"] or 0))
+                        recent_vph = round(delta_1h / max(elapsed_h, 0.1), 1)
+                    elif attr == "24h" and elapsed_h <= 36.0:
+                        delta_24h = max(0, last_views - int(best_snap["views"] or 0))
 
     milestones = VelocityMilestones(
         views_1h=_views_at_horizon(1.0, 0.5),
@@ -372,7 +380,7 @@ def _build_velocity_curve(
         delta_24h=delta_24h,
         views_per_hour_recent=recent_vph,
     )
-    return points, milestones
+    return _downsample_velocity_points(points, max_points=180), milestones
 
 
 def _mean_optional(values: list[float | None]) -> float | None:
@@ -400,6 +408,92 @@ def _filter_rate_qualified(
     return [v for v in videos if v.views >= min_views]
 
 
+def _build_video_row_out(
+    row: dict[str, Any],
+    *,
+    ref_now: datetime,
+    ch_type_medians: dict[tuple[str, str], float],
+    ch_medians: dict[str, float],
+    breakout_th: float,
+    breakout_min_views: int,
+    flatlined_th: float,
+    snaps: list[dict[str, Any]],
+    tags: dict[str, str],
+    include_sparkline: bool = True,
+) -> VideoRowOut:
+    vid = row["video_id"]
+    views = int(row.get("views") or 0)
+    likes = int(row.get("likes") or 0)
+    pub_dt = parse_iso_dt(row.get("published_at"))
+    age_hours = (
+        round(max(0.0, (ref_now - pub_dt).total_seconds() / 3600.0), 2)
+        if pub_dt is not None
+        else None
+    )
+
+    median = ch_type_medians.get((row["channel_id"], row["content_type"])) or ch_medians.get(
+        row["channel_id"]
+    )
+    outlier_score = (
+        round(views / median, 2) if median and median > 0 and views > 0 else None
+    )
+
+    badge: str = "normal"
+    if outlier_score is not None:
+        if outlier_score >= breakout_th and views >= breakout_min_views:
+            badge = "breakout"
+        elif outlier_score <= flatlined_th and (age_hours is None or age_hours >= 12.0):
+            badge = "flatlined"
+
+    likes_per_view_pct = round((likes / views) * 100.0, 2) if views > 0 else None
+    vph = _recent_views_per_hour(
+        snaps if include_sparkline else [],
+        views,
+        age_hours,
+        row.get("realtime_views_60m"),
+    )
+
+    return VideoRowOut(
+        video_id=vid,
+        channel_id=row["channel_id"],
+        channel_name=row["channel_name"],
+        platform=(row.get("resolved_platform") or "youtube"),  # type: ignore[arg-type]
+        canonical_clip_id=row.get("canonical_clip_id"),
+        title=row["title"],
+        thumbnail_url=row.get("thumbnail_url"),
+        published_at=row.get("published_at"),
+        age_hours=age_hours,
+        duration_seconds=row.get("duration_seconds"),
+        content_type=row["content_type"],
+        views=views,
+        realtime_views_48h=row.get("realtime_views_48h"),
+        realtime_views_60m=row.get("realtime_views_60m"),
+        likes=likes,
+        comments=int(row.get("comments") or 0),
+        shares=int(row.get("shares") or 0),
+        saves=int(row.get("saves") or 0),
+        reach=row.get("reach"),
+        watch_time_hours=round(float(row.get("watch_time_hours") or 0.0), 2),
+        subs_gained=int(row.get("subs_gained") or 0),
+        impressions=row.get("impressions"),
+        ctr_pct=row.get("ctr_pct"),
+        avd_seconds=row.get("avd_seconds"),
+        avg_pct_viewed=row.get("avg_pct_viewed"),
+        viewed_pct=row.get("viewed_pct"),
+        swiped_away_pct=row.get("swiped_away_pct"),
+        loop_pct=row.get("loop_pct"),
+        likes_per_view_pct=likes_per_view_pct,
+        outlier_score=outlier_score,
+        status_badge=badge,  # type: ignore[arg-type]
+        views_per_hour=vph,
+        sparkline_24h=_downsample_sparkline(snaps) if include_sparkline else [],
+        tags=tags,
+        notes=row.get("notes") or "",
+        source=row.get("source") or "csv",
+        last_synced_at=row.get("last_synced_at"),
+    )
+
+
 def get_enriched_videos(
     db: Database,
     *,
@@ -410,8 +504,28 @@ def get_enriched_videos(
     search: str | None = None,
     tag_key: str | None = None,
     tag_value: str | None = None,
+    include_sparklines: bool = True,
     now: datetime | None = None,
 ) -> list[VideoRowOut]:
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = (
+        "get_enriched_videos",
+        cache_ver,
+        channel_id,
+        platform,
+        content_type,
+        date_range,
+        search,
+        tag_key,
+        tag_value,
+        include_sparklines,
+    )
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return list(cached)
+
     ref_now = now or datetime.now(timezone.utc)
     cutoff = date_range_cutoff(date_range, ref_now)
     settings = db.get_settings()
@@ -435,6 +549,8 @@ def get_enriched_videos(
         ]
 
     if not all_rows:
+        if use_cache:
+            db.cache_set(cache_key, [], expected_version=cache_ver)
         return []
 
     ch_type_medians, ch_medians = _compute_channel_medians(all_rows, ref_now)
@@ -475,100 +591,62 @@ def get_enriched_videos(
         ]
         video_ids = [r["video_id"] for r in filtered]
 
-    since_24h = (ref_now - timedelta(hours=24)).replace(microsecond=0).isoformat()
-    snaps_24h = _load_snapshots_for_videos(db, video_ids, since_iso=since_24h)
-    # Fallback to all recent snapshots for videos without 24h snapshots so sparkline shows available curve
-    missing_ids = [vid for vid in video_ids if vid not in snaps_24h]
-    if missing_ids:
-        fallback_snaps = _load_recent_snapshots_for_videos(db, missing_ids, per_video_limit=48)
-        for vid, items in fallback_snaps.items():
-            snaps_24h[vid] = items[-24:]
+    if include_sparklines:
+        since_24h = (ref_now - timedelta(hours=24)).replace(microsecond=0).isoformat()
+        snaps_24h = _load_snapshots_for_videos(db, video_ids, since_iso=since_24h)
+        # Fallback to all recent snapshots for videos without 24h snapshots so sparkline shows available curve
+        missing_ids = [vid for vid in video_ids if vid not in snaps_24h]
+        if missing_ids:
+            fallback_snaps = _load_recent_snapshots_for_videos(db, missing_ids, per_video_limit=48)
+            for vid, items in fallback_snaps.items():
+                snaps_24h[vid] = items[-24:]
+    else:
+        snaps_24h = {}
 
-    results: list[VideoRowOut] = []
-    for row in filtered:
-        vid = row["video_id"]
-        views = int(row.get("views") or 0)
-        likes = int(row.get("likes") or 0)
-        pub_dt = parse_iso_dt(row.get("published_at"))
-        age_hours = (
-            round(max(0.0, (ref_now - pub_dt).total_seconds() / 3600.0), 2)
-            if pub_dt is not None
-            else None
+    results = [
+        _build_video_row_out(
+            row,
+            ref_now=ref_now,
+            ch_type_medians=ch_type_medians,
+            ch_medians=ch_medians,
+            breakout_th=breakout_th,
+            breakout_min_views=breakout_min_views,
+            flatlined_th=flatlined_th,
+            snaps=snaps_24h.get(row["video_id"], []),
+            tags=tags_map.get(row["video_id"], {}),
+            include_sparkline=include_sparklines,
         )
+        for row in filtered
+    ]
 
-        median = ch_type_medians.get((row["channel_id"], row["content_type"])) or ch_medians.get(
-            row["channel_id"]
-        )
-        outlier_score = (
-            round(views / median, 2) if median and median > 0 and views > 0 else None
-        )
-
-        badge: str = "normal"
-        if outlier_score is not None:
-            if outlier_score >= breakout_th and views >= breakout_min_views:
-                badge = "breakout"
-            elif outlier_score <= flatlined_th and (age_hours is None or age_hours >= 12.0):
-                badge = "flatlined"
-
-        likes_per_view_pct = round((likes / views) * 100.0, 2) if views > 0 else None
-        snaps = snaps_24h.get(vid, [])
-        vph = _recent_views_per_hour(
-            snaps, views, age_hours, row.get("realtime_views_60m")
-        )
-
-        results.append(
-            VideoRowOut(
-                video_id=vid,
-                channel_id=row["channel_id"],
-                channel_name=row["channel_name"],
-                platform=(row.get("resolved_platform") or "youtube"),  # type: ignore[arg-type]
-                canonical_clip_id=row.get("canonical_clip_id"),
-                title=row["title"],
-                thumbnail_url=row.get("thumbnail_url"),
-                published_at=row.get("published_at"),
-                age_hours=age_hours,
-                duration_seconds=row.get("duration_seconds"),
-                content_type=row["content_type"],
-                views=views,
-                realtime_views_48h=row.get("realtime_views_48h"),
-                realtime_views_60m=row.get("realtime_views_60m"),
-                likes=likes,
-                comments=int(row.get("comments") or 0),
-                shares=int(row.get("shares") or 0),
-                saves=int(row.get("saves") or 0),
-                reach=row.get("reach"),
-                watch_time_hours=round(float(row.get("watch_time_hours") or 0.0), 2),
-                subs_gained=int(row.get("subs_gained") or 0),
-                impressions=row.get("impressions"),
-                ctr_pct=row.get("ctr_pct"),
-                avd_seconds=row.get("avd_seconds"),
-                avg_pct_viewed=row.get("avg_pct_viewed"),
-                viewed_pct=row.get("viewed_pct"),
-                swiped_away_pct=row.get("swiped_away_pct"),
-                loop_pct=row.get("loop_pct"),
-                likes_per_view_pct=likes_per_view_pct,
-                outlier_score=outlier_score,
-                status_badge=badge,  # type: ignore[arg-type]
-                views_per_hour=vph,
-                sparkline_24h=_downsample_sparkline(snaps),
-                tags=tags_map.get(vid, {}),
-                notes=row.get("notes") or "",
-                source=row.get("source") or "csv",
-                last_synced_at=row.get("last_synced_at"),
-            )
-        )
-
-    return results
+    if use_cache:
+        db.cache_set(cache_key, results, expected_version=cache_ver)
+    return list(results)
 
 
 def get_video_detail(
     db: Database, video_id: str, now: datetime | None = None
 ) -> VideoDetailOut | None:
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = ("get_video_detail", cache_ver, video_id)
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return cached
+
     ref_now = now or datetime.now(timezone.utc)
+    settings = db.get_settings()
+    breakout_th = float(settings.get("outlier_breakout_threshold", "1.8") or 1.8)
+    breakout_min_views = int(float(settings.get("outlier_breakout_min_views", "300") or 300))
+    flatlined_th = float(settings.get("outlier_flatlined_threshold", "0.5") or 0.5)
+    min_pub_raw = str(settings.get("video_min_published_date", "") or "").strip()
+    min_pub_cutoff = parse_iso_dt(f"{min_pub_raw}T00:00:00+00:00") if min_pub_raw else None
+
     with db.connection() as conn:
         row = conn.execute(
             """
-            SELECT v.*, c.name AS channel_name
+            SELECT v.*, c.name AS channel_name, COALESCE(c.platform, v.platform, 'youtube') AS resolved_platform
             FROM videos v
             JOIN channels c ON c.id = v.channel_id
             WHERE v.video_id = ?
@@ -578,6 +656,10 @@ def get_video_detail(
         if row is None:
             return None
         row_dict = dict(row)
+
+        pub_dt = parse_iso_dt(row_dict.get("published_at"))
+        if min_pub_cutoff is not None and (pub_dt is None or pub_dt < min_pub_cutoff):
+            return None
 
         channel_videos = [
             dict(r)
@@ -594,39 +676,52 @@ def get_video_detail(
                     SELECT captured_at, source, views, likes, comments, realtime_views_60m
                     FROM video_snapshots
                     WHERE video_id = ?
-                    ORDER BY captured_at ASC
+                    ORDER BY captured_at ASC, id ASC
                     """,
                     (video_id,),
                 ).fetchall()
             ]
         )
 
-    enriched_list = get_enriched_videos(
-        db,
-        channel_id=row_dict["channel_id"],
-        content_type="all",
-        date_range="all",
-        now=ref_now,
-    )
-    base = next((item for item in enriched_list if item.video_id == video_id), None)
-    if base is None:
-        return None
-
+    tags = db.get_video_tags_map([video_id]).get(video_id, {})
     ch_type_medians, ch_medians = _compute_channel_medians(channel_videos, ref_now)
     median = ch_type_medians.get((row_dict["channel_id"], row_dict["content_type"])) or ch_medians.get(
         row_dict["channel_id"]
     )
 
-    pub_dt = parse_iso_dt(row_dict.get("published_at"))
+    cutoff_24h = ref_now - timedelta(hours=24)
+    snaps_24h = [
+        s
+        for s in snaps
+        if (dt := parse_iso_dt(s.get("captured_at"))) is not None and dt >= cutoff_24h
+    ]
+    if not snaps_24h:
+        snaps_24h = snaps[-24:]
+
+    base = _build_video_row_out(
+        row_dict,
+        ref_now=ref_now,
+        ch_type_medians=ch_type_medians,
+        ch_medians=ch_medians,
+        breakout_th=breakout_th,
+        breakout_min_views=breakout_min_views,
+        flatlined_th=flatlined_th,
+        snaps=snaps_24h,
+        tags=tags,
+        include_sparkline=True,
+    )
     curve, milestones = _build_velocity_curve(snaps, pub_dt)
 
-    return VideoDetailOut(
+    detail = VideoDetailOut(
         **base.model_dump(),
         description=row_dict.get("description"),
         velocity_curve=curve,
         milestones=milestones,
         channel_30d_median_views=median,
     )
+    if use_cache:
+        db.cache_set(cache_key, detail, expected_version=cache_ver)
+    return detail
 
 
 def _build_platform_breakdown(
@@ -811,8 +906,25 @@ def get_overview(
     platform: PlatformFilter = "all",
     content_type: ContentFilter = "all",
     date_range: DateRangeFilter = "28d",
+    include_videos: bool = False,
     now: datetime | None = None,
 ) -> OverviewResponse:
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = (
+        "get_overview",
+        cache_ver,
+        channel_id,
+        platform,
+        content_type,
+        date_range,
+        include_videos,
+    )
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return cached
+
     ref_now = now or datetime.now(timezone.utc)
     videos = get_enriched_videos(
         db,
@@ -820,7 +932,7 @@ def get_overview(
         platform=platform,
         content_type=content_type,
         date_range=date_range,
-        now=ref_now,
+        now=now,
     )
 
     channels = db.list_channels(platform=platform)
@@ -998,17 +1110,9 @@ def get_overview(
                 )
             )
 
-    # Active <24h live velocity watchlist
-    all_recent_videos = get_enriched_videos(
-        db,
-        channel_id=channel_id,
-        platform=platform,
-        content_type=content_type,
-        date_range="7d",
-        now=ref_now,
-    )
+    # Active <24h live velocity watchlist (every date_range includes <=24h uploads)
     live_watchlist = [
-        v for v in all_recent_videos if v.age_hours is not None and v.age_hours <= 24.0
+        v for v in videos if v.age_hours is not None and v.age_hours <= 24.0
     ]
     live_watchlist.sort(
         key=lambda v: (v.views_per_hour or 0.0, v.views), reverse=True
@@ -1021,13 +1125,17 @@ def get_overview(
         reverse=True,
     )[:10]
 
-    return OverviewResponse(
+    response = OverviewResponse(
         kpis=kpis,
         daily_trends=daily_trends,
         live_watchlist=live_watchlist[:12],
         top_performers=top_performers,
         views_24h_breakdown=views_24h_breakdown,
+        videos=list(videos) if include_videos else None,
     )
+    if use_cache:
+        db.cache_set(cache_key, response, expected_version=cache_ver)
+    return response
 
 
 def get_experiments(
@@ -1040,12 +1148,29 @@ def get_experiments(
     date_range: DateRangeFilter = "all",
     now: datetime | None = None,
 ) -> ExperimentsResponse:
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = (
+        "get_experiments",
+        cache_ver,
+        tag_key,
+        channel_id,
+        platform,
+        content_type,
+        date_range,
+    )
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return cached
+
     videos = get_enriched_videos(
         db,
         channel_id=channel_id,
         platform=platform,
         content_type=content_type,
         date_range=date_range,
+        include_sparklines=False,
         now=now,
     )
     all_keys_set: set[str] = set()
@@ -1090,13 +1215,16 @@ def get_experiments(
             )
         variants.sort(key=lambda item: item.avg_views, reverse=True)
 
-    return ExperimentsResponse(
+    response = ExperimentsResponse(
         available_keys=available_keys,
         selected_key=selected,
         variants=variants,
         tagged_video_count=tagged_count,
         min_views_for_rate_metrics=min_views,
     )
+    if use_cache:
+        db.cache_set(cache_key, response, expected_version=cache_ver)
+    return response
 
 
 def _normalize_clip_title(title: str) -> str:
@@ -1112,6 +1240,14 @@ def get_cross_platform_clips(
     now: datetime | None = None,
 ) -> CrossPlatformResponse:
     """Group matching clips across YouTube, TikTok, and Instagram for side-by-side comparison."""
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = ("get_cross_platform_clips", cache_ver, date_range)
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return cached
+
     ref_now = now or datetime.now(timezone.utc)
     channels = db.list_channels()
     videos = get_enriched_videos(
@@ -1119,7 +1255,8 @@ def get_cross_platform_clips(
         platform="all",
         content_type="short",
         date_range=date_range,
-        now=ref_now,
+        include_sparklines=False,
+        now=now,
     )
     min_views = _get_min_views_for_rate_metrics(db)
     platform_totals = _build_platform_breakdown(channels, videos, min_views=min_views)
@@ -1181,11 +1318,14 @@ def get_cross_platform_clips(
     clips.sort(key=lambda c: (c.platform_count > 1, c.total_views), reverse=True)
     matched_count = sum(1 for c in clips if c.platform_count > 1)
 
-    return CrossPlatformResponse(
+    response = CrossPlatformResponse(
         platform_totals=platform_totals,
         clips=clips,
         matched_multi_platform_count=matched_count,
     )
+    if use_cache:
+        db.cache_set(cache_key, response, expected_version=cache_ver)
+    return response
 
 
 def _estimate_days_remaining(current: float, target: float, daily_pace: float) -> int | None:
@@ -1216,6 +1356,14 @@ def get_monetization_progress(
 ) -> MonetizationResponse:
     """Compute YPP eligibility progress (1k subs + 4k 365d long-form hours or 10M 90d Shorts views)
     and realistic post-YPP RPM revenue projections."""
+    use_cache = now is None
+    cache_ver = db.data_version if use_cache else 0
+    cache_key = ("get_monetization_progress", cache_ver, channel_id)
+    if use_cache:
+        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        if cached is not None:
+            return cached
+
     ref_now = now or datetime.now(timezone.utc)
     cutoff_365d = ref_now - timedelta(days=365)
     cutoff_90d = ref_now - timedelta(days=90)
@@ -1324,12 +1472,15 @@ def get_monetization_progress(
         )
 
     tier_label, next_milestone = _sponsor_readiness_tier(combined_28d_views)
-    return MonetizationResponse(
+    response = MonetizationResponse(
         channels=progress_list,
         combined_monthly_views_28d=combined_28d_views,
         sponsor_readiness_tier=tier_label,
         sponsor_next_milestone_views=next_milestone,
     )
+    if use_cache:
+        db.cache_set(cache_key, response, expected_version=cache_ver)
+    return response
 
 
 def get_compilation_candidates(
@@ -1349,6 +1500,7 @@ def get_compilation_candidates(
         platform="youtube",
         content_type="short",
         date_range=date_range,
+        include_sparklines=False,
         now=now,
     )
     filtered: list[VideoRowOut] = []

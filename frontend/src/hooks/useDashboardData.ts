@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type {
   CommentItem,
@@ -14,7 +14,8 @@ export function useChannels() {
   return useQuery({
     queryKey: ['channels'],
     queryFn: api.listChannels,
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
   });
 }
 
@@ -22,7 +23,7 @@ export function useSyncStatus() {
   return useQuery({
     queryKey: ['sync-status'],
     queryFn: api.getSyncStatus,
-    refetchInterval: 10_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -34,11 +35,30 @@ export function useOverview(
     date_range: DateRangeFilter;
   },
   enabled = true,
+  includeVideos = false,
 ) {
+  const qc = useQueryClient();
   return useQuery({
-    queryKey: ['overview', filters],
-    queryFn: () => api.getOverview(filters),
-    refetchInterval: 30_000,
+    queryKey: ['overview', filters, includeVideos],
+    queryFn: async () => {
+      const data = await api.getOverview({
+        ...filters,
+        include_videos: includeVideos,
+      });
+      if (data.videos) {
+        const videoFilters = {
+          channel_id: filters.channel_id,
+          platform: filters.platform,
+          content_type: filters.content_type,
+          date_range: filters.date_range,
+        };
+        qc.setQueryData(['videos', videoFilters], data.videos);
+      }
+      return data;
+    },
+    staleTime: 60_000,
+    refetchInterval: 300_000,
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -47,7 +67,9 @@ export function useCrossPlatform(dateRange: DateRangeFilter, enabled = true) {
   return useQuery({
     queryKey: ['cross-platform', dateRange],
     queryFn: () => api.getCrossPlatform(dateRange),
-    refetchInterval: 60_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -56,7 +78,8 @@ export function useMonetization(channelId?: string, enabled = true) {
   return useQuery({
     queryKey: ['monetization', channelId ?? 'all'],
     queryFn: () => api.getMonetization(channelId),
-    refetchInterval: 60_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
     enabled,
   });
 }
@@ -74,7 +97,9 @@ export function useVideos(
   return useQuery({
     queryKey: ['videos', filters],
     queryFn: () => api.listVideos(filters),
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -83,6 +108,7 @@ export function useVideoDetail(videoId: string | null) {
   return useQuery({
     queryKey: ['video-detail', videoId],
     queryFn: () => api.getVideoDetail(videoId!),
+    staleTime: 60_000,
     enabled: Boolean(videoId),
   });
 }
@@ -100,6 +126,8 @@ export function useExperiments(
   return useQuery({
     queryKey: ['experiments', filters],
     queryFn: () => api.getExperiments(filters),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -108,7 +136,8 @@ export function useQueueFeed(channelId?: string, platform?: PlatformFilter, enab
   return useQuery({
     queryKey: ['queue-feed', channelId ?? 'all', platform ?? 'all'],
     queryFn: () => api.getQueueFeed(channelId, platform),
-    refetchInterval: 60_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
     enabled,
   });
 }

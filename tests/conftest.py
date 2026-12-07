@@ -37,7 +37,11 @@ def temp_config(tmp_path: Path) -> AppConfig:
 
 @pytest.fixture()
 def db(temp_config: AppConfig) -> Database:
-    return Database(temp_config.db_path)
+    database = Database(temp_config.db_path)
+    try:
+        yield database
+    finally:
+        database.close()
 
 
 @pytest.fixture()

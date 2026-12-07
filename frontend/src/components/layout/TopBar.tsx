@@ -37,7 +37,7 @@ interface TopBarProps {
   onNavigateSettings: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   channels,
   connectedPlatforms,
   platform,
@@ -234,4 +234,4 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     />
   );
-};
+});

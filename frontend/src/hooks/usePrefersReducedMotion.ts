@@ -1,41 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
-export function getPrefersReducedMotion(): boolean {
+type Listener = () => void;
+
+interface MediaStore {
+  mql: MediaQueryList | null;
+  listeners: Set<Listener>;
+  listening: boolean;
+  onChange: () => void;
+}
+
+const store: MediaStore = {
+  mql: null,
+  listeners: new Set(),
+  listening: false,
+  onChange: () => {
+    for (const listener of store.listeners) {
+      listener();
+    }
+  },
+};
+
+function getMediaQuery(): MediaQueryList | null {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
+    return null;
   }
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  if (!store.mql) {
+    store.mql = window.matchMedia(REDUCED_MOTION_QUERY);
+  }
+  return store.mql;
+}
+
+export function getPrefersReducedMotion(): boolean {
+  return getMediaQuery()?.matches ?? false;
+}
+
+export function subscribePrefersReducedMotion(listener: Listener): () => void {
+  const mql = getMediaQuery();
+  if (!mql) {
+    return () => {};
+  }
+  store.listeners.add(listener);
+  if (!store.listening) {
+    store.listening = true;
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', store.onChange);
+    } else if (typeof mql.addListener === 'function') {
+      mql.addListener(store.onChange);
+    }
+  }
+  return () => {
+    store.listeners.delete(listener);
+    if (store.listeners.size === 0 && store.listening) {
+      store.listening = false;
+      if (typeof mql.removeEventListener === 'function') {
+        mql.removeEventListener('change', store.onChange);
+      } else if (typeof mql.removeListener === 'function') {
+        mql.removeListener(store.onChange);
+      }
+    }
+  };
+}
+
+function getServerSnapshot(): boolean {
+  return false;
 }
 
 export function usePrefersReducedMotion(): boolean {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(getPrefersReducedMotion);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-
-    const mediaQuery = window.matchMedia(REDUCED_MOTION_QUERY);
-    setPrefersReducedMotion(mediaQuery.matches);
-
-    const onChange = (event: MediaQueryListEvent) => {
-      setPrefersReducedMotion(event.matches);
-    };
-
-    if (typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', onChange);
-      return () => {
-        mediaQuery.removeEventListener('change', onChange);
-      };
-    }
-
-    mediaQuery.addListener(onChange);
-    return () => {
-      mediaQuery.removeListener(onChange);
-    };
-  }, []);
-
-  return prefersReducedMotion;
+  return useSyncExternalStore(
+    subscribePrefersReducedMotion,
+    getPrefersReducedMotion,
+    getServerSnapshot,
+  );
 }

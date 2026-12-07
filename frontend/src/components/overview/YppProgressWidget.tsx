@@ -37,7 +37,7 @@ function formatUsd(val: number): string {
   return `$${val.toFixed(2)}`;
 }
 
-export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, loading }) => {
+export const YppProgressWidget: React.FC<YppProgressWidgetProps> = React.memo(({ data, loading }) => {
   const channels = data?.channels ?? [];
   const [selectedId, setSelectedId] = useState<string>('');
 
@@ -204,4 +204,4 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
       </VStack>
     </Card>
   );
-};
+});

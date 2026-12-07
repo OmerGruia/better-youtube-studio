@@ -38,16 +38,20 @@ import type {
   VideoRow,
 } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { getPrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
-import { formatCompactNumber, formatRelativeTime } from '../../utils/format';
+import { formatCompactNumber, formatRelativeTime, toCompactThumbnailUrl } from '../../utils/format';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
 import { platformMeta } from '../common/PlatformBadge';
+import { MobileFilterSlotProvider } from './MobileFilterSlotContext';
 
 interface AppShellProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
+  onPrefetchView?: (view: NavView) => void;
+  onPrefetchVideo?: (videoId: string) => void;
   channelCount: number;
   hasExpiredSessions: boolean;
   themeMode: ThemeMode;
@@ -130,6 +134,8 @@ const CONTENT_SHORT_LABELS: Record<ContentFilter, string> = {
 export const AppShell: React.FC<AppShellProps> = ({
   activeView,
   onSelectView,
+  onPrefetchView,
+  onPrefetchVideo,
   channelCount,
   hasExpiredSessions,
   themeMode,
@@ -167,6 +173,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   const quickPanelRef = useRef<HTMLDivElement | null>(null);
   const [openMenus, setOpenMenus] = useState<Set<string>>(() => new Set());
   const [quickPanelTop, setQuickPanelTop] = useState(64);
+  const [mobileFilterSlot, setMobileFilterSlot] = useState<HTMLElement | null>(null);
+  const ptrPageRef = useRef<HTMLDivElement | null>(null);
+  const ptrPillRef = useRef<HTMLDivElement | null>(null);
+  const ptrIconRef = useRef<HTMLSpanElement | null>(null);
+  const ptrLastDistRef = useRef<number>(0);
+  const ptrCleanupRef = useRef<(() => void) | null>(null);
+
+  const clearPtrTransitionCleanup = useCallback(() => {
+    ptrCleanupRef.current?.();
+    ptrCleanupRef.current = null;
+  }, []);
+
+  useEffect(() => () => clearPtrTransitionCleanup(), [clearPtrTransitionCleanup]);
 
   const setMenuOpen = useCallback((id: string, open: boolean) => {
     setOpenMenus((prev) => {
@@ -204,14 +223,80 @@ export const AppShell: React.FC<AppShellProps> = ({
   const showQuickPanel =
     isMobile && mobileSearchOpen && activeView !== 'videos' && activeView !== 'comments';
 
+  const handlePullFrame = useCallback(
+    (distance: number, progress: number, isDragging: boolean) => {
+      const pageEl = ptrPageRef.current;
+      const pillEl = ptrPillRef.current;
+      const iconEl = ptrIconRef.current;
+
+      if (distance > 0) {
+        clearPtrTransitionCleanup();
+        ptrLastDistRef.current = distance;
+        if (pageEl) {
+          pageEl.style.transition = isDragging ? 'none' : '';
+          pageEl.style.willChange = 'transform';
+          pageEl.style.transform = `translate3d(0, ${distance}px, 0)`;
+        }
+        if (pillEl) {
+          pillEl.style.opacity = isDragging ? String(Math.min(1, progress * 1.15)) : '1';
+          pillEl.style.transform = isDragging ? `scale(${0.9 + progress * 0.1})` : 'scale(1)';
+        }
+        if (iconEl) {
+          iconEl.style.transform = isDragging ? `rotate(${Math.round(progress * 180)}deg)` : '';
+        }
+        return;
+      }
+
+      const prevDist = ptrLastDistRef.current;
+      ptrLastDistRef.current = 0;
+
+      if (pillEl) {
+        pillEl.style.opacity = '';
+        pillEl.style.transform = '';
+      }
+      if (iconEl) {
+        iconEl.style.transform = '';
+      }
+      if (!pageEl) return;
+
+      pageEl.style.transition = '';
+      if (getPrefersReducedMotion() || prevDist === 0) {
+        clearPtrTransitionCleanup();
+        pageEl.style.transform = '';
+        pageEl.style.willChange = '';
+        return;
+      }
+
+      clearPtrTransitionCleanup();
+      const finishReset = () => {
+        pageEl.removeEventListener('transitionend', onEnd);
+        window.clearTimeout(timerId);
+        ptrCleanupRef.current = null;
+        pageEl.style.transform = '';
+        pageEl.style.willChange = '';
+      };
+      const onEnd = (e: TransitionEvent) => {
+        if (e.target !== pageEl || e.propertyName !== 'transform') return;
+        finishReset();
+      };
+      pageEl.addEventListener('transitionend', onEnd);
+      const timerId = window.setTimeout(finishReset, 260);
+      ptrCleanupRef.current = () => {
+        pageEl.removeEventListener('transitionend', onEnd);
+        window.clearTimeout(timerId);
+      };
+      pageEl.style.transform = 'translate3d(0, 0, 0)';
+    },
+    [clearPtrTransitionCleanup],
+  );
+
   const {
     state: pullState,
-    pullDistance,
-    progress: pullProgress,
     isDragging: isPullDragging,
   } = usePullToRefresh({
     containerRef: mobileShellRef,
     enabled: isMobile && Boolean(onQuickRefresh) && !showQuickPanel && !anyMenuOpen,
+    onPullFrame: handlePullFrame,
     onRefresh: async () => {
       await onQuickRefresh?.();
     },
@@ -446,6 +531,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             icon={item.icon}
             isSelected={activeView === item.id}
             onClick={() => onSelectView(item.id)}
+            onMouseEnter={() => onPrefetchView?.(item.id)}
+            onFocus={() => onPrefetchView?.(item.id)}
           />
         ))}
       </SideNavSection>
@@ -456,6 +543,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           icon={<Settings size={16} strokeWidth={1.75} />}
           isSelected={activeView === 'settings'}
           onClick={() => onSelectView('settings')}
+          onMouseEnter={() => onPrefetchView?.('settings')}
+          onFocus={() => onPrefetchView?.('settings')}
           endContent={
             hasExpiredSessions ? (
               <StatusDot variant="warning" label="Session expired" />
@@ -634,7 +723,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               />
             )}
 
-            <span id="bys-mobile-filter-slot" className="bys-mobile-filter-slot" />
+            <span ref={setMobileFilterSlot} id="bys-mobile-filter-slot" className="bys-mobile-filter-slot" />
           </div>
         )}
 
@@ -659,20 +748,25 @@ export const AppShell: React.FC<AppShellProps> = ({
               ) : (
                 <div className="bys-quick-search-list">
                   {quickResults.map((v) => {
-                    const thumbSrc =
-                      v.thumbnail_url ||
-                      ((v.platform ?? 'youtube') === 'youtube'
-                        ? `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg`
-                        : '');
+                    const thumbSrc = toCompactThumbnailUrl(v.thumbnail_url, v.video_id, v.platform);
                     return (
                       <button
                         key={v.video_id}
                         type="button"
                         className="bys-quick-search-row"
                         onClick={() => onSelectQuickSearchVideo(v.video_id)}
+                        onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+                        onFocus={() => onPrefetchVideo?.(v.video_id)}
                       >
                         {thumbSrc ? (
-                          <img src={thumbSrc} alt="" className="bys-quick-search-thumb" />
+                          <img
+                            src={thumbSrc}
+                            alt=""
+                            width={52}
+                            height={30}
+                            decoding="async"
+                            className="bys-quick-search-thumb"
+                          />
                         ) : (
                           <div className="bys-quick-search-thumb" aria-hidden="true" />
                         )}
@@ -706,35 +800,27 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         <main className="bys-mobile-main">
           <div
-            className={`bys-ptr-slot ${isPullDragging ? 'is-dragging' : ''} ${pullState !== 'idle' ? `is-${pullState}` : ''}`}
-            style={{ height: `${pullDistance}px` }}
+            className={`bys-ptr-slot ${isPullDragging ? 'is-dragging' : ''} is-${pullState}`}
             aria-live="polite"
             aria-hidden={pullState === 'idle'}
           >
-            {pullState !== 'idle' && (
-              <div
-                className="bys-ptr-pill"
-                style={{
-                  opacity: pullState === 'refreshing' ? 1 : Math.min(1, pullProgress * 1.15),
-                  transform: `scale(${pullState === 'refreshing' ? 1 : 0.9 + pullProgress * 0.1})`,
-                }}
-              >
+            <div ref={ptrPillRef} className="bys-ptr-pill">
+              <span ref={ptrIconRef} className="bys-ptr-icon">
                 <RefreshCw
                   size={14}
                   strokeWidth={2}
                   className={pullState === 'refreshing' ? 'bys-spin' : undefined}
-                  style={
-                    pullState === 'refreshing'
-                      ? undefined
-                      : { transform: `rotate(${Math.round(pullProgress * 180)}deg)` }
-                  }
                   aria-hidden="true"
                 />
-                <span>{pullLabel}</span>
-              </div>
-            )}
+              </span>
+              <span>{pullLabel}</span>
+            </div>
           </div>
-          <div className="bys-page bys-page-mobile">{children}</div>
+          <div ref={ptrPageRef} className="bys-page bys-page-mobile">
+            <MobileFilterSlotProvider slot={mobileFilterSlot}>
+              {children}
+            </MobileFilterSlotProvider>
+          </div>
         </main>
 
         {mobileDock}

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -67,15 +67,16 @@ function formatFullTimestamp(iso: string | null): string {
   });
 }
 
-export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
+export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = React.memo(({
   videos,
   loading = false,
   onSelectVideo,
 }) => {
   const prefersReducedMotion = usePrefersReducedMotion();
   const [limit, setLimit] = useState<number>(30);
+  const [hasMountedChart, setHasMountedChart] = useState(false);
 
-  const { points, throttleCliffKey, throttledCount, normalAvg } = useMemo(() => {
+  const { points, labelByVideoId, throttleCliffKey, throttledCount, normalAvg } = useMemo(() => {
     const dated = videos
       .filter((v) => Boolean(v.published_at))
       .sort((a, b) => new Date(a.published_at!).getTime() - new Date(b.published_at!).getTime());
@@ -125,13 +126,25 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
         ? Math.round(normalItems.reduce((acc, p) => acc + p.views, 0) / normalItems.length)
         : 0;
 
+    const labelsMap = new Map<string, string>();
+    for (const pt of built) {
+      labelsMap.set(pt.video_id, pt.label);
+    }
+
     return {
       points: built,
+      labelByVideoId: labelsMap,
       throttleCliffKey: cliffKey,
       throttledCount: tailThrottled,
       normalAvg: avgNormal,
     };
   }, [videos, limit]);
+
+  useEffect(() => {
+    if (hasMountedChart || points.length === 0) return;
+    const timer = window.setTimeout(() => setHasMountedChart(true), 360);
+    return () => window.clearTimeout(timer);
+  }, [hasMountedChart, points.length]);
 
   const renderTooltip = useCallback(
     ({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: ChartPoint }> }) => {
@@ -259,7 +272,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
                 <XAxis
                   dataKey="video_id"
-                  tickFormatter={(vid) => points.find((p) => p.video_id === vid)?.label ?? ''}
+                  tickFormatter={(vid) => labelByVideoId.get(String(vid)) ?? ''}
                   tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11, fontFamily: 'var(--font-family-code)' }}
                   axisLine={{ stroke: CHART_TOKENS.axisStroke }}
                   tickLine={false}
@@ -295,7 +308,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                   dataKey="views"
                   radius={[3, 3, 0, 0]}
                   maxBarSize={26}
-                  isAnimationActive={!prefersReducedMotion}
+                  isAnimationActive={!prefersReducedMotion && !hasMountedChart}
                   animationDuration={320}
                   animationEasing="ease-out"
                   style={{ cursor: 'pointer' }}
@@ -329,4 +342,4 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
       </VStack>
     </Card>
   );
-};
+});

@@ -18,6 +18,7 @@ import {
   formatCountdown,
   formatOutlier,
   formatReleaseDateTime,
+  toCompactThumbnailUrl,
 } from '../../utils/format';
 
 interface QueueViewProps {
@@ -59,13 +60,21 @@ export const QueueView: React.FC<QueueViewProps> = ({
         header: 'Title',
         width: proportional(2.4, { minWidth: 260 }),
         renderCell: (item) => {
-          const thumbSrc =
-            item.thumbnail_url ||
-            (item.video_id && (item.platform ?? 'youtube') === 'youtube'
-              ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg`
-              : null);
+          const thumbSrc = toCompactThumbnailUrl(
+            item.thumbnail_url,
+            item.video_id,
+            item.platform,
+          );
           const thumb = thumbSrc ? (
-            <img src={thumbSrc} alt="" loading="lazy" className="bys-thumb" />
+            <img
+              src={thumbSrc}
+              alt=""
+              width={56}
+              height={32}
+              loading="lazy"
+              decoding="async"
+              className="bys-thumb"
+            />
           ) : null;
           const textBlock = (
             <div style={{ minWidth: 0, flex: 1 }}>

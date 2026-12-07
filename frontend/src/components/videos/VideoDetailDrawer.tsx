@@ -336,10 +336,10 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
                   <div className="bys-grid-4">
                     {[
-                      { label: '1h Views', value: formatCompactNumber(video.milestones.views_1h) },
-                      { label: '6h Views', value: formatCompactNumber(video.milestones.views_6h) },
-                      { label: '24h Views', value: formatCompactNumber(video.milestones.views_24h) },
-                      { label: '48h Views', value: formatCompactNumber(video.milestones.views_48h) },
+                      { label: 'At 1h', value: formatCompactNumber(video.milestones.views_1h) },
+                      { label: 'At 6h', value: formatCompactNumber(video.milestones.views_6h) },
+                      { label: 'At 24h', value: formatCompactNumber(video.milestones.views_24h) },
+                      { label: 'At 48h', value: formatCompactNumber(video.milestones.views_48h) },
                     ].map((m) => (
                       <div key={m.label} className="bys-metric-tile">
                         <Text type="supporting" color="secondary" size="xsm">

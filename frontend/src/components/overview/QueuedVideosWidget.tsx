@@ -78,38 +78,61 @@ export const QueuedVideosWidget: React.FC<QueuedVideosWidgetProps> = ({
         ) : (
           <>
             <div className="bys-list">
-              {pageItems.map((item) => (
-                <div key={item.id} className="bys-list-row">
-                  <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
-                    {item.thumbnail_url && (
-                      <img
-                        src={item.thumbnail_url}
-                        alt=""
-                        loading="lazy"
-                        className="bys-thumb"
-                      />
-                    )}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                        {item.title}
+              {pageItems.map((item) => {
+                const studioHref =
+                  item.video_id && item.platform === 'youtube'
+                    ? `https://studio.youtube.com/video/${item.video_id}/edit`
+                    : null;
+                const rowContent = (
+                  <>
+                    <HStack gap={3} vAlign="center" style={{ minWidth: 0, flex: 1 }}>
+                      {item.thumbnail_url && (
+                        <img
+                          src={item.thumbnail_url}
+                          alt=""
+                          loading="lazy"
+                          className="bys-thumb"
+                        />
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+                          {item.title}
+                        </div>
+                        <Text type="supporting" color="secondary" size="xsm">
+                          {platformMeta(item.platform).short} · {item.content_type === 'short' ? 'Short' : 'Long'}
+                          {item.channel_name ? ` · ${item.channel_name}` : ''}
+                        </Text>
                       </div>
-                      <Text type="supporting" color="secondary" size="xsm">
-                        {platformMeta(item.platform).short} · {item.content_type === 'short' ? 'Short' : 'Long'}
-                        {item.channel_name ? ` · ${item.channel_name}` : ''}
-                      </Text>
-                    </div>
-                  </HStack>
+                    </HStack>
 
-                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 500 }}>
-                      {formatCountdown(item.scheduled_for)}
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 500 }}>
+                        {formatCountdown(item.scheduled_for)}
+                      </div>
+                      <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
+                        {formatReleaseDateTime(item.scheduled_for)}
+                      </div>
                     </div>
-                    <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                      {formatReleaseDateTime(item.scheduled_for)}
-                    </div>
+                  </>
+                );
+                return studioHref ? (
+                  <a
+                    key={item.id}
+                    href={studioHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bys-list-row"
+                    style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}
+                    title="Open in YouTube Studio"
+                  >
+                    {rowContent}
+                  </a>
+                ) : (
+                  <div key={item.id} className="bys-list-row">
+                    {rowContent}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {totalPages > 1 && (

@@ -96,6 +96,22 @@ export const QueueView: React.FC<QueueViewProps> = ({
             );
           }
 
+          if (item.video_id && item.platform === 'youtube') {
+            return (
+              <a
+                href={`https://studio.youtube.com/video/${item.video_id}/edit`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bys-table-video-btn"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+                title="Open in YouTube Studio"
+              >
+                {thumb}
+                {textBlock}
+              </a>
+            );
+          }
+
           return (
             <HStack gap={3} vAlign="center" style={{ minWidth: 0, paddingBlock: 4 }}>
               {thumb}

@@ -250,6 +250,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={points}
+                barCategoryGap="22%"
                 margin={{ top: 18, right: 8, left: 0, bottom: 0 }}
                 onClick={(state) => {
                   const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
@@ -294,7 +295,6 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = ({
                 <Bar
                   dataKey="views"
                   radius={[3, 3, 0, 0]}
-                  maxBarSize={26}
                   isAnimationActive={!prefersReducedMotion}
                   animationDuration={320}
                   animationEasing="ease-out"

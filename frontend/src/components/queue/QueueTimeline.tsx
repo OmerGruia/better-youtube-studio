@@ -186,6 +186,25 @@ export const QueueTimeline: React.FC<QueueTimelineProps> = ({ items }) => {
             {placed.map((e) => {
               const isPast = e.at < now;
               const cardTop = e.side === 'top' ? axisY - STEM - CARD_H : axisY + STEM;
+              const studioHref =
+                e.item.video_id && e.item.platform === 'youtube'
+                  ? `https://studio.youtube.com/video/${e.item.video_id}/edit`
+                  : null;
+              const cardInner = (
+                <>
+                  {e.item.thumbnail_url ? (
+                    <img src={e.item.thumbnail_url} alt="" loading="lazy" className="bys-tl-thumb" />
+                  ) : (
+                    <div className="bys-tl-thumb" />
+                  )}
+                  <div className="bys-tl-meta">
+                    <span className="bys-tl-time">{timeFmt(e.at)}</span>
+                    <span className="bys-tl-format">
+                      {e.item.content_type === 'short' ? 'Short' : 'Long'}
+                    </span>
+                  </div>
+                </>
+              );
               return (
                 <React.Fragment key={e.item.id}>
                   <div
@@ -193,23 +212,34 @@ export const QueueTimeline: React.FC<QueueTimelineProps> = ({ items }) => {
                     style={{ left: e.x, top: axisY }}
                     title={`${timeFmt(e.at)} · ${e.item.title}`}
                   />
-                  <div
-                    className={`bys-tl-card${isPast ? ' is-past' : ''}`}
-                    style={{ left: e.cardLeft, top: cardTop, width: CARD_W, height: CARD_H }}
-                    title={`${timeFmt(e.at)} · ${e.item.title}`}
-                  >
-                    {e.item.thumbnail_url ? (
-                      <img src={e.item.thumbnail_url} alt="" loading="lazy" className="bys-tl-thumb" />
-                    ) : (
-                      <div className="bys-tl-thumb" />
-                    )}
-                    <div className="bys-tl-meta">
-                      <span className="bys-tl-time">{timeFmt(e.at)}</span>
-                      <span className="bys-tl-format">
-                        {e.item.content_type === 'short' ? 'Short' : 'Long'}
-                      </span>
+                  {studioHref ? (
+                    <a
+                      href={studioHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`bys-tl-card${isPast ? ' is-past' : ''}`}
+                      style={{
+                        left: e.cardLeft,
+                        top: cardTop,
+                        width: CARD_W,
+                        height: CARD_H,
+                        textDecoration: 'none',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                      }}
+                      title={`${timeFmt(e.at)} · ${e.item.title} — Open in YouTube Studio`}
+                    >
+                      {cardInner}
+                    </a>
+                  ) : (
+                    <div
+                      className={`bys-tl-card${isPast ? ' is-past' : ''}`}
+                      style={{ left: e.cardLeft, top: cardTop, width: CARD_W, height: CARD_H }}
+                      title={`${timeFmt(e.at)} · ${e.item.title}`}
+                    >
+                      {cardInner}
                     </div>
-                  </div>
+                  )}
                 </React.Fragment>
               );
             })}

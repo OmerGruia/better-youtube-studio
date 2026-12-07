@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import statistics
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 from backend.database import Database
@@ -29,7 +30,9 @@ from backend.models import (
     VelocityCurvePoint,
     VelocityMilestones,
     VideoDetailOut,
+    VideoPerformanceScoreOut,
     VideoRowOut,
+    VideoScorePillarOut,
     Views24hBreakdownItem,
     YppChannelProgressOut,
 )
@@ -624,6 +627,239 @@ def get_enriched_videos(
     return list(results)
 
 
+def _clamp_score(value: float, low: float = 0.0, high: float = 10.0) -> float:
+    return max(low, min(high, value))
+
+
+def _cohort_percentile_score(value: float, peers: list[float]) -> float:
+    """Mid-rank percentile mapped to 0.0..10.0."""
+    n = len(peers)
+    if n == 0:
+        return 5.0
+    below = sum(1 for x in peers if x < value)
+    equal = sum(1 for x in peers if x == value)
+    return _clamp_score(((below + 0.5 * equal) / n) * 10.0)
+
+
+def _linear_target_benchmark(value: float, target: float) -> float:
+    """Scale 0 -> 0.0, target -> 8.0, target * 1.25 -> 10.0."""
+    if value <= 0 or target <= 0:
+        return 0.0
+    if value <= target:
+        return _clamp_score((value / target) * 8.0)
+    return _clamp_score(8.0 + ((value - target) / (target * 0.25)) * 2.0)
+
+
+def _reach_benchmark(outlier: float, breakout_threshold: float) -> float:
+    """Scale 1.0x -> 5.0, breakout_threshold -> 7.5, 5.0x+ -> 10.0."""
+    if outlier <= 0:
+        return 0.0
+    if outlier <= 1.0:
+        return _clamp_score(outlier * 5.0)
+    bt = max(1.01, breakout_threshold)
+    if outlier <= bt:
+        return _clamp_score(5.0 + ((outlier - 1.0) / (bt - 1.0)) * 2.5)
+    if bt >= 5.0:
+        return _clamp_score(7.5 + ((outlier - bt) / max(1.0, bt)) * 2.5)
+    return _clamp_score(7.5 + ((outlier - bt) / (5.0 - bt)) * 2.5)
+
+
+def _blend_pillar_score(benchmark_score: float, value: float, peers: list[float]) -> float:
+    if len(peers) >= 3:
+        pct_score = _cohort_percentile_score(value, peers)
+        return round(_clamp_score(0.5 * benchmark_score + 0.5 * pct_score), 2)
+    return round(_clamp_score(benchmark_score), 2)
+
+
+def _normalize_pillar_weights(
+    raw_weights: dict[str, int], active_keys: list[str]
+) -> dict[str, int]:
+    """Normalize integer weights across active pillars to sum to 100."""
+    if not active_keys:
+        return {k: 0 for k in raw_weights}
+    total = sum(raw_weights[k] for k in active_keys)
+    if total <= 0:
+        return {k: 0 for k in raw_weights}
+    exact = {k: (raw_weights[k] / total) * 100.0 for k in active_keys}
+    floored = {k: int(exact[k]) for k in active_keys}
+    remainder = 100 - sum(floored.values())
+    by_frac = sorted(active_keys, key=lambda k: exact[k] - floored[k], reverse=True)
+    for k in by_frac[:remainder]:
+        floored[k] += 1
+    return {k: floored.get(k, 0) for k in raw_weights}
+
+
+def _compute_video_performance_score(
+    video: VideoRowOut,
+    cohort_videos: list[VideoRowOut],
+    *,
+    min_views: int = 100,
+    breakout_threshold: float = 1.8,
+    now: datetime,
+) -> VideoPerformanceScoreOut:
+    same_format = [v for v in cohort_videos if v.content_type == video.content_type]
+    cutoff_90d = now - timedelta(days=90)
+    recent_90d = [
+        v
+        for v in same_format
+        if (pub := parse_iso_dt(v.published_at)) is not None and pub >= cutoff_90d
+    ]
+    cohort = recent_90d if len(recent_90d) >= 3 else same_format
+    cohort_size = len(cohort)
+
+    # 1. Reach pillar
+    reach_target_disp = f"≥{breakout_threshold:g}x"
+    if video.outlier_score is not None:
+        reach_bench = _reach_benchmark(video.outlier_score, breakout_threshold)
+        mature_reach_peers = [
+            float(v.views)
+            for v in cohort
+            if v.views > 0 and (v.age_hours is None or v.age_hours >= 24.0)
+        ]
+        reach_peers = (
+            mature_reach_peers
+            if len(mature_reach_peers) >= 3
+            else [float(v.views) for v in cohort if v.views > 0]
+        )
+        reach_score: float | None = _blend_pillar_score(reach_bench, float(video.views), reach_peers)
+        reach_val_disp = f"{video.outlier_score:.1f}x"
+    else:
+        reach_score = None
+        reach_val_disp = "—"
+
+    # 2. Hook pillar
+    is_long = video.content_type == "long_form"
+    hook_target = 6.0 if is_long else 65.0
+    hook_target_disp = f"≥{hook_target:g}%"
+    hook_val = video.ctr_pct if is_long else video.viewed_pct
+    if hook_val is not None:
+        hook_bench = _linear_target_benchmark(hook_val, hook_target)
+        hook_peers = [
+            float(v.ctr_pct if is_long else v.viewed_pct)  # type: ignore[arg-type]
+            for v in cohort
+            if v.views >= min_views and (v.ctr_pct if is_long else v.viewed_pct) is not None
+        ]
+        hook_score: float | None = _blend_pillar_score(hook_bench, float(hook_val), hook_peers)
+        hook_val_disp = f"{hook_val:.1f}%"
+    else:
+        hook_score = None
+        hook_val_disp = "—"
+
+    # 3. Hold pillar
+    hold_target = 40.0 if is_long else 90.0
+    hold_target_disp = f"≥{hold_target:g}%"
+    hold_val = video.avg_pct_viewed
+    if hold_val is not None:
+        hold_bench = _linear_target_benchmark(hold_val, hold_target)
+        hold_peers = [
+            float(v.avg_pct_viewed)
+            for v in cohort
+            if v.views >= min_views and v.avg_pct_viewed is not None
+        ]
+        hold_score: float | None = _blend_pillar_score(hold_bench, float(hold_val), hold_peers)
+        hold_val_disp = f"{hold_val:.1f}%"
+    else:
+        hold_score = None
+        hold_val_disp = "—"
+
+    age_weighted_early = video.age_hours is not None and video.age_hours < 24.0
+    base_weights = (
+        {"reach": 20, "hook": 40, "hold": 40}
+        if age_weighted_early
+        else {"reach": 40, "hook": 30, "hold": 30}
+    )
+
+    raw_pillars: list[tuple[str, str, float | None, str, str]] = [
+        ("reach", "Reach", reach_score, reach_val_disp, reach_target_disp),
+        ("hook", "Hook", hook_score, hook_val_disp, hook_target_disp),
+        ("hold", "Hold", hold_score, hold_val_disp, hold_target_disp),
+    ]
+    active_keys = [k for k, _, sc, _, _ in raw_pillars if sc is not None]
+    norm_weights = _normalize_pillar_weights(base_weights, active_keys)
+
+    pillars = [
+        VideoScorePillarOut(
+            key=k,  # type: ignore[arg-type]
+            label=label,
+            score=sc,
+            value_display=val_disp,
+            target_display=tgt_disp,
+            weight_pct=norm_weights[k],
+        )
+        for k, label, sc, val_disp, tgt_disp in raw_pillars
+    ]
+
+    # Guard states when below min_views threshold
+    if min_views > 0 and video.views < min_views:
+        if video.age_hours is not None and video.age_hours < 3.0:
+            return VideoPerformanceScoreOut(
+                score=None,
+                status="too_early",
+                verdict="Too Early",
+                diagnostic="Published <3h ago — waiting for initial feed seeding before scoring.",
+                cohort_size=cohort_size,
+                age_weighted_early=age_weighted_early,
+                pillars=pillars,
+            )
+        return VideoPerformanceScoreOut(
+            score=None,
+            status="not_seeded",
+            verdict="Not Seeded",
+            diagnostic=f"Under {min_views} views — feed seeding stalled; check title, hook, or publish slot.",
+            cohort_size=cohort_size,
+            age_weighted_early=age_weighted_early,
+            pillars=pillars,
+        )
+
+    scored_pillars = [p for p in pillars if p.score is not None]
+    if not scored_pillars:
+        return VideoPerformanceScoreOut(
+            score=None,
+            status="scored",
+            verdict="Insufficient Data",
+            diagnostic="Insufficient metrics to score this video yet.",
+            cohort_size=cohort_size,
+            age_weighted_early=age_weighted_early,
+            pillars=pillars,
+        )
+
+    total_w = sum(base_weights[p.key] for p in scored_pillars)
+    weighted = sum((p.score or 0.0) * base_weights[p.key] for p in scored_pillars) / total_w
+    final_score = round(_clamp_score(weighted, 1.0, 10.0), 1)
+
+    if final_score >= 7.5:
+        verdict = "Breakout"
+    elif final_score >= 5.5:
+        verdict = "Strong"
+    elif final_score >= 3.8:
+        verdict = "Solid"
+    else:
+        verdict = "Weak"
+
+    best = max(scored_pillars, key=lambda p: p.score or 0.0)
+    worst = min(scored_pillars, key=lambda p: p.score or 0.0)
+    if len(scored_pillars) == 1 or best.key == worst.key or best.score == worst.score:
+        if (best.score or 0.0) >= 7.5:
+            diagnostic = f"Strong across all pillars — led by {best.label} ({best.value_display})."
+        else:
+            diagnostic = f"Balanced across pillars — {best.label} at {best.value_display} (target {best.target_display})."
+    else:
+        diagnostic = (
+            f"Strongest: {best.label} ({best.value_display}) · "
+            f"Main lever: {worst.label} ({worst.value_display} vs {worst.target_display})."
+        )
+
+    return VideoPerformanceScoreOut(
+        score=final_score,
+        status="scored",
+        verdict=verdict,
+        diagnostic=diagnostic,
+        cohort_size=cohort_size,
+        age_weighted_early=age_weighted_early,
+        pillars=pillars,
+    )
+
+
 def get_video_detail(
     db: Database, video_id: str, now: datetime | None = None
 ) -> VideoDetailOut | None:
@@ -664,7 +900,11 @@ def get_video_detail(
         channel_videos = [
             dict(r)
             for r in conn.execute(
-                "SELECT channel_id, content_type, views, published_at FROM videos WHERE channel_id = ?",
+                """
+                SELECT channel_id, content_type, views, published_at, ctr_pct, viewed_pct, avg_pct_viewed
+                FROM videos
+                WHERE channel_id = ?
+                """,
                 (row_dict["channel_id"],),
             ).fetchall()
         ]
@@ -711,6 +951,44 @@ def get_video_detail(
         include_sparkline=True,
     )
     curve, milestones = _build_velocity_curve(snaps, pub_dt)
+    raw_min_views = settings.get("min_views_for_rate_metrics")
+    if raw_min_views is None or not str(raw_min_views).strip():
+        min_views = 100
+    else:
+        try:
+            min_views = max(0, int(raw_min_views))
+        except (TypeError, ValueError):
+            min_views = 100
+
+    cohort_peers: list[Any] = []
+    for cv in channel_videos:
+        cv_pub = parse_iso_dt(cv.get("published_at"))
+        if min_pub_cutoff is not None and (cv_pub is None or cv_pub < min_pub_cutoff):
+            continue
+        cv_age = (
+            round(max(0.0, (ref_now - cv_pub).total_seconds() / 3600.0), 2)
+            if cv_pub is not None
+            else None
+        )
+        cohort_peers.append(
+            SimpleNamespace(
+                content_type=cv.get("content_type") or "long_form",
+                published_at=cv.get("published_at"),
+                views=int(cv.get("views") or 0),
+                age_hours=cv_age,
+                ctr_pct=cv.get("ctr_pct"),
+                viewed_pct=cv.get("viewed_pct"),
+                avg_pct_viewed=cv.get("avg_pct_viewed"),
+            )
+        )
+
+    perf_score = _compute_video_performance_score(
+        base,
+        cohort_peers,
+        min_views=min_views,
+        breakout_threshold=breakout_th,
+        now=ref_now,
+    )
 
     detail = VideoDetailOut(
         **base.model_dump(),
@@ -718,6 +996,7 @@ def get_video_detail(
         velocity_curve=curve,
         milestones=milestones,
         channel_30d_median_views=median,
+        performance_score=perf_score,
     )
     if use_cache:
         db.cache_set(cache_key, detail, expected_version=cache_ver)

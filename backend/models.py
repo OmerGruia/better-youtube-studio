@@ -131,11 +131,31 @@ class VideoRowOut(BaseModel):
     last_synced_at: str | None = None
 
 
+class VideoScorePillarOut(BaseModel):
+    key: Literal["reach", "hook", "hold"]
+    label: str
+    score: float | None = None
+    value_display: str
+    target_display: str
+    weight_pct: int = 0
+
+
+class VideoPerformanceScoreOut(BaseModel):
+    score: float | None = None
+    status: Literal["scored", "too_early", "not_seeded"] = "scored"
+    verdict: str
+    diagnostic: str
+    cohort_size: int = 0
+    age_weighted_early: bool = False
+    pillars: list[VideoScorePillarOut] = Field(default_factory=list)
+
+
 class VideoDetailOut(VideoRowOut):
     description: str | None = None
     velocity_curve: list[VelocityCurvePoint] = Field(default_factory=list)
     milestones: VelocityMilestones = Field(default_factory=VelocityMilestones)
     channel_30d_median_views: float | None = None
+    performance_score: VideoPerformanceScoreOut | None = None
 
 
 class VideoNotesUpdate(BaseModel):

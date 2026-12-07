@@ -109,11 +109,31 @@ export interface VideoRow {
   last_synced_at: string | null;
 }
 
+export interface VideoScorePillar {
+  key: 'reach' | 'hook' | 'hold';
+  label: string;
+  score: number | null;
+  value_display: string;
+  target_display: string;
+  weight_pct: number;
+}
+
+export interface VideoPerformanceScore {
+  score: number | null;
+  status: 'scored' | 'too_early' | 'not_seeded';
+  verdict: string;
+  diagnostic: string;
+  cohort_size: number;
+  age_weighted_early: boolean;
+  pillars: VideoScorePillar[];
+}
+
 export interface VideoDetail extends VideoRow {
   description: string | null;
   velocity_curve: VelocityCurvePoint[];
   milestones: VelocityMilestones;
   channel_30d_median_views: number | null;
+  performance_score?: VideoPerformanceScore | null;
 }
 
 export interface PlatformSummary {

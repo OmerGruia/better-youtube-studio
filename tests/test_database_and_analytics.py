@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from backend.analytics import (
+    _compute_video_performance_score,
     get_enriched_videos,
     get_experiments,
     get_overview,
     get_video_detail,
 )
 from backend.database import Database
+from backend.models import VideoRowOut
 
 
 def test_zero_demo_data_on_fresh_database(db: Database) -> None:
@@ -576,6 +578,193 @@ def test_upsert_video_preserves_real_title_over_video_id_placeholder(db: Databas
     assert row is not None
     assert row["title"] == "Real GTA 6 Short Title"
     assert row["views"] == 250
+
+
+def _make_video_row(
+    *,
+    video_id: str,
+    content_type: str = "short",
+    views: int = 1000,
+    age_hours: float | None = 48.0,
+    outlier_score: float | None = 1.0,
+    viewed_pct: float | None = None,
+    ctr_pct: float | None = None,
+    avg_pct_viewed: float | None = None,
+    published_at: str | None = None,
+) -> VideoRowOut:
+    return VideoRowOut(
+        video_id=video_id,
+        channel_id="ch_score",
+        channel_name="Score Channel",
+        title=f"Video {video_id}",
+        published_at=published_at,
+        age_hours=age_hours,
+        content_type=content_type,  # type: ignore[arg-type]
+        views=views,
+        likes=10,
+        comments=1,
+        shares=0,
+        watch_time_hours=1.0,
+        subs_gained=0,
+        outlier_score=outlier_score,
+        viewed_pct=viewed_pct,
+        ctr_pct=ctr_pct,
+        avg_pct_viewed=avg_pct_viewed,
+    )
+
+
+def test_video_performance_score_breakout_vs_weak_short() -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    pub_recent = (now - timedelta(days=5)).isoformat()
+
+    peers = [
+        _make_video_row(
+            video_id=f"p{i}",
+            views=1000 * (i + 1),
+            outlier_score=0.8 + 0.2 * i,
+            viewed_pct=55.0 + i * 3.0,
+            avg_pct_viewed=72.0 + i * 4.0,
+            published_at=pub_recent,
+        )
+        for i in range(4)
+    ]
+    breakout = _make_video_row(
+        video_id="short_breakout",
+        views=12000,
+        age_hours=72.0,
+        outlier_score=4.5,
+        viewed_pct=78.0,
+        avg_pct_viewed=105.0,
+        published_at=pub_recent,
+    )
+    weak = _make_video_row(
+        video_id="short_weak",
+        views=300,
+        age_hours=72.0,
+        outlier_score=0.3,
+        viewed_pct=30.0,
+        avg_pct_viewed=40.0,
+        published_at=pub_recent,
+    )
+    cohort = peers + [breakout, weak]
+
+    b_res = _compute_video_performance_score(breakout, cohort, min_views=100, breakout_threshold=1.8, now=now)
+    assert b_res.status == "scored"
+    assert b_res.verdict == "Breakout"
+    assert b_res.score is not None and b_res.score >= 7.5
+    assert b_res.cohort_size == 6
+    assert "Strongest:" in b_res.diagnostic
+
+    w_res = _compute_video_performance_score(weak, cohort, min_views=100, breakout_threshold=1.8, now=now)
+    assert w_res.status == "scored"
+    assert w_res.verdict == "Weak"
+    assert w_res.score is not None and w_res.score < 3.8
+    assert "Main lever:" in w_res.diagnostic
+
+
+def test_video_performance_score_early_age_weights() -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    pub_recent = (now - timedelta(hours=10)).isoformat()
+
+    early = _make_video_row(
+        video_id="early_short",
+        views=500,
+        age_hours=10.0,
+        outlier_score=1.2,
+        viewed_pct=65.0,
+        avg_pct_viewed=90.0,
+        published_at=pub_recent,
+    )
+    mature = _make_video_row(
+        video_id="mature_short",
+        views=500,
+        age_hours=48.0,
+        outlier_score=1.2,
+        viewed_pct=65.0,
+        avg_pct_viewed=90.0,
+        published_at=(now - timedelta(days=2)).isoformat(),
+    )
+
+    early_res = _compute_video_performance_score(early, [early], min_views=100, now=now)
+    assert early_res.age_weighted_early is True
+    assert {p.key: p.weight_pct for p in early_res.pillars} == {"reach": 20, "hook": 40, "hold": 40}
+
+    mature_res = _compute_video_performance_score(mature, [mature], min_views=100, now=now)
+    assert mature_res.age_weighted_early is False
+    assert {p.key: p.weight_pct for p in mature_res.pillars} == {"reach": 40, "hook": 30, "hold": 30}
+
+
+def test_video_performance_score_guard_states() -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+
+    too_early = _make_video_row(
+        video_id="too_early",
+        views=40,
+        age_hours=1.5,
+        outlier_score=0.1,
+        viewed_pct=50.0,
+        avg_pct_viewed=70.0,
+        published_at=(now - timedelta(hours=1, minutes=30)).isoformat(),
+    )
+    te_res = _compute_video_performance_score(too_early, [too_early], min_views=100, now=now)
+    assert te_res.status == "too_early"
+    assert te_res.verdict == "Too Early"
+    assert te_res.score is None
+    assert len(te_res.pillars) == 3
+
+    not_seeded = _make_video_row(
+        video_id="not_seeded",
+        views=40,
+        age_hours=12.0,
+        outlier_score=0.1,
+        viewed_pct=50.0,
+        avg_pct_viewed=70.0,
+        published_at=(now - timedelta(hours=12)).isoformat(),
+    )
+    ns_res = _compute_video_performance_score(not_seeded, [not_seeded], min_views=100, now=now)
+    assert ns_res.status == "not_seeded"
+    assert ns_res.verdict == "Not Seeded"
+    assert ns_res.score is None
+    assert len(ns_res.pillars) == 3
+
+
+def test_video_performance_score_long_form_targets(db: Database) -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch_lf", "Long Form Channel")
+    for idx, views in enumerate([1000, 1200, 1100]):
+        db.upsert_video(
+            video_id=f"lf_peer_{idx}",
+            channel_id="ch_lf",
+            title=f"LF Peer {idx}",
+            published_at=(now - timedelta(days=10 + idx)).isoformat(),
+            content_type="long_form",
+            views=views,
+            ctr_pct=4.5,
+            avg_pct_viewed=32.0,
+        )
+    db.upsert_video(
+        video_id="lf_target",
+        channel_id="ch_lf",
+        title="LF Strong Video",
+        published_at=(now - timedelta(days=3)).isoformat(),
+        content_type="long_form",
+        views=3000,
+        ctr_pct=7.2,
+        avg_pct_viewed=48.0,
+    )
+
+    detail = get_video_detail(db, "lf_target", now=now)
+    assert detail is not None
+    assert detail.performance_score is not None
+    ps = detail.performance_score
+    assert ps.status == "scored"
+    assert ps.verdict == "Breakout"
+    by_key = {p.key: p for p in ps.pillars}
+    assert by_key["hook"].target_display == "≥6%"
+    assert by_key["hook"].value_display == "7.2%"
+    assert by_key["hold"].target_display == "≥40%"
+    assert by_key["hold"].value_display == "48.0%"
+
 
 
 

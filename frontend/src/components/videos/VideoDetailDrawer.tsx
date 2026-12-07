@@ -326,6 +326,87 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                   </HStack>
                 </VStack>
 
+                {video.performance_score && (() => {
+                  const ps = video.performance_score;
+                  const isScored = ps.status === 'scored' && ps.score !== null;
+                  const scoreColorClass = !isScored
+                    ? 'bys-text-secondary'
+                    : ps.score! >= 7.5
+                      ? 'bys-text-success'
+                      : ps.score! >= 5.5
+                        ? ''
+                        : ps.score! >= 3.8
+                          ? 'bys-text-warning'
+                          : 'bys-text-error';
+
+                  return (
+                    <div
+                      className={`bys-score-card${!isScored ? ' bys-score-card--dim' : ''}`}
+                    >
+                      <div className="bys-score-top">
+                        <div className="bys-score-hero">
+                          <span className={`bys-score-num mono ${scoreColorClass}`}>
+                            {isScored ? ps.score!.toFixed(1) : '—'}
+                          </span>
+                          {isScored ? (
+                            <Text size="xsm" weight="semibold" className={scoreColorClass}>
+                              {ps.verdict}
+                            </Text>
+                          ) : (
+                            <Badge variant="neutral" label={ps.verdict} />
+                          )}
+                        </div>
+
+                        <div className="bys-score-pillars">
+                          {ps.pillars.map((pillar) => {
+                            const pct =
+                              pillar.score !== null
+                                ? Math.max(0, Math.min(100, Math.round(pillar.score * 10)))
+                                : 0;
+                            const fillTone =
+                              pillar.score === null
+                                ? 'muted'
+                                : pillar.score >= 7.5
+                                  ? 'success'
+                                  : pillar.score >= 3.8
+                                    ? 'neutral'
+                                    : 'error';
+                            return (
+                              <div
+                                key={pillar.key}
+                                className="bys-score-pillar-row"
+                                title={`Target ${pillar.target_display} · Weight ${pillar.weight_pct}%`}
+                              >
+                                <span className="bys-score-pillar-label">{pillar.label}</span>
+                                <div className="bys-score-bar-track">
+                                  <div
+                                    className={`bys-score-bar-fill bys-score-bar-fill--${fillTone}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span className="bys-score-pillar-val mono">
+                                  {pillar.value_display}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="bys-score-diagnostic">
+                        <Text type="supporting" color="secondary" size="xsm">
+                          {ps.diagnostic}
+                        </Text>
+                        {ps.age_weighted_early && isScored && (
+                          <Text type="supporting" color="secondary" size="xsm" className="bys-score-early-note">
+                            Early (&lt;24h) weights
+                          </Text>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <Divider />
 
                 {/* Velocity Curve */}

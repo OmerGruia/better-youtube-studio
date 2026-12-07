@@ -26,7 +26,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowUpRight, Heart, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpRight, Heart, SlidersHorizontal } from 'lucide-react';
 import type {
   CommentItem,
   ContentFilter,
@@ -41,6 +41,7 @@ import {
   useHeartComment,
   useOverviewLayout,
   useSaveOverviewLayout,
+  useSettings,
 } from '../../hooks/useDashboardData';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
@@ -58,11 +59,10 @@ import {
   formatDuration,
   formatOutlier,
   formatPercent,
-  formatShortDate,
   formatSignedCompact,
-  formatSignedExact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { KpiDetailPopup, type KpiPopupId } from './KpiDetailPopup';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
 import { SubscriberWidget } from './SubscriberWidget';
 import { UploadPulseWidget } from './UploadPulseWidget';
@@ -114,6 +114,7 @@ const KPI_METRIC_SPECS: SectionSpec[] = [
 ];
 
 const ALL_LAYOUT_SPECS: SectionSpec[] = [...CURATED_SECTIONS, ...KPI_METRIC_SPECS];
+const DEFAULT_HIDDEN_SECTIONS = new Set(['chart_daily_views', 'chart_watch_hours']);
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   data,
@@ -165,25 +166,52 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   });
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
+  const settingsQuery = useSettings();
   const heartMutation = useHeartComment();
 
   const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
   const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [heartError, setHeartError] = useState<string | null>(null);
-  const [breakdownOpen, setBreakdownOpen] = useState(false);
-  const breakdownPopup = useAnimatedOpen(breakdownOpen, 180);
-  useBodyScrollLock(breakdownPopup.shouldRender);
+  const [activeKpiPopup, setActiveKpiPopup] = useState<KpiPopupId | null>(null);
+  const lastActiveKpiRef = useRef<KpiPopupId | null>(null);
+  const triggerElRef = useRef<HTMLElement | null>(null);
+  if (activeKpiPopup) {
+    lastActiveKpiRef.current = activeKpiPopup;
+  }
+  const kpiPopup = useAnimatedOpen(activeKpiPopup !== null, 180);
+  useBodyScrollLock(kpiPopup.shouldRender);
+
+  const openKpiPopup = (id: KpiPopupId) => {
+    if (document.activeElement instanceof HTMLElement) {
+      triggerElRef.current = document.activeElement;
+    }
+    setActiveKpiPopup(id);
+  };
+
+  const closeKpiPopup = () => {
+    setActiveKpiPopup(null);
+    const el = triggerElRef.current;
+    triggerElRef.current = null;
+    if (el && el.isConnected) {
+      requestAnimationFrame(() => el.focus());
+    }
+  };
 
   useEffect(() => {
-    if (!breakdownOpen) return;
+    if (!activeKpiPopup) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setBreakdownOpen(false);
+        closeKpiPopup();
       }
     };
+    const onDismiss = () => setActiveKpiPopup(null);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [breakdownOpen]);
+    window.addEventListener('bys:dismiss-overlays', onDismiss);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('bys:dismiss-overlays', onDismiss);
+    };
+  }, [activeKpiPopup]);
 
   const clearPoppedHeart = (commentId: string) => {
     setPoppedHeartIds((prev) => {
@@ -199,7 +227,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     const savedById = new Map(saved.map((w) => [w.id, w.visible]));
     const result = new Map<string, boolean>();
     for (const sec of ALL_LAYOUT_SPECS) {
-      result.set(sec.id, savedById.get(sec.id) ?? true);
+      result.set(sec.id, savedById.get(sec.id) ?? !DEFAULT_HIDDEN_SECTIONS.has(sec.id));
     }
     return result;
   }, [layoutQuery.data]);
@@ -216,7 +244,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         id: sec.id,
         size: prev?.size ?? (isKpiMetric ? 'compact' : 'half'),
         height: prev?.height ?? (isKpiMetric ? 'sm' : 'md'),
-        visible: sec.id in overrides ? overrides[sec.id] : (visibilityMap.get(sec.id) ?? true),
+        visible:
+          sec.id in overrides
+            ? overrides[sec.id]
+            : (visibilityMap.get(sec.id) ?? !DEFAULT_HIDDEN_SECTIONS.has(sec.id)),
       };
     });
     saveLayout.mutate({ widgets: nextWidgets });
@@ -256,7 +287,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           id: sec.id,
           size: isKpiMetric ? 'compact' : 'half',
           height: isKpiMetric ? 'sm' : 'md',
-          visible: true,
+          visible: !DEFAULT_HIDDEN_SECTIONS.has(sec.id),
         };
       }),
     });
@@ -312,16 +343,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const hiddenSectionCount = CURATED_SECTIONS.filter((s) => !isVisible(s.id)).length;
   const hiddenKpiMetricCount = KPI_METRIC_SPECS.filter((m) => !isVisible(m.id)).length;
-  const hasCustomVisibility = hiddenSectionCount > 0 || hiddenKpiMetricCount > 0;
+  const hasCustomVisibility = ALL_LAYOUT_SPECS.some(
+    (s) => isVisible(s.id) !== !DEFAULT_HIDDEN_SECTIONS.has(s.id),
+  );
   const anyVisible = hiddenSectionCount < CURATED_SECTIONS.length;
 
-  const kpiCells = [
+  const kpiCells: Array<{
+    id: KpiPopupId;
+    label: string;
+    value: string;
+    sub: string;
+    tooltip?: string;
+    accent?: boolean;
+    onClick?: () => void;
+  }> = [
     {
       id: 'kpi_metric_views',
       label: 'Views',
       value: formatCompactNumber(kpis?.total_views ?? 0),
       sub: `${kpis?.video_count ?? 0} videos in window`,
       tooltip: undefined,
+      onClick: () => setActiveKpiPopup('kpi_metric_views'),
     },
     {
       id: 'kpi_metric_views_24h',
@@ -332,7 +374,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           ? `${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
           : 'Last 24 hours',
       tooltip: METRIC_TOOLTIPS.views24h,
-      onClick: () => setBreakdownOpen(true),
+      onClick: () => setActiveKpiPopup('kpi_metric_views_24h'),
     },
     {
       id: 'kpi_metric_watch_hours',
@@ -340,6 +382,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
       sub: 'Total watch time',
       tooltip: METRIC_TOOLTIPS.watchHours,
+      onClick: () => setActiveKpiPopup('kpi_metric_watch_hours'),
     },
     {
       id: 'kpi_metric_subs_gained',
@@ -347,6 +390,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       value: formatSignedCompact(kpis?.total_subs_gained ?? 0),
       sub: 'Net new subscribers',
       tooltip: METRIC_TOOLTIPS.subs,
+      onClick: () => setActiveKpiPopup('kpi_metric_subs_gained'),
     },
     {
       id: 'kpi_metric_hook',
@@ -354,6 +398,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       value: formatPercent(hookVal),
       sub: isLong ? 'Impressions CTR' : 'Viewed vs swiped',
       tooltip: hookTooltip,
+      onClick: () => setActiveKpiPopup('kpi_metric_hook'),
     },
     {
       id: 'kpi_metric_retention',
@@ -364,6 +409,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
           : 'Average % viewed',
       tooltip: retTooltip,
+      onClick: () => setActiveKpiPopup('kpi_metric_retention'),
     },
     {
       id: 'kpi_metric_breakouts',
@@ -372,6 +418,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       sub: 'Above outlier median',
       tooltip: METRIC_TOOLTIPS.breakouts,
       accent: (kpis?.breakout_count ?? 0) > 0,
+      onClick: () => setActiveKpiPopup('kpi_metric_breakouts'),
     },
   ];
   latestKpiValuesRef.current = new Map(kpiCells.map((c) => [c.id, c.value]));
@@ -383,8 +430,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const showRowPerf = isVisible('live_watchlist') || isVisible('top_performers');
   const showRowOps = isVisible('queued_videos') || isVisible('kpi_comments');
 
-  const sectionsLabel =
-    hiddenSectionCount > 0
+  const sectionsLabel = !hasCustomVisibility
+    ? 'Sections'
+    : hiddenSectionCount > 0
       ? `Sections (${CURATED_SECTIONS.length - hiddenSectionCount}/${CURATED_SECTIONS.length})`
       : hiddenKpiMetricCount > 0
         ? `Sections (${visibleKpiCells.length}/${kpiCells.length})`
@@ -514,15 +562,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   ) : (
                     <span>{cell.label}</span>
                   )}
-                  {cell.accent ? (
-                    <StatusDot variant="success" label="Active breakouts" />
-                  ) : cell.onClick ? (
-                    <span className="bys-stat-action-chip" aria-hidden="true">
-                      <ArrowUpRight size={13} strokeWidth={2} />
-                    </span>
-                  ) : (
-                    isLead && <span className="bys-stat-tally-dot" aria-hidden="true" />
-                  )}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {cell.accent && <StatusDot variant="success" label="Active breakouts" />}
+                    {cell.onClick ? (
+                      <span className="bys-stat-action-chip" aria-hidden="true">
+                        <ArrowUpRight size={13} strokeWidth={2} />
+                      </span>
+                    ) : (
+                      isLead && <span className="bys-stat-tally-dot" aria-hidden="true" />
+                    )}
+                  </span>
                 </div>
                 <div
                   key={`${cell.id}-${cell.value}`}
@@ -544,7 +593,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 key={cell.id}
                 type="button"
                 className={`bys-stat-cell bys-stat-cell-btn${leadClass}`}
-                onClick={cell.onClick}
+                aria-haspopup="dialog"
+                onClick={() => openKpiPopup(cell.id)}
               >
                 {content}
               </button>
@@ -917,144 +967,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
       )}
-      {breakdownPopup.shouldRender && (() => {
-        const breakdownSubtitle =
-          breakdown.length > 0
-            ? `${formatSignedExact(totalViews24h)} views across ${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
-            : 'Last 24 hours';
-
-        const driverColors = [
-          'var(--color-success)',
-          'var(--color-warning)',
-          'var(--color-info)',
-          'var(--taste-bar-muted, var(--color-border-emphasized))',
-        ];
-        const topSegments = breakdown.slice(0, 3).map((item, idx) => ({
-          key: item.video_id,
-          pct: Math.max(0, item.share_pct),
-          color: driverColors[idx],
-          label: item.title,
-        }));
-        const topPctSum = topSegments.reduce((acc, seg) => acc + seg.pct, 0);
-        const restPct = Math.max(0, 100 - topPctSum);
-
-        return (
-          <div
-            className="bys-popup-backdrop"
-            data-state={breakdownPopup.state}
-            onClick={() => setBreakdownOpen(false)}
-            role="presentation"
-          >
-            <div
-              className="bys-popup-dialog"
-              data-state={breakdownPopup.state}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Views (24h) Breakdown"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="bys-popup-header">
-                <div style={{ minWidth: 0 }}>
-                  <div className="bys-popup-title">Views (24h) Breakdown</div>
-                  <div className="bys-popup-sub mono">{breakdownSubtitle}</div>
-                </div>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  label="Close"
-                  icon={<X size={16} />}
-                  onClick={() => setBreakdownOpen(false)}
-                />
-              </div>
-
-              {breakdown.length > 0 && (
-                <div className="bys-breakdown-share-wrap" aria-hidden="true">
-                  <div className="bys-breakdown-share-strip">
-                    {topSegments.map((seg) => (
-                      <div
-                        key={seg.key}
-                        className="bys-breakdown-share-seg"
-                        style={{
-                          width: `${Math.max(seg.pct, 1.5)}%`,
-                          backgroundColor: seg.color,
-                        }}
-                      />
-                    ))}
-                    {restPct > 0.5 && (
-                      <div
-                        className="bys-breakdown-share-seg"
-                        style={{
-                          width: `${restPct}%`,
-                          backgroundColor: driverColors[3],
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="bys-popup-body">
-                {breakdown.length === 0 ? (
-                  <EmptyState isCompact title="No 24h views" />
-                ) : (
-                  <div className="bys-breakdown-cards">
-                    {breakdown.map((item, idx) => {
-                      const isYouTube = item.platform === 'youtube';
-                      const thumbSrc =
-                        item.thumbnail_url ||
-                        (isYouTube ? `https://i.ytimg.com/vi/${item.video_id}/hqdefault.jpg` : '');
-                      const barColor =
-                        idx < 3 ? driverColors[idx] : 'var(--color-border-emphasized)';
-                      const barWidth = Math.min(100, Math.max(item.share_pct, 2));
-                      return (
-                        <button
-                          key={item.video_id}
-                          type="button"
-                          className="bys-breakdown-card"
-                          onClick={() => {
-                            setBreakdownOpen(false);
-                            onSelectVideo(item.video_id);
-                          }}
-                        >
-                          <div className="bys-breakdown-card-row">
-                            {thumbSrc ? (
-                              <img src={thumbSrc} alt="" className="bys-breakdown-thumb" />
-                            ) : (
-                              <div className="bys-breakdown-thumb" aria-hidden="true" />
-                            )}
-                            <div className="bys-breakdown-card-info">
-                              <div className="bys-breakdown-card-title">{item.title}</div>
-                              <div className="bys-breakdown-card-date mono">
-                                {formatShortDate(item.published_at)}
-                              </div>
-                            </div>
-                            <div className="bys-breakdown-card-metrics">
-                              <div className="bys-breakdown-card-views mono bys-text-success">
-                                {formatSignedExact(item.views_gained_24h)}
-                              </div>
-                              <div className="bys-breakdown-card-pct mono">
-                                {formatPercent(item.share_pct, 1)}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="bys-breakdown-card-bar" aria-hidden="true">
-                            <span
-                              style={{
-                                width: `${barWidth}%`,
-                                backgroundColor: barColor,
-                              }}
-                            />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {kpiPopup.shouldRender && (
+        <KpiDetailPopup
+          activeId={activeKpiPopup ?? lastActiveKpiRef.current}
+          state={kpiPopup.state}
+          onClose={closeKpiPopup}
+          onSelectVideo={onSelectVideo}
+          data={data}
+          videos={videos}
+          monetizationData={monetizationData}
+          contentType={contentType}
+          breakoutThreshold={settingsQuery.data?.outlier_breakout_threshold ?? 1.8}
+          prefersReducedMotion={prefersReducedMotion}
+        />
+      )}
     </VStack>
   );
 };

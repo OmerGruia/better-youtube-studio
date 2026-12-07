@@ -19,6 +19,7 @@ import {
 import { Text } from '@astryxdesign/core/Text';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
+import { RollingNumber } from '../common/RollingNumber';
 import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
@@ -228,7 +229,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         width: pixel(96),
         renderCell: (row) => (
           <Text size="sm" weight="semibold" hasTabularNumbers>
-            {formatCompactNumber(row.views)}
+            <RollingNumber value={formatCompactNumber(row.views)} numericValue={row.views} />
           </Text>
         ),
       },
@@ -659,7 +660,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                     <div className="bys-video-card-metric">
                       <span className="bys-video-card-metric-label">Views</span>
                       <span className="bys-video-card-metric-val">
-                        {formatCompactNumber(v.views)}
+                        <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
                       </span>
                     </div>
                     <div className="bys-video-card-metric">

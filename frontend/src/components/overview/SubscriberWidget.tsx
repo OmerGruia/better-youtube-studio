@@ -15,6 +15,7 @@ import {
   RECHARTS_TOOLTIP_STYLE,
 } from '../../theme';
 import { formatCompactNumber, formatExactNumber, formatSignedCompact } from '../../utils/format';
+import { RollingNumber } from '../common/RollingNumber';
 
 interface SubscriberWidgetProps {
   totalSubscribers: number | null | undefined;
@@ -79,7 +80,12 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                 hasTabularNumbers
                 className={subsGained >= 0 ? 'bys-text-success' : 'bys-text-error'}
               >
-                {formatSignedCompact(subsGained)} ({rangeLabel})
+                <RollingNumber
+                  value={formatSignedCompact(subsGained)}
+                  numericValue={subsGained}
+                  resetKey={dateRange}
+                />{' '}
+                ({rangeLabel})
               </Text>
             </HStack>
           </HStack>
@@ -95,7 +101,11 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                 color: 'var(--color-text-primary)',
               }}
             >
-              {hasCount ? formatExactNumber(totalSubscribers) : '—'}
+              {hasCount ? (
+                <RollingNumber value={formatExactNumber(totalSubscribers)} numericValue={totalSubscribers} />
+              ) : (
+                '—'
+              )}
             </span>
             {avgPerDay !== null && hasCount && (
               <Text type="supporting" color="secondary" hasTabularNumbers>
@@ -117,7 +127,8 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = ({
                   Next milestone: <strong style={{ color: 'var(--color-text-primary)' }}>{formatCompactNumber(milestone.next)}</strong>
                 </Text>
                 <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {formatExactNumber(milestone.remaining)} left ({milestone.pct.toFixed(0)}%)
+                  <RollingNumber value={formatExactNumber(milestone.remaining)} numericValue={milestone.remaining} />{' '}
+                  left ({milestone.pct.toFixed(0)}%)
                 </Text>
               </HStack>
               <ProgressBar

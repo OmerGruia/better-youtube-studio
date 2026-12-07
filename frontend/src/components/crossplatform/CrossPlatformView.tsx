@@ -11,6 +11,7 @@ import { Trophy } from 'lucide-react';
 import type { CrossPlatformClip, CrossPlatformResponse, PlatformType } from '../../api/types';
 import { formatCompactNumber, formatPercent } from '../../utils/format';
 import { PlatformBadge, platformMeta } from '../common/PlatformBadge';
+import { RollingNumber } from '../common/RollingNumber';
 
 interface CrossPlatformViewProps {
   data?: CrossPlatformResponse;
@@ -157,7 +158,10 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
                   </Text>
                 </HStack>
                 <span className="bys-stat-value">
-                  {formatCompactNumber(item?.total_views ?? 0)}
+                  <RollingNumber
+                    value={formatCompactNumber(item?.total_views ?? 0)}
+                    numericValue={item?.total_views ?? 0}
+                  />
                 </span>
                 <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
                   {item

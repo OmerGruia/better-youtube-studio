@@ -207,21 +207,29 @@ export function useHeartComment() {
   });
 }
 
+export function invalidateDashboardDataQueries(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ['channels'] }),
+    qc.invalidateQueries({ queryKey: ['overview'] }),
+    qc.invalidateQueries({ queryKey: ['cross-platform'] }),
+    qc.invalidateQueries({ queryKey: ['monetization'] }),
+    qc.invalidateQueries({ queryKey: ['experiments'] }),
+    qc.invalidateQueries({ queryKey: ['videos'] }),
+    qc.invalidateQueries({ queryKey: ['video-detail'] }),
+    qc.invalidateQueries({ queryKey: ['queue-feed'] }),
+  ]);
+}
+
 export function useTriggerSync() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ channelId, tier }: { channelId?: string; tier?: 'manual' | 'live_pulse' | 'deep_studio' }) =>
       api.triggerSync(channelId, tier ?? 'manual'),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['sync-status'] });
-      qc.invalidateQueries({ queryKey: ['channels'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
-      qc.invalidateQueries({ queryKey: ['cross-platform'] });
-      qc.invalidateQueries({ queryKey: ['monetization'] });
-      qc.invalidateQueries({ queryKey: ['experiments'] });
-      qc.invalidateQueries({ queryKey: ['videos'] });
-      qc.invalidateQueries({ queryKey: ['video-detail'] });
-      qc.invalidateQueries({ queryKey: ['queue-feed'] });
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['sync-status'] }),
+        invalidateDashboardDataQueries(qc),
+      ]);
     },
   });
 }

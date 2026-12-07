@@ -39,6 +39,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import { RollingNumber } from '../common/RollingNumber';
 import {
   useComments,
   useDeleteVideoTag,
@@ -100,10 +101,12 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   const deleteTagMutation = useDeleteVideoTag(activeVideoId ?? '');
   const deepRefreshMutation = useMutation({
     mutationFn: (vid: string) => api.refreshVideoStudio(vid),
-    onSuccess: (_res, vid) => {
-      qc.invalidateQueries({ queryKey: ['video-detail', vid] });
-      qc.invalidateQueries({ queryKey: ['videos'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+    onSuccess: async (_res, vid) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['video-detail', vid] }),
+        qc.invalidateQueries({ queryKey: ['videos'] }),
+        qc.invalidateQueries({ queryKey: ['overview'] }),
+      ]);
       showToast({
         type: 'info',
         body: 'Deep Studio metrics refreshed.',
@@ -365,17 +368,37 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
                   <div className="bys-grid-4">
                     {[
-                      { label: '1h Views', value: formatCompactNumber(video.milestones.views_1h) },
-                      { label: '6h Views', value: formatCompactNumber(video.milestones.views_6h) },
-                      { label: '24h Views', value: formatCompactNumber(video.milestones.views_24h) },
-                      { label: '48h Views', value: formatCompactNumber(video.milestones.views_48h) },
+                      {
+                        label: '1h Views',
+                        value: formatCompactNumber(video.milestones.views_1h),
+                        numericValue: video.milestones.views_1h,
+                      },
+                      {
+                        label: '6h Views',
+                        value: formatCompactNumber(video.milestones.views_6h),
+                        numericValue: video.milestones.views_6h,
+                      },
+                      {
+                        label: '24h Views',
+                        value: formatCompactNumber(video.milestones.views_24h),
+                        numericValue: video.milestones.views_24h,
+                      },
+                      {
+                        label: '48h Views',
+                        value: formatCompactNumber(video.milestones.views_48h),
+                        numericValue: video.milestones.views_48h,
+                      },
                     ].map((m) => (
                       <div key={m.label} className="bys-metric-tile">
                         <Text type="supporting" color="secondary" size="xsm">
                           {m.label}
                         </Text>
                         <Text size="sm" weight="semibold" hasTabularNumbers>
-                          {m.value}
+                          <RollingNumber
+                            value={m.value}
+                            numericValue={m.numericValue}
+                            resetKey={video.video_id}
+                          />
                         </Text>
                       </div>
                     ))}
@@ -463,19 +486,75 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
                   <div className="bys-grid-4">
                     {[
-                      { label: 'Views', value: formatExactNumber(video.views) },
-                      { label: 'Watch Hours', value: formatCompactNumber(video.watch_time_hours), tooltip: METRIC_TOOLTIPS.watchHours },
-                      { label: 'Subs Gained', value: formatSignedExact(video.subs_gained), tooltip: METRIC_TOOLTIPS.subs },
-                      { label: 'VVSA', value: formatPercent(video.viewed_pct), tooltip: METRIC_TOOLTIPS.vvsa },
-                      { label: 'Swiped Away', value: formatPercent(video.swiped_away_pct), tooltip: METRIC_TOOLTIPS.swipedAway },
-                      { label: 'Retention', value: formatPercent(video.avg_pct_viewed), tooltip: METRIC_TOOLTIPS.avgPctViewed },
-                      { label: 'Loop %', value: formatPercent(video.loop_pct), tooltip: METRIC_TOOLTIPS.loopPct },
-                      { label: 'Impressions', value: formatCompactNumber(video.impressions), tooltip: METRIC_TOOLTIPS.impressions },
-                      { label: 'CTR', value: formatPercent(video.ctr_pct), tooltip: METRIC_TOOLTIPS.ctr },
-                      { label: 'AVD', value: formatDuration(video.avd_seconds), tooltip: METRIC_TOOLTIPS.avd },
-                      { label: 'Likes', value: formatExactNumber(video.likes) },
-                      { label: 'Comments', value: formatExactNumber(video.comments), tooltip: METRIC_TOOLTIPS.comments },
-                      { label: 'Likes / View', value: formatPercent(video.likes_per_view_pct), tooltip: METRIC_TOOLTIPS.likesPerView },
+                      { label: 'Views', value: formatExactNumber(video.views), numericValue: video.views },
+                      {
+                        label: 'Watch Hours',
+                        value: formatCompactNumber(video.watch_time_hours),
+                        numericValue: video.watch_time_hours,
+                        tooltip: METRIC_TOOLTIPS.watchHours,
+                      },
+                      {
+                        label: 'Subs Gained',
+                        value: formatSignedExact(video.subs_gained),
+                        numericValue: video.subs_gained,
+                        tooltip: METRIC_TOOLTIPS.subs,
+                      },
+                      {
+                        label: 'VVSA',
+                        value: formatPercent(video.viewed_pct),
+                        numericValue: video.viewed_pct,
+                        tooltip: METRIC_TOOLTIPS.vvsa,
+                      },
+                      {
+                        label: 'Swiped Away',
+                        value: formatPercent(video.swiped_away_pct),
+                        numericValue: video.swiped_away_pct,
+                        tooltip: METRIC_TOOLTIPS.swipedAway,
+                      },
+                      {
+                        label: 'Retention',
+                        value: formatPercent(video.avg_pct_viewed),
+                        numericValue: video.avg_pct_viewed,
+                        tooltip: METRIC_TOOLTIPS.avgPctViewed,
+                      },
+                      {
+                        label: 'Loop %',
+                        value: formatPercent(video.loop_pct),
+                        numericValue: video.loop_pct,
+                        tooltip: METRIC_TOOLTIPS.loopPct,
+                      },
+                      {
+                        label: 'Impressions',
+                        value: formatCompactNumber(video.impressions),
+                        numericValue: video.impressions,
+                        tooltip: METRIC_TOOLTIPS.impressions,
+                      },
+                      {
+                        label: 'CTR',
+                        value: formatPercent(video.ctr_pct),
+                        numericValue: video.ctr_pct,
+                        tooltip: METRIC_TOOLTIPS.ctr,
+                      },
+                      {
+                        label: 'AVD',
+                        value: formatDuration(video.avd_seconds),
+                        numericValue: video.avd_seconds,
+                        tooltip: METRIC_TOOLTIPS.avd,
+                        noRoll: true,
+                      },
+                      { label: 'Likes', value: formatExactNumber(video.likes), numericValue: video.likes },
+                      {
+                        label: 'Comments',
+                        value: formatExactNumber(video.comments),
+                        numericValue: video.comments,
+                        tooltip: METRIC_TOOLTIPS.comments,
+                      },
+                      {
+                        label: 'Likes / View',
+                        value: formatPercent(video.likes_per_view_pct),
+                        numericValue: video.likes_per_view_pct,
+                        tooltip: METRIC_TOOLTIPS.likesPerView,
+                      },
                     ].map((metric) => (
                       <div key={metric.label} className="bys-metric-tile">
                         {metric.tooltip ? (
@@ -493,7 +572,15 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                           </span>
                         )}
                         <Text size="sm" weight="semibold" hasTabularNumbers>
-                          {metric.value}
+                          {'noRoll' in metric && metric.noRoll ? (
+                            metric.value
+                          ) : (
+                            <RollingNumber
+                              value={metric.value}
+                              numericValue={metric.numericValue}
+                              resetKey={video.video_id}
+                            />
+                          )}
                         </Text>
                       </div>
                     ))}

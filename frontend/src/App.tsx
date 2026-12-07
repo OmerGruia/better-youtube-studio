@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -7,6 +7,7 @@ import type { ThemeMode } from '@astryxdesign/core/theme';
 import type { ContentFilter, DateRangeFilter, NavView, PlatformFilter } from './api/types';
 import { useIsMobile } from './hooks/useIsMobile';
 import {
+  invalidateDashboardDataQueries,
   useChannels,
   useComments,
   useCrossPlatform,
@@ -232,6 +233,16 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     channelsReady && activeView === 'overview',
   );
   const syncMutation = useTriggerSync();
+  const prevSyncedAtRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    const latest = syncStatusQuery.data?.last_synced_at;
+    const prev = prevSyncedAtRef.current;
+    prevSyncedAtRef.current = latest;
+    if (prev && latest && latest !== prev && !syncMutation.isPending) {
+      void invalidateDashboardDataQueries(queryClient);
+    }
+  }, [syncStatusQuery.data?.last_synced_at, syncMutation.isPending, queryClient]);
 
   const handleSyncNow = (channelIdOverride?: string) => {
     const targetId = channelIdOverride ?? effectiveChannelId;

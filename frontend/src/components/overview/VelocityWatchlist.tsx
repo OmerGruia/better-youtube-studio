@@ -15,6 +15,7 @@ import {
   formatShortTime,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { RollingNumber } from '../common/RollingNumber';
 import { InlineSparkline } from '../videos/InlineSparkline';
 
 interface VelocityWatchlistProps {
@@ -95,10 +96,20 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = ({
 
                     <div style={{ textAlign: 'right', minWidth: 64 }}>
                       <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                        {formatCompactNumber(v.views)}
+                        <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
                       </div>
                       <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                        {v.views_per_hour !== null ? `${formatCompactNumber(v.views_per_hour)}/h` : '—'}
+                        {v.views_per_hour !== null ? (
+                          <>
+                            <RollingNumber
+                              value={formatCompactNumber(v.views_per_hour)}
+                              numericValue={v.views_per_hour}
+                            />
+                            /h
+                          </>
+                        ) : (
+                          '—'
+                        )}
                       </div>
                     </div>
 

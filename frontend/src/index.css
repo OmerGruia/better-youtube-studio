@@ -171,6 +171,15 @@ body,
   }
 }
 
+@keyframes bys-digit-roll {
+  from {
+    transform: translateY(var(--bys-roll-from, 0%));
+  }
+  to {
+    transform: translateY(var(--bys-roll-to, 0%));
+  }
+}
+
 @keyframes bys-content-fade {
   from {
     opacity: 0;
@@ -267,6 +276,66 @@ body,
 
 .bys-kpi-tick {
   animation: bys-kpi-tick 200ms var(--ease-ios) backwards;
+}
+
+.bys-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bys-rolling-number {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.15em;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.bys-rolling-visual {
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bys-rolling-slot {
+  display: inline-flex;
+  align-items: flex-start;
+  height: 1.15em;
+  line-height: 1.15em;
+  overflow: clip;
+}
+
+.bys-rolling-track {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(var(--bys-roll-to, 0%));
+}
+
+.bys-rolling-track.is-rolling {
+  will-change: transform;
+  animation: bys-digit-roll var(--bys-roll-duration, 520ms) cubic-bezier(0.22, 1, 0.36, 1)
+    var(--bys-roll-delay, 0ms) both;
+}
+
+.bys-rolling-digit {
+  display: block;
+  height: 1.15em;
+  line-height: 1.15em;
+  flex-shrink: 0;
+}
+
+.bys-rolling-static {
+  display: inline-block;
+  height: 1.15em;
+  line-height: 1.15em;
 }
 
 .bys-content-fade {
@@ -1315,6 +1384,7 @@ body,
   .bys-glass-menu,
   .bys-quick-search-panel,
   .bys-kpi-tick,
+  .bys-rolling-track.is-rolling,
   .bys-content-fade,
   .bys-stagger > :nth-child(-n+5),
   .bys-sheet-backdrop,

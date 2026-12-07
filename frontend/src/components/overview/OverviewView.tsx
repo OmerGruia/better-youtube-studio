@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -43,6 +43,7 @@ import {
   useSaveOverviewLayout,
 } from '../../hooks/useDashboardData';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
+import { RollingNumber } from '../common/RollingNumber';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
@@ -156,13 +157,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }, [isMobile]);
   const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && !data);
-  const prevKpiValuesRef = useRef<Map<string, string>>(new Map());
-  const latestKpiValuesRef = useRef<Map<string, string>>(new Map());
-  useEffect(() => {
-    if (latestKpiValuesRef.current.size > 0) {
-      prevKpiValuesRef.current = new Map(latestKpiValuesRef.current);
-    }
-  });
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const heartMutation = useHeartComment();
@@ -320,6 +314,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_views',
       label: 'Views',
       value: formatCompactNumber(kpis?.total_views ?? 0),
+      numericValue: kpis?.total_views ?? 0,
       sub: `${kpis?.video_count ?? 0} videos in window`,
       tooltip: undefined,
     },
@@ -327,6 +322,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_views_24h',
       label: 'Views (24h)',
       value: formatCompactNumber(totalViews24h),
+      numericValue: totalViews24h,
       sub:
         breakdown.length > 0
           ? `${breakdown.length} video${breakdown.length === 1 ? '' : 's'}`
@@ -338,6 +334,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_watch_hours',
       label: 'Watch Hours',
       value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
+      numericValue: kpis?.total_watch_hours ?? 0,
       sub: 'Total watch time',
       tooltip: METRIC_TOOLTIPS.watchHours,
     },
@@ -345,6 +342,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_subs_gained',
       label: 'Subs Gained',
       value: formatSignedCompact(kpis?.total_subs_gained ?? 0),
+      numericValue: kpis?.total_subs_gained ?? 0,
       sub: 'Net new subscribers',
       tooltip: METRIC_TOOLTIPS.subs,
     },
@@ -352,6 +350,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_hook',
       label: isLong ? 'Avg CTR' : 'Avg VVSA',
       value: formatPercent(hookVal),
+      numericValue: hookVal ?? null,
       sub: isLong ? 'Impressions CTR' : 'Viewed vs swiped',
       tooltip: hookTooltip,
     },
@@ -359,6 +358,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_retention',
       label: 'Retention',
       value: formatPercent(kpis?.avg_pct_viewed),
+      numericValue: kpis?.avg_pct_viewed ?? null,
       sub:
         kpis?.avg_avd_seconds != null
           ? `Avg AVD ${formatDuration(kpis.avg_avd_seconds)}`
@@ -369,12 +369,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: 'kpi_metric_breakouts',
       label: 'Breakouts',
       value: String(kpis?.breakout_count ?? 0),
+      numericValue: kpis?.breakout_count ?? 0,
       sub: 'Above outlier median',
       tooltip: METRIC_TOOLTIPS.breakouts,
       accent: (kpis?.breakout_count ?? 0) > 0,
     },
   ];
-  latestKpiValuesRef.current = new Map(kpiCells.map((c) => [c.id, c.value]));
   const visibleKpiCells = kpiCells.filter((cell) => isVisible(cell.id));
   const showKpiStrip = isVisible('kpi_views') && visibleKpiCells.length > 0;
 
@@ -524,16 +524,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     isLead && <span className="bys-stat-tally-dot" aria-hidden="true" />
                   )}
                 </div>
-                <div
-                  key={`${cell.id}-${cell.value}`}
-                  className={
-                    prevKpiValuesRef.current.has(cell.id) &&
-                    prevKpiValuesRef.current.get(cell.id) !== cell.value
-                      ? 'bys-stat-value bys-kpi-tick'
-                      : 'bys-stat-value'
-                  }
-                >
-                  {cell.value}
+                <div className="bys-stat-value">
+                  <RollingNumber
+                    value={cell.value}
+                    numericValue={cell.numericValue}
+                    resetKey={`${contentType}|${dateRange}`}
+                  />
                 </div>
                 <div className="bys-stat-sub">{cell.sub}</div>
               </>
@@ -756,7 +752,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
                           <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                            {formatCompactNumber(v.views)}
+                            <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
                           </div>
                           <HStack gap={1} vAlign="center" hAlign="end">
                             {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
@@ -796,7 +792,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       Recent Comments
                     </Heading>
                     <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                      {formatCompactNumber(kpis?.total_comments ?? 0)} total
+                      <RollingNumber
+                        value={formatCompactNumber(kpis?.total_comments ?? 0)}
+                        numericValue={kpis?.total_comments ?? 0}
+                      />{' '}
+                      total
                       {unheartedCount > 0 ? ` · ${unheartedCount} unhearted` : ''}
                     </Text>
                   </VStack>

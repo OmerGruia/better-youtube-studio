@@ -11,6 +11,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import type { MonetizationResponse, YppChannelProgress } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
+import { RollingNumber } from '../common/RollingNumber';
 
 interface YppProgressWidgetProps {
   data?: MonetizationResponse;
@@ -97,14 +98,15 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
               Connect a YouTube channel to track YPP eligibility and RPM projections.
             </Text>
           ) : (
-            <VStack gap={3}>
+            <VStack key={active.channel_id} gap={3}>
               <VStack gap={1}>
                 <HStack hAlign="between" vAlign="center" gap={2}>
                   <Text size="sm" weight="medium">
                     Subscribers ({active.channel_name})
                   </Text>
                   <Text size="sm" weight="semibold" hasTabularNumbers>
-                    {active.subscribers.toLocaleString()} / {active.subscribers_target.toLocaleString()}
+                    <RollingNumber value={active.subscribers.toLocaleString()} numericValue={active.subscribers} /> /{' '}
+                    {active.subscribers_target.toLocaleString()}
                   </Text>
                 </HStack>
                 <ProgressBar
@@ -125,7 +127,11 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
                     Long-Form Watch Hours (365d)
                   </Text>
                   <Text size="sm" weight="semibold" hasTabularNumbers>
-                    {active.longform_watch_hours_365d.toLocaleString()}h / {active.watch_hours_target.toLocaleString()}h
+                    <RollingNumber
+                      value={active.longform_watch_hours_365d.toLocaleString()}
+                      numericValue={active.longform_watch_hours_365d}
+                    />
+                    h / {active.watch_hours_target.toLocaleString()}h
                   </Text>
                 </HStack>
                 <ProgressBar
@@ -146,7 +152,11 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
                     Shorts Views (90d · Alt Path)
                   </Text>
                   <Text size="sm" weight="semibold" hasTabularNumbers>
-                    {formatCompactNumber(active.shorts_views_90d)} / {formatCompactNumber(active.shorts_views_target)}
+                    <RollingNumber
+                      value={formatCompactNumber(active.shorts_views_90d)}
+                      numericValue={active.shorts_views_90d}
+                    />{' '}
+                    / {formatCompactNumber(active.shorts_views_target)}
                   </Text>
                 </HStack>
                 <ProgressBar
@@ -181,7 +191,11 @@ export const YppProgressWidget: React.FC<YppProgressWidgetProps> = ({ data, load
                   All-Platform 28d Reach
                 </Text>
                 <Text size="sm" weight="semibold" hasTabularNumbers>
-                  {formatCompactNumber(data?.combined_monthly_views_28d ?? 0)} / {formatCompactNumber(data?.sponsor_next_milestone_views ?? 500_000)}
+                  <RollingNumber
+                    value={formatCompactNumber(data?.combined_monthly_views_28d ?? 0)}
+                    numericValue={data?.combined_monthly_views_28d ?? 0}
+                  />{' '}
+                  / {formatCompactNumber(data?.sponsor_next_milestone_views ?? 500_000)}
                 </Text>
               </VStack>
             </HStack>

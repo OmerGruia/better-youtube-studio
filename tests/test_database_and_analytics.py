@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from backend.analytics import (
+    _compute_scoreboard_streak,
     _compute_video_performance_score,
     get_enriched_videos,
     get_experiments,
@@ -12,7 +13,7 @@ from backend.analytics import (
     get_video_detail,
 )
 from backend.database import Database
-from backend.models import VideoRowOut
+from backend.models import VideoPerformanceScoreOut, VideoRowOut
 
 
 def test_zero_demo_data_on_fresh_database(db: Database) -> None:
@@ -764,6 +765,105 @@ def test_video_performance_score_long_form_targets(db: Database) -> None:
     assert by_key["hook"].value_display == "7.2%"
     assert by_key["hold"].target_display == "≥40%"
     assert by_key["hold"].value_display == "48.0%"
+
+
+def _make_streak_video(
+    video_id: str,
+    *,
+    status: str = "scored",
+    score: float | None = 6.0,
+) -> VideoRowOut:
+    return VideoRowOut(
+        video_id=video_id,
+        channel_id="ch_streak",
+        channel_name="Streak Channel",
+        title=video_id,
+        content_type="short",
+        views=1000,
+        likes=10,
+        comments=1,
+        shares=0,
+        watch_time_hours=1.0,
+        subs_gained=1,
+        performance_score=VideoPerformanceScoreOut(
+            score=score,
+            status=status,  # type: ignore[arg-type]
+            verdict="Strong",
+            diagnostic="test",
+        ),
+    )
+
+
+def test_enriched_videos_populates_performance_score(db: Database) -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch_ps", "Perf Score Channel")
+    db.upsert_video(
+        video_id="ps_recent_early",
+        channel_id="ch_ps",
+        title="Brand New",
+        published_at=(now - timedelta(hours=1)).isoformat(),
+        content_type="short",
+        views=20,
+    )
+    db.upsert_video(
+        video_id="ps_scored",
+        channel_id="ch_ps",
+        title="Scored Video",
+        published_at=(now - timedelta(days=2)).isoformat(),
+        content_type="short",
+        views=4000,
+        viewed_pct=76.0,
+        avg_pct_viewed=92.0,
+    )
+
+    rows = get_enriched_videos(db, channel_id="ch_ps", date_range="28d", now=now)
+    by_id = {r.video_id: r for r in rows}
+    assert by_id["ps_recent_early"].performance_score is not None
+    assert by_id["ps_recent_early"].performance_score.status == "too_early"
+    assert by_id["ps_scored"].performance_score is not None
+    assert by_id["ps_scored"].performance_score.status == "scored"
+    assert by_id["ps_scored"].performance_score.score is not None
+
+
+def test_compute_scoreboard_streak_logic() -> None:
+    videos_newest_first = [
+        _make_streak_video("v_too_early", status="too_early", score=None),
+        _make_streak_video("v_hit_1", status="scored", score=7.8),
+        _make_streak_video("v_hit_2", status="scored", score=5.5),
+        _make_streak_video("v_break_low", status="scored", score=5.4),
+        _make_streak_video("v_old_hit_1", status="scored", score=8.1),
+        _make_streak_video("v_old_hit_2", status="scored", score=6.4),
+        _make_streak_video("v_old_hit_3", status="scored", score=5.9),
+        _make_streak_video("v_not_seeded", status="not_seeded", score=None),
+        _make_streak_video("v_oldest_hit", status="scored", score=7.0),
+    ]
+    streak = _compute_scoreboard_streak(videos_newest_first, threshold=5.5)
+    assert streak.current_streak == 2
+    assert streak.best_streak == 3
+    assert streak.threshold == 5.5
+
+
+def test_overview_scoreboard_streak_ignores_date_range_clipping(db: Database) -> None:
+    now = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch_ov_streak", "Overview Streak Channel")
+    # 2 hits within 7d + 2 hits older than 7d (10d and 14d ago)
+    for idx, days_ago in enumerate([1, 3, 10, 14]):
+        db.upsert_video(
+            video_id=f"ov_s_{idx}",
+            channel_id="ch_ov_streak",
+            title=f"Strong Video {idx}",
+            published_at=(now - timedelta(days=days_ago)).isoformat(),
+            content_type="short",
+            views=5000,
+            viewed_pct=78.0,
+            avg_pct_viewed=95.0,
+        )
+
+    ov_7d = get_overview(db, channel_id="ch_ov_streak", date_range="7d", now=now)
+    assert ov_7d.scoreboard_streak is not None
+    assert ov_7d.scoreboard_streak.current_streak == 4
+    assert ov_7d.scoreboard_streak.best_streak == 4
+
 
 
 

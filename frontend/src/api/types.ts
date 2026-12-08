@@ -107,6 +107,7 @@ export interface VideoRow {
   notes: string;
   source: string;
   last_synced_at: string | null;
+  performance_score?: VideoPerformanceScore | null;
 }
 
 export interface VideoScorePillar {
@@ -133,7 +134,6 @@ export interface VideoDetail extends VideoRow {
   velocity_curve: VelocityCurvePoint[];
   milestones: VelocityMilestones;
   channel_30d_median_views: number | null;
-  performance_score?: VideoPerformanceScore | null;
 }
 
 export interface PlatformSummary {
@@ -233,6 +233,12 @@ export interface Views24hBreakdownItem {
   share_pct: number;
 }
 
+export interface ScoreboardStreak {
+  current_streak: number;
+  best_streak: number;
+  threshold: number;
+}
+
 export interface OverviewResponse {
   kpis: KpiSummary;
   daily_trends: DailyTrendPoint[];
@@ -240,6 +246,7 @@ export interface OverviewResponse {
   top_performers: VideoRow[];
   views_24h_breakdown?: Views24hBreakdownItem[];
   videos?: VideoRow[] | null;
+  scoreboard_streak?: ScoreboardStreak | null;
 }
 
 export interface ExperimentVariant {

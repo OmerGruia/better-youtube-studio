@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -54,9 +53,10 @@ interface VideosTableViewProps {
 type VideoTableRow = VideoRow & Record<string, unknown>;
 
 function numCompare(a: number | null | undefined, b: number | null | undefined): number {
-  const va = a ?? -Infinity;
-  const vb = b ?? -Infinity;
-  return va - vb;
+  if (a == null && b == null) return 0;
+  if (a == null) return -1;
+  if (b == null) return 1;
+  return a - b;
 }
 
 export const VideosTableView: React.FC<VideosTableViewProps> = ({
@@ -85,17 +85,15 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
     }
     setPage(1);
   };
-  const [badgeFilter, setBadgeFilter] = useState<'all' | 'breakout' | 'flatlined'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [sortState, setSortState] = useState<TableSortState<string>>([
-    { sortKey: 'views', direction: 'descending' },
+    { sortKey: 'published_at', direction: 'descending' },
   ]);
 
   const filteredVideos = useMemo<VideoTableRow[]>(() => {
     const q = effectiveSearch.trim().toLowerCase();
     return videos.filter((v) => {
-      if (badgeFilter !== 'all' && v.status_badge !== badgeFilter) return false;
       if (!q) return true;
       const tagStr = Object.entries(v.tags)
         .map(([k, val]) => `${k}:${val}`)
@@ -108,7 +106,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         tagStr.includes(q)
       );
     }) as VideoTableRow[];
-  }, [videos, effectiveSearch, badgeFilter]);
+  }, [videos, effectiveSearch]);
 
   const { sortedData, sortConfig } = useTableSortableState<VideoTableRow>({
     data: filteredVideos,
@@ -123,6 +121,17 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         (a.published_at ? new Date(a.published_at).getTime() : 0) -
         (b.published_at ? new Date(b.published_at).getTime() : 0),
       views: (a, b) => a.views - b.views,
+      performance_score: (a, b) => {
+        const sa = a.performance_score?.score;
+        const sb = b.performance_score?.score;
+        const isAsc =
+          sortState[0]?.sortKey === 'performance_score' &&
+          sortState[0]?.direction === 'ascending';
+        if (sa == null && sb == null) return 0;
+        if (sa == null) return isAsc ? 1 : -1;
+        if (sb == null) return isAsc ? -1 : 1;
+        return sa - sb;
+      },
       outlier_score: (a, b) => numCompare(a.outlier_score, b.outlier_score),
       viewed_pct: (a, b) => numCompare(a.viewed_pct, b.viewed_pct),
       avg_pct_viewed: (a, b) => numCompare(a.avg_pct_viewed, b.avg_pct_viewed),
@@ -241,6 +250,52 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
             <RollingNumber value={formatCompactNumber(row.views)} numericValue={row.views} />
           </Text>
         ),
+      },
+      {
+        key: 'performance_score',
+        header: 'Score',
+        sortable: true,
+        align: 'end',
+        width: pixel(96),
+        renderCell: (row) => {
+          const ps = row.performance_score;
+          if (!ps) {
+            return (
+              <Text size="sm" color="secondary" hasTabularNumbers>
+                —
+              </Text>
+            );
+          }
+          if (ps.status === 'scored' && ps.score !== null) {
+            const cls =
+              ps.score >= 7.5
+                ? 'bys-text-success'
+                : ps.score >= 5.5
+                  ? 'bys-text-info'
+                  : ps.score >= 3.8
+                    ? 'bys-text-warning'
+                    : 'bys-text-error';
+            return (
+              <span title={`${ps.verdict}: ${ps.diagnostic}`}>
+                <Text
+                  size="sm"
+                  weight="semibold"
+                  hasTabularNumbers
+                  className={`mono ${cls}`}
+                >
+                  {ps.score.toFixed(1)}
+                </Text>
+              </span>
+            );
+          }
+          return (
+            <span title={ps.diagnostic} style={{ whiteSpace: 'nowrap' }}>
+              <Text size="xsm" color="secondary">
+                {ps.verdict}
+              </Text>
+            </span>
+          );
+        },
       },
       {
         key: 'sparkline_24h',
@@ -491,14 +546,12 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   useEffect(() => {
     const activeKey = sortState[0]?.sortKey;
     if (activeKey && !columns.some((c) => c.key === activeKey)) {
-      setSortState([{ sortKey: 'views', direction: 'descending' }]);
+      setSortState([{ sortKey: 'published_at', direction: 'descending' }]);
     }
   }, [columns, sortState]);
 
-  const breakoutCount = videos.filter((v) => v.status_badge === 'breakout').length;
-  const flatlinedCount = videos.filter((v) => v.status_badge === 'flatlined').length;
   const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize));
-  const activeSortKey = sortState[0]?.sortKey ?? 'views';
+  const activeSortKey = sortState[0]?.sortKey ?? 'published_at';
   const activeSortDir = sortState[0]?.direction ?? 'descending';
 
   const handleToggleMobileSort = (key: string) => {
@@ -514,9 +567,10 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
 
   if (isMobile) {
     const mobileSortOptions: Array<{ key: string; label: string }> = [
+      { key: 'published_at', label: 'Newest' },
+      { key: 'performance_score', label: 'Score' },
       { key: 'views', label: 'Views' },
       { key: 'outlier_score', label: 'Outlier' },
-      { key: 'published_at', label: 'Newest' },
       contentType === 'long_form'
         ? { key: 'ctr_pct', label: 'CTR' }
         : { key: 'viewed_pct', label: 'VVSA' },
@@ -538,40 +592,8 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
           />
         )}
 
-        {/* Horizontally scrollable status & sort chips */}
-        <div className="bys-mobile-chips-scroll" role="toolbar" aria-label="Filter and sort videos">
-          <button
-            type="button"
-            className={`bys-mobile-chip ${badgeFilter === 'all' ? 'is-active' : ''}`}
-            onClick={() => {
-              setBadgeFilter('all');
-              setPage(1);
-            }}
-          >
-            All ({videos.length})
-          </button>
-          <button
-            type="button"
-            className={`bys-mobile-chip ${badgeFilter === 'breakout' ? 'is-active' : ''}`}
-            onClick={() => {
-              setBadgeFilter('breakout');
-              setPage(1);
-            }}
-          >
-            Breakout ({breakoutCount})
-          </button>
-          <button
-            type="button"
-            className={`bys-mobile-chip ${badgeFilter === 'flatlined' ? 'is-active' : ''}`}
-            onClick={() => {
-              setBadgeFilter('flatlined');
-              setPage(1);
-            }}
-          >
-            Flatlined ({flatlinedCount})
-          </button>
-
-          <span className="bys-mobile-chip-divider" aria-hidden="true" />
+        {/* Horizontally scrollable sort chips */}
+        <div className="bys-mobile-chips-scroll" role="toolbar" aria-label="Sort videos">
 
           {mobileSortOptions.map((opt) => {
             const isActive = activeSortKey === opt.key;
@@ -655,6 +677,26 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                           {v.channel_name} · {pubDate}
                           {pubTime ? ` ${pubTime}` : ''}
                         </span>
+                        {v.performance_score?.status === 'scored' &&
+                        v.performance_score.score !== null ? (
+                          <span
+                            className={`bys-status-pill mono ${
+                              v.performance_score.score >= 7.5
+                                ? 'bys-text-success'
+                                : v.performance_score.score >= 5.5
+                                  ? 'bys-text-info'
+                                  : v.performance_score.score >= 3.8
+                                    ? 'bys-text-warning'
+                                    : 'bys-text-error'
+                            }`}
+                          >
+                            {v.performance_score.score.toFixed(1)} · {v.performance_score.verdict}
+                          </span>
+                        ) : v.performance_score ? (
+                          <span className="bys-status-pill">
+                            {v.performance_score.verdict}
+                          </span>
+                        ) : null}
                         {v.status_badge === 'breakout' && (
                           <span className="bys-status-pill is-breakout">
                             <StatusDot variant="success" label="Breakout" />
@@ -755,20 +797,6 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
           value={effectiveSearch}
           onChange={handleSearchChange}
         />
-
-        <SegmentedControl
-          label="Filter by performance status"
-          size="sm"
-          value={badgeFilter}
-          onChange={(val) => {
-            setBadgeFilter(val as 'all' | 'breakout' | 'flatlined');
-            setPage(1);
-          }}
-        >
-          <SegmentedControlItem value="all" label={`All (${videos.length})`} />
-          <SegmentedControlItem value="breakout" label={`Breakout (${breakoutCount})`} />
-          <SegmentedControlItem value="flatlined" label={`Flatlined (${flatlinedCount})`} />
-        </SegmentedControl>
       </div>
 
       {loading && videos.length === 0 ? (

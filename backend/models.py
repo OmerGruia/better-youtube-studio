@@ -129,6 +129,7 @@ class VideoRowOut(BaseModel):
     notes: str = ""
     source: str = "csv"
     last_synced_at: str | None = None
+    performance_score: VideoPerformanceScoreOut | None = None
 
 
 class VideoScorePillarOut(BaseModel):
@@ -155,7 +156,6 @@ class VideoDetailOut(VideoRowOut):
     velocity_curve: list[VelocityCurvePoint] = Field(default_factory=list)
     milestones: VelocityMilestones = Field(default_factory=VelocityMilestones)
     channel_30d_median_views: float | None = None
-    performance_score: VideoPerformanceScoreOut | None = None
 
 
 class VideoNotesUpdate(BaseModel):
@@ -276,6 +276,12 @@ class Views24hBreakdownItem(BaseModel):
     share_pct: float = 0.0
 
 
+class ScoreboardStreakOut(BaseModel):
+    current_streak: int = 0
+    best_streak: int = 0
+    threshold: float = 5.5
+
+
 class OverviewResponse(BaseModel):
     kpis: KpiSummary
     daily_trends: list[DailyTrendPoint] = Field(default_factory=list)
@@ -283,6 +289,7 @@ class OverviewResponse(BaseModel):
     top_performers: list[VideoRowOut] = Field(default_factory=list)
     views_24h_breakdown: list[Views24hBreakdownItem] = Field(default_factory=list)
     videos: list[VideoRowOut] | None = None
+    scoreboard_streak: ScoreboardStreakOut | None = None
 
 
 class ExperimentVariantOut(BaseModel):

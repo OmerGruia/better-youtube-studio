@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import re
 import statistics
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -26,6 +28,7 @@ from backend.models import (
     PlatformFilter,
     PlatformSummaryOut,
     PlatformType,
+    ScoreboardStreakOut,
     SparklinePoint,
     VelocityCurvePoint,
     VelocityMilestones,
@@ -173,7 +176,7 @@ def _load_snapshots_for_videos(
                 params.append(since_iso)
             rows = conn.execute(
                 f"""
-                SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
+                SELECT video_id, captured_at, source, views
                 FROM video_snapshots
                 WHERE {where_clause}
                 ORDER BY captured_at ASC, id ASC
@@ -181,7 +184,9 @@ def _load_snapshots_for_videos(
                 params,
             ).fetchall()
             for row in rows:
-                grouped.setdefault(row["video_id"], []).append(dict(row))
+                grouped.setdefault(row[0], []).append(
+                    {"captured_at": row[1], "source": row[2], "views": row[3]}
+                )
     return {vid: _clean_snapshot_series(items) for vid, items in grouped.items()}
 
 
@@ -196,7 +201,7 @@ def _load_recent_snapshots_for_videos(
         for vid in video_ids:
             rows = conn.execute(
                 """
-                SELECT video_id, captured_at, source, views, likes, comments, realtime_views_60m
+                SELECT captured_at, source, views
                 FROM video_snapshots
                 WHERE video_id = ?
                 ORDER BY captured_at DESC, id DESC
@@ -205,7 +210,10 @@ def _load_recent_snapshots_for_videos(
                 (vid, per_video_limit),
             ).fetchall()
             if rows:
-                items = [dict(row) for row in reversed(rows)]
+                items = [
+                    {"captured_at": row[0], "source": row[1], "views": row[2]}
+                    for row in reversed(rows)
+                ]
                 grouped[vid] = _clean_snapshot_series(items)
     return grouped
 
@@ -525,7 +533,7 @@ def get_enriched_videos(
         include_sparklines,
     )
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return list(cached)
 
@@ -606,8 +614,44 @@ def get_enriched_videos(
     else:
         snaps_24h = {}
 
-    results = [
-        _build_video_row_out(
+    min_views = _get_min_views_for_rate_metrics(db)
+    peers_by_channel_type: dict[tuple[str, str], list[Any]] = {}
+    for row in all_rows:
+        r_pub = parse_iso_dt(row.get("published_at"))
+        if min_pub_cutoff is not None and (r_pub is None or r_pub < min_pub_cutoff):
+            continue
+        r_age = (
+            round(max(0.0, (ref_now - r_pub).total_seconds() / 3600.0), 2)
+            if r_pub is not None
+            else None
+        )
+        ctype = row.get("content_type") or "long_form"
+        peers_by_channel_type.setdefault((row["channel_id"], ctype), []).append(
+            SimpleNamespace(
+                content_type=ctype,
+                published_at=row.get("published_at"),
+                published_dt=r_pub,
+                views=int(row.get("views") or 0),
+                age_hours=r_age,
+                ctr_pct=row.get("ctr_pct"),
+                viewed_pct=row.get("viewed_pct"),
+                avg_pct_viewed=row.get("avg_pct_viewed"),
+            )
+        )
+
+    precomputed_cohorts: dict[tuple[str, str], _PrecomputedFormatCohort] = {
+        key: _precompute_format_cohort(
+            peers,
+            is_long=(key[1] == "long_form"),
+            min_views=min_views,
+            now=ref_now,
+        )
+        for key, peers in peers_by_channel_type.items()
+    }
+
+    results: list[VideoRowOut] = []
+    for row in filtered:
+        row_out = _build_video_row_out(
             row,
             ref_now=ref_now,
             ch_type_medians=ch_type_medians,
@@ -619,8 +663,16 @@ def get_enriched_videos(
             tags=tags_map.get(row["video_id"], {}),
             include_sparkline=include_sparklines,
         )
-        for row in filtered
-    ]
+        cohort_key = (row_out.channel_id, row_out.content_type)
+        row_out.performance_score = _compute_video_performance_score(
+            row_out,
+            [],
+            min_views=min_views,
+            breakout_threshold=breakout_th,
+            now=ref_now,
+            precomputed_cohort=precomputed_cohorts.get(cohort_key),
+        )
+        results.append(row_out)
 
     if use_cache:
         db.cache_set(cache_key, results, expected_version=cache_ver)
@@ -689,6 +741,81 @@ def _normalize_pillar_weights(
     return {k: floored.get(k, 0) for k in raw_weights}
 
 
+@dataclass(frozen=True)
+class _PrecomputedFormatCohort:
+    cohort_size: int
+    reach_peers_sorted: list[float]
+    hook_peers_sorted: list[float]
+    hold_peers_sorted: list[float]
+
+
+def _cohort_percentile_score_sorted(value: float, sorted_peers: list[float]) -> float:
+    """Mid-rank percentile mapped to 0.0..10.0 using O(log n) binary search."""
+    n = len(sorted_peers)
+    if n == 0:
+        return 5.0
+    below = bisect_left(sorted_peers, value)
+    equal = bisect_right(sorted_peers, value) - below
+    return _clamp_score(((below + 0.5 * equal) / n) * 10.0)
+
+
+def _blend_pillar_score_sorted(
+    benchmark_score: float, value: float, sorted_peers: list[float]
+) -> float:
+    if len(sorted_peers) >= 3:
+        pct_score = _cohort_percentile_score_sorted(value, sorted_peers)
+        return round(_clamp_score(0.5 * benchmark_score + 0.5 * pct_score), 2)
+    return round(_clamp_score(benchmark_score), 2)
+
+
+def _precompute_format_cohort(
+    same_format: list[Any],
+    *,
+    is_long: bool,
+    min_views: int,
+    now: datetime,
+) -> _PrecomputedFormatCohort:
+    cutoff_90d = now - timedelta(days=90)
+    recent_90d = []
+    for v in same_format:
+        pub = getattr(v, "published_dt", None)
+        if pub is None and getattr(v, "published_at", None):
+            pub = parse_iso_dt(v.published_at)
+        if pub is not None and pub >= cutoff_90d:
+            recent_90d.append(v)
+    cohort = recent_90d if len(recent_90d) >= 3 else same_format
+
+    mature_reach = [
+        float(v.views)
+        for v in cohort
+        if v.views > 0 and (v.age_hours is None or v.age_hours >= 24.0)
+    ]
+    reach_peers = (
+        mature_reach
+        if len(mature_reach) >= 3
+        else [float(v.views) for v in cohort if v.views > 0]
+    )
+    hook_peers = [
+        float(v.ctr_pct if is_long else v.viewed_pct)
+        for v in cohort
+        if v.views >= min_views and (v.ctr_pct if is_long else v.viewed_pct) is not None
+    ]
+    hold_peers = [
+        float(v.avg_pct_viewed)
+        for v in cohort
+        if v.views >= min_views and v.avg_pct_viewed is not None
+    ]
+    reach_peers.sort()
+    hook_peers.sort()
+    hold_peers.sort()
+    return _PrecomputedFormatCohort(
+        cohort_size=len(cohort),
+        reach_peers_sorted=reach_peers,
+        hook_peers_sorted=hook_peers,
+        hold_peers_sorted=hold_peers,
+    )
+
+
 def _compute_video_performance_score(
     video: VideoRowOut,
     cohort_videos: list[VideoRowOut],
@@ -696,50 +823,40 @@ def _compute_video_performance_score(
     min_views: int = 100,
     breakout_threshold: float = 1.8,
     now: datetime,
+    precomputed_cohort: _PrecomputedFormatCohort | None = None,
 ) -> VideoPerformanceScoreOut:
-    same_format = [v for v in cohort_videos if v.content_type == video.content_type]
-    cutoff_90d = now - timedelta(days=90)
-    recent_90d = [
-        v
-        for v in same_format
-        if (pub := parse_iso_dt(v.published_at)) is not None and pub >= cutoff_90d
-    ]
-    cohort = recent_90d if len(recent_90d) >= 3 else same_format
-    cohort_size = len(cohort)
+    is_long = video.content_type == "long_form"
+    if precomputed_cohort is None:
+        same_format = [v for v in cohort_videos if v.content_type == video.content_type]
+        precomputed_cohort = _precompute_format_cohort(
+            same_format,
+            is_long=is_long,
+            min_views=min_views,
+            now=now,
+        )
+    cohort_size = precomputed_cohort.cohort_size
 
     # 1. Reach pillar
     reach_target_disp = f"≥{breakout_threshold:g}x"
     if video.outlier_score is not None:
         reach_bench = _reach_benchmark(video.outlier_score, breakout_threshold)
-        mature_reach_peers = [
-            float(v.views)
-            for v in cohort
-            if v.views > 0 and (v.age_hours is None or v.age_hours >= 24.0)
-        ]
-        reach_peers = (
-            mature_reach_peers
-            if len(mature_reach_peers) >= 3
-            else [float(v.views) for v in cohort if v.views > 0]
+        reach_score: float | None = _blend_pillar_score_sorted(
+            reach_bench, float(video.views), precomputed_cohort.reach_peers_sorted
         )
-        reach_score: float | None = _blend_pillar_score(reach_bench, float(video.views), reach_peers)
         reach_val_disp = f"{video.outlier_score:.1f}x"
     else:
         reach_score = None
         reach_val_disp = "—"
 
     # 2. Hook pillar
-    is_long = video.content_type == "long_form"
     hook_target = 6.0 if is_long else 65.0
     hook_target_disp = f"≥{hook_target:g}%"
     hook_val = video.ctr_pct if is_long else video.viewed_pct
     if hook_val is not None:
         hook_bench = _linear_target_benchmark(hook_val, hook_target)
-        hook_peers = [
-            float(v.ctr_pct if is_long else v.viewed_pct)  # type: ignore[arg-type]
-            for v in cohort
-            if v.views >= min_views and (v.ctr_pct if is_long else v.viewed_pct) is not None
-        ]
-        hook_score: float | None = _blend_pillar_score(hook_bench, float(hook_val), hook_peers)
+        hook_score: float | None = _blend_pillar_score_sorted(
+            hook_bench, float(hook_val), precomputed_cohort.hook_peers_sorted
+        )
         hook_val_disp = f"{hook_val:.1f}%"
     else:
         hook_score = None
@@ -751,12 +868,9 @@ def _compute_video_performance_score(
     hold_val = video.avg_pct_viewed
     if hold_val is not None:
         hold_bench = _linear_target_benchmark(hold_val, hold_target)
-        hold_peers = [
-            float(v.avg_pct_viewed)
-            for v in cohort
-            if v.views >= min_views and v.avg_pct_viewed is not None
-        ]
-        hold_score: float | None = _blend_pillar_score(hold_bench, float(hold_val), hold_peers)
+        hold_score: float | None = _blend_pillar_score_sorted(
+            hold_bench, float(hold_val), precomputed_cohort.hold_peers_sorted
+        )
         hold_val_disp = f"{hold_val:.1f}%"
     else:
         hold_score = None
@@ -867,7 +981,7 @@ def get_video_detail(
     cache_ver = db.data_version if use_cache else 0
     cache_key = ("get_video_detail", cache_ver, video_id)
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return cached
 
@@ -991,7 +1105,7 @@ def get_video_detail(
     )
 
     detail = VideoDetailOut(
-        **base.model_dump(),
+        **base.model_dump(exclude={"performance_score"}),
         description=row_dict.get("description"),
         velocity_curve=curve,
         milestones=milestones,
@@ -1178,6 +1292,38 @@ def _compute_views_last_24h(
     return total_24h
 
 
+def _compute_scoreboard_streak(
+    videos_newest_first: list[VideoRowOut],
+    threshold: float = 5.5,
+) -> ScoreboardStreakOut:
+    """Compute current and best consecutive Strong+ (score >= threshold) upload streaks."""
+    current_streak = 0
+    best_streak = 0
+    running = 0
+    current_broken = False
+
+    for v in videos_newest_first:
+        ps = v.performance_score
+        if ps is None or ps.status == "too_early" or (ps.status == "scored" and ps.score is None):
+            continue
+        is_hit = ps.status == "scored" and ps.score is not None and ps.score >= threshold
+        if is_hit:
+            running += 1
+            if not current_broken:
+                current_streak += 1
+            if running > best_streak:
+                best_streak = running
+        else:
+            current_broken = True
+            running = 0
+
+    return ScoreboardStreakOut(
+        current_streak=current_streak,
+        best_streak=best_streak,
+        threshold=threshold,
+    )
+
+
 def get_overview(
     db: Database,
     *,
@@ -1200,7 +1346,7 @@ def get_overview(
         include_videos,
     )
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return cached
 
@@ -1404,6 +1550,21 @@ def get_overview(
         reverse=True,
     )[:10]
 
+    streak_videos = (
+        videos
+        if date_range == "all"
+        else get_enriched_videos(
+            db,
+            channel_id=channel_id,
+            platform=platform,
+            content_type=content_type,
+            date_range="all",
+            include_sparklines=False,
+            now=now,
+        )
+    )
+    scoreboard_streak = _compute_scoreboard_streak(streak_videos)
+
     response = OverviewResponse(
         kpis=kpis,
         daily_trends=daily_trends,
@@ -1411,6 +1572,7 @@ def get_overview(
         top_performers=top_performers,
         views_24h_breakdown=views_24h_breakdown,
         videos=list(videos) if include_videos else None,
+        scoreboard_streak=scoreboard_streak,
     )
     if use_cache:
         db.cache_set(cache_key, response, expected_version=cache_ver)
@@ -1439,7 +1601,7 @@ def get_experiments(
         date_range,
     )
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return cached
 
@@ -1523,7 +1685,7 @@ def get_cross_platform_clips(
     cache_ver = db.data_version if use_cache else 0
     cache_key = ("get_cross_platform_clips", cache_ver, date_range)
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return cached
 
@@ -1639,7 +1801,7 @@ def get_monetization_progress(
     cache_ver = db.data_version if use_cache else 0
     cache_key = ("get_monetization_progress", cache_ver, channel_id)
     if use_cache:
-        cached = db.cache_get(cache_key, ttl_sec=30.0)
+        cached = db.cache_get(cache_key, ttl_sec=120.0)
         if cached is not None:
             return cached
 
@@ -1819,3 +1981,37 @@ def get_compilation_candidates(
         candidates=out,
         total_available=len(filtered),
     )
+
+
+def prewarm_overview_cache(db: Database) -> None:
+    """Warm default Overview + monetization cache entries so user requests hit memory."""
+    channels = db.list_channels()
+    if not channels:
+        return
+    settings = db.get_settings()
+    configured = str(settings.get("default_channel_id", "") or "").strip()
+    target_channels: list[str | None] = [None]
+    if configured and configured != "all" and any(c["id"] == configured for c in channels):
+        target_channels.insert(0, configured)
+    else:
+        default_ch = next(
+            (
+                c["id"]
+                for c in channels
+                if re.search(r"\b(main|default)\b", str(c.get("name") or ""), re.IGNORECASE)
+                or re.search(r"(main|default)", str(c.get("id") or ""), re.IGNORECASE)
+            ),
+            channels[0]["id"],
+        )
+        target_channels.insert(0, default_ch)
+
+    for cid in dict.fromkeys(target_channels):
+        get_overview(
+            db,
+            channel_id=cid,
+            platform="all",
+            content_type="all",
+            date_range="28d",
+            include_videos=True,
+        )
+        get_monetization_progress(db, channel_id=cid)

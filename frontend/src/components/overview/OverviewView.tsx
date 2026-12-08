@@ -73,6 +73,7 @@ const LazyKpiDetailPopup = lazy(() =>
 import { SubscriberWidget } from './SubscriberWidget';
 import { UploadPulseWidget } from './UploadPulseWidget';
 import { VelocityWatchlist } from './VelocityWatchlist';
+import { VideoScoreboardWidget } from './VideoScoreboardWidget';
 import { YppProgressWidget } from './YppProgressWidget';
 
 interface OverviewViewProps {
@@ -100,6 +101,7 @@ interface SectionSpec {
 const CURATED_SECTIONS: SectionSpec[] = [
   { id: 'kpi_views', label: 'Key Metrics Strip' },
   { id: 'chart_upload_pulse', label: 'Upload Pulse' },
+  { id: 'video_scoreboard', label: 'Video Scoreboard' },
   { id: 'subscribers', label: 'Subscribers & Milestone' },
   { id: 'ypp_progress', label: 'YPP & Monetization' },
   { id: 'chart_daily_views', label: 'Daily Views Trend' },
@@ -604,6 +606,17 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
           videos={videos}
           loading={videosLoading ?? loading}
           onSelectVideo={onSelectVideo}
+        />
+      )}
+
+      {/* 2b. Video Scoreboard */}
+      {isVisible('video_scoreboard') && (
+        <VideoScoreboardWidget
+          videos={videos}
+          streak={data?.scoreboard_streak}
+          loading={Boolean(videosLoading && videos.length === 0)}
+          onSelectVideo={onSelectVideo}
+          onPrefetchVideo={onPrefetchVideo}
         />
       )}
 

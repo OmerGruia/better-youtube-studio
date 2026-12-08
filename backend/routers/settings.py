@@ -20,6 +20,7 @@ DEFAULT_OVERVIEW_WIDGETS: list[dict] = [
     {"id": "subscribers", "size": "half", "height": "sm", "visible": True},
     {"id": "ypp_progress", "size": "half", "height": "md", "visible": True},
     {"id": "chart_upload_pulse", "size": "full", "height": "md", "visible": True},
+    {"id": "video_scoreboard", "size": "full", "height": "md", "visible": True},
     {"id": "kpi_views", "size": "compact", "height": "sm", "visible": True},
     {"id": "kpi_metric_views", "size": "compact", "height": "sm", "visible": True},
     {"id": "kpi_metric_views_24h", "size": "compact", "height": "sm", "visible": True},

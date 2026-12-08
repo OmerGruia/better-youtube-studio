@@ -2322,6 +2322,27 @@ class StudioSessionProvider(DataProvider):
                         except Exception:
                             pass
 
+                async def _wait_for_comments_capture(
+                    expected_min: int, max_wait_s: float = 25.0
+                ) -> None:
+                    deadline = asyncio.get_running_loop().time() + max_wait_s
+                    interstitial_checked = False
+                    while asyncio.get_running_loop().time() < deadline:
+                        cur_url = page.url.lower()
+                        if (
+                            "accounts.google.com" in cur_url
+                            or "servicelogin" in cur_url
+                            or "/signin" in cur_url
+                        ):
+                            raise SessionExpiredError("YouTube Studio session expired.")
+                        if len(captured) >= expected_min:
+                            await page.wait_for_timeout(1000)
+                            return
+                        if not interstitial_checked and (deadline - asyncio.get_running_loop().time()) < (max_wait_s - 3.0):
+                            interstitial_checked = True
+                            await self._dismiss_browser_interstitial_if_present(page)
+                        await page.wait_for_timeout(300)
+
                 page.on("response", _capture)
                 try:
                     if video_id:
@@ -2332,21 +2353,24 @@ class StudioSessionProvider(DataProvider):
                         target_url = "https://studio.youtube.com"
 
                     await page.goto(target_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-                    await page.wait_for_timeout(5200)
-                    await self._dismiss_browser_interstitial_if_present(page)
-                    cur = page.url.lower()
-                    if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
-                        raise SessionExpiredError("YouTube Studio session expired.")
+                    if video_id or (uc_cid and str(uc_cid).startswith("UC")):
+                        await _wait_for_comments_capture(1)
+                    else:
+                        await page.wait_for_timeout(5200)
+                        await self._dismiss_browser_interstitial_if_present(page)
+                        cur = page.url.lower()
+                        if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                            raise SessionExpiredError("YouTube Studio session expired.")
 
-                    if not video_id and not uc_cid:
                         m = re.search(r"/channel/(UC[a-zA-Z0-9_-]{10,})", page.url)
                         if m:
+                            before = len(captured)
                             await page.goto(
                                 f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter=%5B%5D",
                                 wait_until="domcontentloaded",
                                 timeout=self.timeout_ms,
                             )
-                            await page.wait_for_timeout(5200)
+                            await _wait_for_comments_capture(before + 1)
 
                     try:
                         final_url = page.url.lower()
@@ -2424,13 +2448,21 @@ class StudioSessionProvider(DataProvider):
                         raise RuntimeError("Missing video_id and youtube_channel_id to locate comment.")
 
                     await page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-                    await page.wait_for_timeout(5200)
-                    await self._dismiss_browser_interstitial_if_present(page)
-                    cur = page.url.lower()
-                    if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
-                        raise SessionExpiredError("YouTube Studio session expired.")
-
                     threads = page.locator("ytcp-comment-thread")
+                    deadline = asyncio.get_running_loop().time() + 25.0
+                    interstitial_checked = False
+                    while asyncio.get_running_loop().time() < deadline:
+                        cur = page.url.lower()
+                        if "accounts.google.com" in cur or "servicelogin" in cur or "/signin" in cur:
+                            raise SessionExpiredError("YouTube Studio session expired.")
+                        if await threads.count() > 0:
+                            await page.wait_for_timeout(800)
+                            break
+                        if not interstitial_checked and (deadline - asyncio.get_running_loop().time()) < 22.0:
+                            interstitial_checked = True
+                            await self._dismiss_browser_interstitial_if_present(page)
+                        await page.wait_for_timeout(300)
+
                     count = await threads.count()
                     exact_matches = []
                     fallback_matches = []
@@ -2513,13 +2545,57 @@ def extract_studio_comments(
                 return "".join(str(r.get("text", "")) for r in runs if isinstance(r, dict))
         return ""
 
-    def _walk(node: Any) -> None:
+    def _extract_video_id(cr: dict[str, Any]) -> str | None:
+        direct_vid = cr.get("videoId")
+        if isinstance(direct_vid, str) and direct_vid.strip():
+            return direct_vid.strip()
+
+        vt = cr.get("videoThumbnail")
+        if isinstance(vt, dict):
+            cvtr = vt.get("commentVideoThumbnailRenderer")
+            if isinstance(cvtr, dict):
+                cvtr_vid = cvtr.get("videoId")
+                if isinstance(cvtr_vid, str) and cvtr_vid.strip():
+                    return cvtr_vid.strip()
+                cvtr_thumbs = (cvtr.get("thumbnail") or {}).get("thumbnails") or []
+                if isinstance(cvtr_thumbs, list):
+                    for thumb in cvtr_thumbs:
+                        if isinstance(thumb, dict):
+                            m = re.search(
+                                r"/vi(?:_webp)?/([a-zA-Z0-9_-]{8,16})/",
+                                str(thumb.get("url") or ""),
+                            )
+                            if m:
+                                return m.group(1)
+
+            v_thumbs = vt.get("thumbnails") or []
+            if isinstance(v_thumbs, list):
+                for thumb in v_thumbs:
+                    if isinstance(thumb, dict):
+                        m = re.search(
+                            r"/vi(?:_webp)?/([a-zA-Z0-9_-]{8,16})/",
+                            str(thumb.get("url") or ""),
+                        )
+                        if m:
+                            return m.group(1)
+        return None
+
+    def _walk(node: Any, inherited_video_id: str | None = None) -> None:
         if isinstance(node, list):
             for item in node:
-                _walk(item)
+                _walk(item, inherited_video_id)
             return
         if not isinstance(node, dict):
             return
+
+        next_vid = inherited_video_id
+        if "commentThreadRenderer" in node and isinstance(node["commentThreadRenderer"], dict):
+            ctr = node["commentThreadRenderer"]
+            top_cr = (ctr.get("comment") or {}).get("commentRenderer")
+            if isinstance(top_cr, dict):
+                top_vid = _extract_video_id(top_cr)
+                if top_vid:
+                    next_vid = top_vid
 
         if "commentRenderer" in node and isinstance(node["commentRenderer"], dict):
             cr = node["commentRenderer"]
@@ -2542,15 +2618,8 @@ def extract_studio_comments(
                 ch_r = (cab.get("creatorHeart") or {}).get("creatorHeartRenderer") or {}
                 is_hearted = bool(ch_r.get("isHearted"))
 
-                # Detect video_id from videoThumbnail URL if not explicitly provided
-                vid = default_video_id
-                if not vid:
-                    v_thumbs = (cr.get("videoThumbnail") or {}).get("thumbnails") or []
-                    if isinstance(v_thumbs, list) and v_thumbs:
-                        t_url = str(v_thumbs[0].get("url") or "")
-                        m = re.search(r"/vi/([a-zA-Z0-9_-]{8,16})/", t_url)
-                        if m:
-                            vid = m.group(1)
+                # Detect video_id from commentRenderer, enclosing thread, or explicit default
+                vid = default_video_id or _extract_video_id(cr) or inherited_video_id
 
                 seen[cid] = {
                     "comment_id": cid,
@@ -2567,7 +2636,7 @@ def extract_studio_comments(
 
         for v in node.values():
             if isinstance(v, (dict, list)):
-                _walk(v)
+                _walk(v, next_vid)
 
     for payload in payloads:
         _walk(payload)

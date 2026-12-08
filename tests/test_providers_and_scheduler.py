@@ -375,6 +375,77 @@ def test_extract_studio_comments_parses_heart_and_video_id() -> None:
     assert c["is_hearted"] is True
 
 
+def test_extract_studio_comments_parses_nested_video_thumbnail_and_replies() -> None:
+    payload = {
+        "contents": {
+            "itemSectionRenderer": {
+                "contents": [
+                    {
+                        "commentThreadRenderer": {
+                            "comment": {
+                                "commentRenderer": {
+                                    "commentId": "UgxwTop1",
+                                    "authorText": {"simpleText": "@viewer1"},
+                                    "contentText": {"runs": [{"text": "Lost the race, won his aura"}]},
+                                    "publishedTimeText": {"simpleText": "27 minutes ago"},
+                                    "videoThumbnail": {
+                                        "commentVideoThumbnailRenderer": {
+                                            "videoId": "K0b7i-LALlE",
+                                            "thumbnail": {
+                                                "thumbnails": [
+                                                    {"url": "https://i.ytimg.com/vi_webp/K0b7i-LALlE/default.webp"}
+                                                ]
+                                            },
+                                        }
+                                    },
+                                }
+                            },
+                            "replies": {
+                                "commentRepliesRenderer": {
+                                    "contents": [
+                                        {
+                                            "commentRenderer": {
+                                                "commentId": "UgxwTop1.Reply1",
+                                                "authorText": {"simpleText": "@viewer2"},
+                                                "contentText": {"runs": [{"text": "fr"}]},
+                                                "publishedTimeText": {"simpleText": "10 minutes ago"},
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                        }
+                    },
+                    {
+                        "commentThreadRenderer": {
+                            "comment": {
+                                "commentRenderer": {
+                                    "commentId": "UgxwWebpOnly",
+                                    "authorText": {"simpleText": "@viewer3"},
+                                    "contentText": {"runs": [{"text": "nice"}]},
+                                    "videoThumbnail": {
+                                        "commentVideoThumbnailRenderer": {
+                                            "thumbnail": {
+                                                "thumbnails": [
+                                                    {"url": "https://i.ytimg.com/vi_webp/TbQOTDmmkrM/hqdefault.webp"}
+                                                ]
+                                            }
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                    },
+                ]
+            }
+        }
+    }
+    parsed = {c["comment_id"]: c for c in extract_studio_comments([payload], "studio-main")}
+    assert parsed["UgxwTop1"]["video_id"] == "K0b7i-LALlE"
+    assert parsed["UgxwTop1.Reply1"]["video_id"] == "K0b7i-LALlE"
+    assert parsed["UgxwWebpOnly"]["video_id"] == "TbQOTDmmkrM"
+
+
 def test_extract_scheduled_videos_from_studio_payload() -> None:
     payload = {
         "videos": [

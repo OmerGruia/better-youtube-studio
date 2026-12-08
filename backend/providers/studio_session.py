@@ -60,6 +60,9 @@ SAME_SITE_MAP = {
     "unspecified": "Lax",
 }
 
+# Disables YouTube Studio's default "Unresponded" comment filter so already-hearted comments are also returned.
+STUDIO_COMMENTS_ALL_FILTER = "%5B%7B%22isDisabled%22%3Afalse%2C%22isPinned%22%3Atrue%2C%22name%22%3A%22SORT_BY%22%2C%22value%22%3A%22SORT_BY_MOST_RELEVANT%22%7D%5D"
+
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", value.strip().lower()).strip("-")
@@ -2346,9 +2349,9 @@ class StudioSessionProvider(DataProvider):
                 page.on("response", _capture)
                 try:
                     if video_id:
-                        target_url = f"https://studio.youtube.com/video/{video_id}/comments/inbox"
+                        target_url = f"https://studio.youtube.com/video/{video_id}/comments/inbox?filter={STUDIO_COMMENTS_ALL_FILTER}"
                     elif uc_cid and str(uc_cid).startswith("UC"):
-                        target_url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter=%5B%5D"
+                        target_url = f"https://studio.youtube.com/channel/{uc_cid}/comments/inbox?filter={STUDIO_COMMENTS_ALL_FILTER}"
                     else:
                         target_url = "https://studio.youtube.com"
 
@@ -2366,7 +2369,7 @@ class StudioSessionProvider(DataProvider):
                         if m:
                             before = len(captured)
                             await page.goto(
-                                f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter=%5B%5D",
+                                f"https://studio.youtube.com/channel/{m.group(1)}/comments/inbox?filter={STUDIO_COMMENTS_ALL_FILTER}",
                                 wait_until="domcontentloaded",
                                 timeout=self.timeout_ms,
                             )

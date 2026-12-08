@@ -9,13 +9,14 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
+import { ExternalLink, Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
-import { useComments, useHeartComment, useSyncComments } from '../../hooks/useDashboardData';
+import { useComments, useSyncComments } from '../../hooks/useDashboardData';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
+import { getStudioCommentUrl } from '../../utils/studioLinks';
 
 interface CommentsViewProps {
   channelId: string;
@@ -47,8 +48,6 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       setSearch(val);
     }
   };
-  const [busyCommentIds, setBusyCommentIds] = useState<Set<string>>(() => new Set());
-  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const commentsQuery = useComments({
@@ -59,7 +58,6 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
     date_range: dateRange,
   });
   const syncMutation = useSyncComments();
-  const heartMutation = useHeartComment();
   const shouldFade = useLoadedFade(commentsQuery.isLoading && !commentsQuery.data);
 
   const comments = commentsQuery.data ?? [];
@@ -81,40 +79,6 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       { channel_id: channelId },
       {
         onError: (err) => setErrorMsg(err instanceof Error ? err.message : 'Failed to sync comments'),
-      },
-    );
-  };
-
-  const clearPoppedHeart = (commentId: string) => {
-    setPoppedHeartIds((prev) => {
-      if (!prev.has(commentId)) return prev;
-      const next = new Set(prev);
-      next.delete(commentId);
-      return next;
-    });
-  };
-
-  const handleToggleHeart = (commentId: string, nextHeart: boolean) => {
-    setErrorMsg(null);
-    if (nextHeart) {
-      setPoppedHeartIds((prev) => new Set(prev).add(commentId));
-    } else {
-      clearPoppedHeart(commentId);
-    }
-    setBusyCommentIds((prev) => new Set(prev).add(commentId));
-    heartMutation.mutate(
-      { commentId, heart: nextHeart },
-      {
-        onError: (err) => {
-          clearPoppedHeart(commentId);
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to update Creator Heart');
-        },
-        onSettled: () =>
-          setBusyCommentIds((prev) => {
-            const next = new Set(prev);
-            next.delete(commentId);
-            return next;
-          }),
       },
     );
   };
@@ -231,9 +195,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
       ) : (
         <Card padding={isMobile ? 3 : 5} className={shouldFade ? 'bys-content-fade' : undefined}>
           <div className="bys-list">
-            {filtered.map((c) => {
-              const isToggling = busyCommentIds.has(c.comment_id);
-              return (
+            {filtered.map((c) => (
                 <div key={c.comment_id} className="bys-list-row bys-comment-row" style={{ alignItems: 'flex-start' }}>
                   <HStack gap={3} vAlign="start" style={{ flex: 1, minWidth: 0 }}>
                     <Avatar
@@ -267,7 +229,7 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                         {c.text}
                       </Text>
 
-                      <HStack gap={3} vAlign="center">
+                      <HStack gap={3} vAlign="center" wrap="wrap">
                         <HStack gap={1} vAlign="center">
                           <ThumbsUp size={13} color="var(--color-icon-secondary)" />
                           <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
@@ -275,40 +237,30 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                           </Text>
                         </HStack>
 
-                        <div className="bys-comment-heart-wrap">
-                          <Button
-                            size="sm"
-                            variant={c.is_hearted ? 'secondary' : 'ghost'}
-                            isDisabled={isToggling}
-                            label={isToggling ? 'Updating…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                            tooltip={
-                              c.is_hearted
-                                ? 'Remove Creator Heart on YouTube'
-                                : 'Give Creator Heart on YouTube'
-                            }
-                            icon={
-                              <Heart
-                                size={13}
-                                strokeWidth={2}
-                                className={
-                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
-                                    ? 'bys-heart-pop'
-                                    : undefined
-                                }
-                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                                fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
-                              />
-                            }
-                            onClick={() => handleToggleHeart(c.comment_id, !c.is_hearted)}
-                          />
-                        </div>
+                        {c.is_hearted && (
+                          <HStack gap={1} vAlign="center">
+                            <Heart size={13} fill="var(--color-error)" color="var(--color-error)" />
+                            <Text type="supporting" color="secondary" size="xsm">
+                              Hearted
+                            </Text>
+                          </HStack>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          label="Open in Studio"
+                          tooltip="Open in YouTube Studio to heart or reply"
+                          icon={<ExternalLink size={13} />}
+                          href={getStudioCommentUrl(c.video_id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
                       </HStack>
                     </VStack>
                   </HStack>
                 </div>
-              );
-            })}
+            ))}
           </div>
         </Card>
       )}

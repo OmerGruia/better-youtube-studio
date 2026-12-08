@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar } from '@astryxdesign/core/Avatar';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -26,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowUpRight, Heart, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, Heart, SlidersHorizontal } from 'lucide-react';
 import type {
   CommentItem,
   ContentFilter,
@@ -38,7 +37,6 @@ import type {
   VideoRow,
 } from '../../api/types';
 import {
-  useHeartComment,
   useOverviewLayout,
   useSaveOverviewLayout,
   useSettings,
@@ -63,6 +61,7 @@ import {
   formatSignedCompact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { getStudioCommentUrl } from '../../utils/studioLinks';
 import { useMobileFilterSlot } from '../layout/MobileFilterSlotContext';
 import type { KpiPopupId } from './KpiDetailPopup';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
@@ -157,11 +156,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const settingsQuery = useSettings();
-  const heartMutation = useHeartComment();
 
-  const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
-  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
-  const [heartError, setHeartError] = useState<string | null>(null);
   const [activeKpiPopup, setActiveKpiPopup] = useState<KpiPopupId | null>(null);
   const lastActiveKpiRef = useRef<KpiPopupId | null>(null);
   const triggerElRef = useRef<HTMLElement | null>(null);
@@ -202,15 +197,6 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
       window.removeEventListener('bys:dismiss-overlays', onDismiss);
     };
   }, [activeKpiPopup]);
-
-  const clearPoppedHeart = (commentId: string) => {
-    setPoppedHeartIds((prev) => {
-      if (!prev.has(commentId)) return prev;
-      const next = new Set(prev);
-      next.delete(commentId);
-      return next;
-    });
-  };
 
   const visibilityMap = useMemo(() => {
     const saved = layoutQuery.data?.widgets ?? [];
@@ -864,16 +850,6 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                   <Button size="sm" variant="ghost" label="View all" onClick={onNavigateComments} />
                 </HStack>
 
-                {heartError && (
-                  <Banner
-                    status="error"
-                    role="alert"
-                    title={heartError}
-                    isDismissable
-                    onDismiss={() => setHeartError(null)}
-                  />
-                )}
-
                 {shownComments.length === 0 ? (
                   <EmptyState
                     isCompact
@@ -884,9 +860,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                   />
                 ) : (
                   <div className="bys-list">
-                    {shownComments.map((c) => {
-                      const busy = heartBusyIds.has(c.comment_id);
-                      return (
+                    {shownComments.map((c) => (
                         <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
                           <HStack gap={3} vAlign="start" style={{ minWidth: 0, flex: 1 }}>
                             <Avatar
@@ -919,58 +893,28 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                             </div>
                           </HStack>
 
-                          <IconButton
-                            size="sm"
-                            variant="ghost"
-                            isDisabled={busy}
-                            label={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
-                            tooltip={c.is_hearted ? 'Remove Creator Heart' : 'Give Creator Heart'}
-                            icon={
+                          <HStack gap={1.5} vAlign="center">
+                            {c.is_hearted && (
                               <Heart
-                                size={14}
-                                className={
-                                  c.is_hearted && poppedHeartIds.has(c.comment_id)
-                                    ? 'bys-heart-pop'
-                                    : undefined
-                                }
-                                onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                                fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                                size={13}
+                                fill="var(--color-error)"
+                                color="var(--color-error)"
+                                aria-label="Hearted"
                               />
-                            }
-                            onClick={() => {
-                              setHeartError(null);
-                              if (!c.is_hearted) {
-                                setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
-                              } else {
-                                clearPoppedHeart(c.comment_id);
-                              }
-                              setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
-                              heartMutation.mutate(
-                                { commentId: c.comment_id, heart: !c.is_hearted },
-                                {
-                                  onError: (err) => {
-                                    clearPoppedHeart(c.comment_id);
-                                    setHeartError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Failed to toggle Creator Heart.',
-                                    );
-                                  },
-                                  onSettled: () => {
-                                    setHeartBusyIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(c.comment_id);
-                                      return next;
-                                    });
-                                  },
-                                },
-                              );
-                            }}
-                          />
+                            )}
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              label="Open in YouTube Studio"
+                              tooltip="Open in YouTube Studio to heart or reply"
+                              icon={<ExternalLink size={14} />}
+                              href={getStudioCommentUrl(c.video_id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          </HStack>
                         </div>
-                      );
-                    })}
+                    ))}
                   </div>
                 )}
               </VStack>

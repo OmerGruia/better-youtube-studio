@@ -43,7 +43,6 @@ import { RollingNumber } from '../common/RollingNumber';
 import {
   useComments,
   useDeleteVideoTag,
-  useHeartComment,
   useSyncComments,
   useUpdateVideoNotes,
   useUpdateVideoTags,
@@ -66,6 +65,7 @@ import {
   toCompactThumbnailUrl,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
+import { getStudioCommentUrl } from '../../utils/studioLinks';
 
 interface VideoDetailDrawerProps {
   videoId: string | null;
@@ -124,18 +124,6 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   });
   const commentsQuery = useComments({ video_id: activeVideoId ?? undefined }, Boolean(activeVideoId));
   const syncCommentsMutation = useSyncComments();
-  const heartCommentMutation = useHeartComment();
-  const [heartBusyIds, setHeartBusyIds] = useState<Set<string>>(() => new Set());
-  const [poppedHeartIds, setPoppedHeartIds] = useState<Set<string>>(() => new Set());
-
-  const clearPoppedHeart = (commentId: string) => {
-    setPoppedHeartIds((prev) => {
-      if (!prev.has(commentId)) return prev;
-      const next = new Set(prev);
-      next.delete(commentId);
-      return next;
-    });
-  };
 
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
@@ -150,8 +138,6 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   useEffect(() => {
     setNewTagKey('');
     setNewTagValue('');
-    setHeartBusyIds(new Set());
-    setPoppedHeartIds(new Set());
     if (notesSavedTimerRef.current !== null) {
       window.clearTimeout(notesSavedTimerRef.current);
       notesSavedTimerRef.current = null;
@@ -815,9 +801,7 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     </Text>
                   ) : (
                     <div className="bys-list">
-                      {(commentsQuery.data ?? []).slice(0, 15).map((c) => {
-                        const toggling = heartBusyIds.has(c.comment_id);
-                        return (
+                      {(commentsQuery.data ?? []).slice(0, 15).map((c) => (
                           <div key={c.comment_id} className="bys-list-row" style={{ alignItems: 'flex-start' }}>
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <HStack gap={1.5} vAlign="center" style={{ marginBottom: 4 }}>
@@ -839,56 +823,29 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                               </Text>
                             </div>
                             {isYouTube && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                isDisabled={toggling}
-                                label={toggling ? '…' : c.is_hearted ? 'Hearted' : 'Heart'}
-                                icon={
+                              <HStack gap={1.5} vAlign="center">
+                                {c.is_hearted && (
                                   <Heart
                                     size={13}
-                                    className={
-                                      c.is_hearted && poppedHeartIds.has(c.comment_id)
-                                        ? 'bys-heart-pop'
-                                        : undefined
-                                    }
-                                    onAnimationEnd={() => clearPoppedHeart(c.comment_id)}
-                                    fill={c.is_hearted ? 'var(--color-error)' : 'none'}
-                                    color={c.is_hearted ? 'var(--color-error)' : 'var(--color-icon-secondary)'}
+                                    fill="var(--color-error)"
+                                    color="var(--color-error)"
+                                    aria-label="Hearted"
                                   />
-                                }
-                                onClick={() => {
-                                  if (!c.is_hearted) {
-                                    setPoppedHeartIds((prev) => new Set(prev).add(c.comment_id));
-                                  } else {
-                                    clearPoppedHeart(c.comment_id);
-                                  }
-                                  setHeartBusyIds((prev) => new Set(prev).add(c.comment_id));
-                                  heartCommentMutation.mutate(
-                                    { commentId: c.comment_id, heart: !c.is_hearted },
-                                    {
-                                      onError: (err) => {
-                                        clearPoppedHeart(c.comment_id);
-                                        showToast({
-                                          type: 'error',
-                                          body: err instanceof Error ? err.message : 'Could not update Creator Heart',
-                                          autoHideDuration: 5000,
-                                        });
-                                      },
-                                      onSettled: () =>
-                                        setHeartBusyIds((prev) => {
-                                          const next = new Set(prev);
-                                          next.delete(c.comment_id);
-                                          return next;
-                                        }),
-                                    },
-                                  );
-                                }}
-                              />
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  label="Studio"
+                                  tooltip="Open in YouTube Studio to heart or reply"
+                                  icon={<ExternalLink size={13} />}
+                                  href={getStudioCommentUrl(c.video_id?.trim() || video?.video_id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                />
+                              </HStack>
                             )}
                           </div>
-                        );
-                      })}
+                      ))}
                     </div>
                   )}
                 </div>

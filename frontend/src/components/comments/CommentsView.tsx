@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Avatar } from '@astryxdesign/core/Avatar';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Avatar,
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+  Text,
+  VStack,
+} from '../../ui';
 import { ExternalLink, Heart, MessageSquare, RefreshCw, ThumbsUp } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { useComments, useSyncComments } from '../../hooks/useDashboardData';

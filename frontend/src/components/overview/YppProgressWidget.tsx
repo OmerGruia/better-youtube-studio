@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Heading } from '@astryxdesign/core/Heading';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Badge,
+  Card,
+  Divider,
+  Heading,
+  HStack,
+  ProgressBar,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+  StatusDot,
+  Text,
+  VStack,
+} from '../../ui';
 import type { MonetizationResponse, YppChannelProgress } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
 import { RollingNumber } from '../common/RollingNumber';

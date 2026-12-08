@@ -16,9 +16,9 @@ async function readLocalText(relativePath: string): Promise<string> {
 }
 
 describe('Mobile Drawer, Popup & iOS Safe-Area Guard', () => {
-  it('every component rendering an Astryx Drawer provides a mobile bottom-sheet fallback', () => {
+  it('every component rendering a Drawer provides a mobile bottom-sheet fallback', () => {
     const drawerEntries = Object.entries(componentSources).filter(
-      ([, src]) => src.includes('@astryxdesign/core/Drawer') && src.includes('<Drawer'),
+      ([, src]) => /from\s+['"][^'"]*\/ui(?:\/overlays)?['"]/.test(src) && src.includes('<Drawer'),
     );
 
     expect(drawerEntries.length).toBeGreaterThan(0);
@@ -36,13 +36,16 @@ describe('Mobile Drawer, Popup & iOS Safe-Area Guard', () => {
 
   it('index.css enforces iOS safe-area insets for mobile drawers, bottom sheets, and popups', async () => {
     const indexCss = await readLocalText('./index.css');
+    const studioUiCss = await readLocalText('./styles/studio-ui.css');
 
     expect(indexCss).toMatch(
-      /--astryx-drawer-padding-block-start:\s*calc\([^)]*env\(safe-area-inset-top\)/,
+      /--bys-drawer-padding-block-start:\s*calc\([^)]*env\(safe-area-inset-top\)/,
     );
     expect(indexCss).toMatch(
-      /--astryx-drawer-padding-block-end:\s*calc\([^)]*env\(safe-area-inset-bottom\)/,
+      /--bys-drawer-padding-block-end:\s*calc\([^)]*env\(safe-area-inset-bottom\)/,
     );
+    expect(studioUiCss).toContain('var(--bys-drawer-padding-block-start');
+    expect(studioUiCss).toContain('var(--bys-drawer-padding-block-end');
     expect(indexCss).toMatch(
       /\.bys-bottom-sheet\s*\{[\s\S]*?max-height:\s*92dvh;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\);/,
     );

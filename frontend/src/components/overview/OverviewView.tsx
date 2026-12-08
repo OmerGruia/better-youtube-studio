@@ -1,34 +1,27 @@
-import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Avatar } from '@astryxdesign/core/Avatar';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  Avatar,
+  Button,
+  Card,
+  Divider,
+  EmptyState,
+  Heading,
+  HStack,
+  IconButton,
+  Popover,
+  Skeleton,
+  StatusDot,
+  Switch,
+  Text,
+  Tooltip,
+  VStack,
+} from '../../ui';
 import { ArrowUpRight, ExternalLink, Heart, SlidersHorizontal } from 'lucide-react';
 import type {
   CommentItem,
   ContentFilter,
+  DailyTrendPoint,
   DateRangeFilter,
   MonetizationResponse,
   OverviewResponse,
@@ -46,13 +39,8 @@ import { RollingNumber } from '../common/RollingNumber';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
+import { StudioAreaChart, StudioBarChart } from '../charts/CanvasCharts';
 import {
   formatCompactNumber,
   formatDuration,
@@ -140,19 +128,9 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   onNavigateComments,
   onNavigateQueue,
 }) => {
-  const viewsGradId = `bysViewsFill-${useId().replace(/:/g, '')}`;
   const isMobile = useIsMobile();
   const mobileFilterSlot = useMobileFilterSlot();
-  const prefersReducedMotion = usePrefersReducedMotion();
   const shouldFade = useLoadedFade(loading && !data);
-  const hasTrendCharts = Boolean(data) && (data?.daily_trends?.length ?? 0) > 0;
-  const [chartsMounted, setChartsMounted] = useState(false);
-
-  useEffect(() => {
-    if (chartsMounted || !hasTrendCharts) return;
-    const timer = window.setTimeout(() => setChartsMounted(true), 360);
-    return () => window.clearTimeout(timer);
-  }, [chartsMounted, hasTrendCharts]);
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const settingsQuery = useSettings();
@@ -648,47 +626,25 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                 {trends.length === 0 ? (
                   <EmptyState isCompact title="No data" />
                 ) : (
-                  <div style={{ width: '100%', height: 215, marginTop: 'auto', color: CHART_TOKENS.primaryFill }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id={viewsGradId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
-                            <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tickFormatter={(val) => formatCompactNumber(Number(val))}
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={46}
-                        />
-                        <RechartsTooltip
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          formatter={(value: number) => [formatCompactNumber(value), 'Views']}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="views"
-                          stroke={CHART_TOKENS.primaryStroke}
-                          strokeWidth={1.75}
-                          fill={`url(#${viewsGradId})`}
-                          isAnimationActive={!prefersReducedMotion && !chartsMounted}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                  <div style={{ width: '100%', height: 215, marginTop: 'auto' }}>
+                    <StudioAreaChart<DailyTrendPoint>
+                      data={trends}
+                      height={215}
+                      xKey="date"
+                      yKey="views"
+                      stroke={CHART_TOKENS.primaryStroke}
+                      fillColor={CHART_TOKENS.primaryFill}
+                      yTickFormatter={(val) => formatCompactNumber(val)}
+                      renderTooltip={(row) => (
+                        <div>
+                          <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                            {row.date}
+                          </div>
+                          <div className="tabular-nums">Views: {formatCompactNumber(row.views)}</div>
+                        </div>
+                      )}
+                      ariaLabel="Daily Views"
+                    />
                   </div>
                 )}
               </VStack>
@@ -711,40 +667,31 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                   <EmptyState isCompact title="No data" />
                 ) : (
                   <div style={{ width: '100%', height: 215, marginTop: 'auto' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={trends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                        <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tickFormatter={(val) => formatCompactNumber(Number(val))}
-                          tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={42}
-                        />
-                        <RechartsTooltip
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          cursor={{ fill: CHART_TOKENS.cursorFill }}
-                          formatter={(value: number) => [`${Number(value).toFixed(1)}h`, 'Watch Hours']}
-                        />
-                        <Bar
-                          dataKey="watch_time_hours"
-                          name="Watch Hours"
-                          fill={CHART_TOKENS.mutedBar}
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={!prefersReducedMotion && !chartsMounted}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <StudioBarChart<DailyTrendPoint>
+                      data={trends}
+                      height={215}
+                      xKey="date"
+                      yTickFormatter={(val) => formatCompactNumber(val)}
+                      series={[
+                        {
+                          dataKey: 'watch_time_hours',
+                          name: 'Watch Hours',
+                          color: CHART_TOKENS.mutedBar,
+                          radius: 3,
+                        },
+                      ]}
+                      renderTooltip={(row) => (
+                        <div>
+                          <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                            {row.date}
+                          </div>
+                          <div className="tabular-nums">
+                            Watch Hours: {Number(row.watch_time_hours).toFixed(1)}h
+                          </div>
+                        </div>
+                      )}
+                      ariaLabel="Daily Watch Hours"
+                    />
                   </div>
                 )}
               </VStack>
@@ -934,7 +881,6 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
             monetizationData={monetizationData}
             contentType={contentType}
             breakoutThreshold={settingsQuery.data?.outlier_breakout_threshold ?? 1.8}
-            prefersReducedMotion={prefersReducedMotion}
           />
         </Suspense>
       )}

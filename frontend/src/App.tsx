@@ -1,11 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { VStack } from '@astryxdesign/core/Stack';
-import { useToast } from '@astryxdesign/core/Toast';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+import { Banner, Button, Skeleton, useToast, VStack } from './ui';
+import type { ThemeMode } from './theme';
 import { api } from './api/client';
 import type {
   Channel,

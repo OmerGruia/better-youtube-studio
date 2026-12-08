@@ -1,34 +1,15 @@
-import React, { useEffect, useId, useMemo, useRef } from 'react';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { IconButton } from '@astryxdesign/core/IconButton';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { EmptyState, IconButton } from '../../ui';
 import { X } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type {
   ContentFilter,
+  DailyTrendPoint,
   MonetizationResponse,
   OverviewResponse,
   VideoRow,
 } from '../../api/types';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
+import { StudioAreaChart, StudioBarChart, StudioScatterChart } from '../charts/CanvasCharts';
 import {
   formatCompactNumber,
   formatDuration,
@@ -60,7 +41,6 @@ export interface KpiDetailPopupProps {
   monetizationData: MonetizationResponse | undefined;
   contentType: ContentFilter;
   breakoutThreshold?: number;
-  prefersReducedMotion: boolean;
 }
 
 export interface HookScatterPoint {
@@ -269,12 +249,6 @@ export function computeBreakoutDna(
   };
 }
 
-function extractScatterPayload<T>(node: unknown): T | null {
-  if (!node || typeof node !== 'object') return null;
-  const rec = node as { payload?: T };
-  return (rec.payload ?? node) as T;
-}
-
 export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
   activeId,
   state,
@@ -285,9 +259,7 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
   monetizationData,
   contentType,
   breakoutThreshold = 1.8,
-  prefersReducedMotion,
 }) => {
-  const viewsGradId = `bysPopupViewsFill-${useId().replace(/:/g, '')}`;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const kpis = data?.kpis;
   const trends = data?.daily_trends ?? [];
@@ -389,49 +361,25 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
         {trends.length === 0 ? (
           <EmptyState isCompact title="No daily views data" />
         ) : (
-          <div
-            className="bys-popup-chart-wrap"
-            style={{ height: 210, color: CHART_TOKENS.primaryFill }}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trends} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id={viewsGradId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="currentColor" stopOpacity={0.18} />
-                    <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(val) => formatCompactNumber(Number(val))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={46}
-                />
-                <RechartsTooltip
-                  contentStyle={RECHARTS_TOOLTIP_STYLE}
-                  itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                  labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                  formatter={(value: number) => [formatExactNumber(value), 'Views']}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="views"
-                  stroke={CHART_TOKENS.primaryStroke}
-                  strokeWidth={1.75}
-                  fill={`url(#${viewsGradId})`}
-                  isAnimationActive={!prefersReducedMotion}
-                  animationDuration={280}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="bys-popup-chart-wrap" style={{ height: 210 }}>
+            <StudioAreaChart<DailyTrendPoint>
+              data={trends}
+              height={210}
+              xKey="date"
+              yKey="views"
+              stroke={CHART_TOKENS.primaryStroke}
+              fillColor={CHART_TOKENS.primaryFill}
+              yTickFormatter={(val) => formatCompactNumber(val)}
+              renderTooltip={(row) => (
+                <div>
+                  <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                    {row.date}
+                  </div>
+                  <div className="tabular-nums">Views: {formatExactNumber(row.views)}</div>
+                </div>
+              )}
+              ariaLabel="Views breakdown"
+            />
           </div>
         )}
 
@@ -637,37 +585,31 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           <EmptyState isCompact title="No daily watch hours data" />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 210 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={trends} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(val) => formatCompactNumber(Number(val))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={42}
-                />
-                <RechartsTooltip
-                  cursor={{ fill: CHART_TOKENS.cursorFill }}
-                  contentStyle={RECHARTS_TOOLTIP_STYLE}
-                  itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                  labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                  formatter={(value: number) => [`${Number(value).toFixed(1)}h`, 'Watch Hours']}
-                />
-                <Bar
-                  dataKey="watch_time_hours"
-                  fill={CHART_TOKENS.mutedBar}
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={!prefersReducedMotion}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            <StudioBarChart<DailyTrendPoint>
+              data={trends}
+              height={210}
+              xKey="date"
+              yTickFormatter={(val) => formatCompactNumber(val)}
+              series={[
+                {
+                  dataKey: 'watch_time_hours',
+                  name: 'Watch Hours',
+                  color: CHART_TOKENS.mutedBar,
+                  radius: 3,
+                },
+              ]}
+              renderTooltip={(row) => (
+                <div>
+                  <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                    {row.date}
+                  </div>
+                  <div className="tabular-nums">
+                    Watch Hours: {Number(row.watch_time_hours).toFixed(1)}h
+                  </div>
+                </div>
+              )}
+              ariaLabel="Watch hours breakdown"
+            />
           </div>
         )}
       </>
@@ -744,44 +686,39 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           <EmptyState isCompact title="No daily subscriber data" />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 200 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={trends} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(val) => formatSignedCompact(Number(val))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={42}
-                />
-                <ReferenceLine y={0} stroke={CHART_TOKENS.axisStroke} />
-                <RechartsTooltip
-                  cursor={{ fill: CHART_TOKENS.cursorFill }}
-                  contentStyle={RECHARTS_TOOLTIP_STYLE}
-                  itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                  labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                  formatter={(value: number) => [formatSignedExact(value), 'Subs Gained']}
-                />
-                <Bar
-                  dataKey="subs_gained"
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={!prefersReducedMotion}
-                >
-                  {trends.map((entry) => (
-                    <Cell
-                      key={entry.date}
-                      fill={entry.subs_gained >= 0 ? CHART_TOKENS.success : CHART_TOKENS.error}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <StudioBarChart<DailyTrendPoint>
+              data={trends}
+              height={200}
+              xKey="date"
+              yTickFormatter={(val) => formatSignedCompact(val)}
+              series={[
+                {
+                  dataKey: 'subs_gained',
+                  name: 'Subs Gained',
+                  getBarColor: (entry) =>
+                    entry.subs_gained >= 0 ? CHART_TOKENS.success : CHART_TOKENS.error,
+                  radius: 3,
+                },
+              ]}
+              referenceLines={[
+                {
+                  axis: 'y',
+                  value: 0,
+                  stroke: CHART_TOKENS.axisStroke,
+                },
+              ]}
+              renderTooltip={(row) => (
+                <div>
+                  <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                    {row.date}
+                  </div>
+                  <div className="tabular-nums">
+                    Subs Gained: {formatSignedExact(row.subs_gained)}
+                  </div>
+                </div>
+              )}
+              ariaLabel="Subscribers gained breakdown"
+            />
           </div>
         )}
       </>
@@ -832,73 +769,38 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           <EmptyState isCompact title={`No qualified ${metricName} data`} />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 230 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 18, right: 14, left: 0, bottom: 4 }}>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} />
-                <XAxis
-                  type="number"
-                  dataKey="hookPct"
-                  domain={['auto', 'auto']}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="number"
-                  dataKey="views"
-                  tickFormatter={(v) => formatCompactNumber(Number(v))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={48}
-                />
-                <ReferenceLine
-                  x={target}
-                  ifOverflow="extendDomain"
-                  stroke={CHART_TOKENS.baselineStroke}
-                  strokeDasharray="4 4"
-                  label={{
-                    value: `Target ${target}%`,
-                    position: 'top',
-                    fill: CHART_TOKENS.axisTick,
-                    fontSize: 11,
-                  }}
-                />
-                <RechartsTooltip
-                  cursor={{ strokeDasharray: '3 3', stroke: CHART_TOKENS.gridStroke }}
-                  content={({ active, payload }) => {
-                    const pt = payload?.[0]?.payload as HookScatterPoint | undefined;
-                    if (!active || !pt) return null;
-                    return (
-                      <div className="bys-popup-tooltip" style={RECHARTS_TOOLTIP_STYLE}>
-                        <div className="bys-popup-tooltip-title">{pt.title}</div>
-                        <div className="bys-popup-tooltip-meta mono">
-                          {formatShortDate(pt.published_at)} · {metricName}{' '}
-                          {formatPercent(pt.hookPct)} · {formatCompactNumber(pt.views)} views
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-                <Scatter
-                  data={hookData.points}
-                  isAnimationActive={!prefersReducedMotion}
-                  cursor="pointer"
-                  onClick={(node) => {
-                    const pt = extractScatterPayload<HookScatterPoint>(node);
-                    if (pt?.video_id) openVideo(pt.video_id);
-                  }}
-                >
-                  {hookData.points.map((pt) => (
-                    <Cell
-                      key={pt.video_id}
-                      fill={statusColor(pt.status_badge, 'var(--color-info)')}
-                    />
-                  ))}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
+            <StudioScatterChart<HookScatterPoint>
+              data={hookData.points}
+              height={230}
+              xKey="hookPct"
+              yKey="views"
+              xTickFormatter={(v) => `${v}%`}
+              yTickFormatter={(v) => formatCompactNumber(v)}
+              getPointColor={(pt) => statusColor(pt.status_badge, 'var(--color-info)')}
+              referenceLines={[
+                {
+                  axis: 'x',
+                  value: target,
+                  extendDomain: true,
+                  stroke: CHART_TOKENS.baselineStroke,
+                  dash: [4, 4],
+                  label: `Target ${target}%`,
+                  labelColor: CHART_TOKENS.axisTick,
+                  labelPosition: 'top',
+                },
+              ]}
+              onPointClick={(pt) => openVideo(pt.video_id)}
+              renderTooltip={(pt) => (
+                <div className="bys-popup-tooltip">
+                  <div className="bys-popup-tooltip-title">{pt.title}</div>
+                  <div className="bys-popup-tooltip-meta mono">
+                    {formatShortDate(pt.published_at)} · {metricName}{' '}
+                    {formatPercent(pt.hookPct)} · {formatCompactNumber(pt.views)} views
+                  </div>
+                </div>
+              )}
+              ariaLabel={`${metricName} scatter`}
+            />
           </div>
         )}
       </>
@@ -948,72 +850,38 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           <EmptyState isCompact title="No qualified retention data" />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 230 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 12, right: 14, left: 0, bottom: 4 }}>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} />
-                <XAxis
-                  type="number"
-                  dataKey="duration_seconds"
-                  tickFormatter={(v) => formatAxisDuration(Number(v))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="number"
-                  dataKey="avg_pct_viewed"
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={44}
-                />
-                <ReferenceLine
-                  y={target}
-                  ifOverflow="extendDomain"
-                  stroke={CHART_TOKENS.baselineStroke}
-                  strokeDasharray="4 4"
-                  label={{
-                    value: `Target ${target}%`,
-                    position: 'insideTopRight',
-                    fill: CHART_TOKENS.axisTick,
-                    fontSize: 11,
-                  }}
-                />
-                <RechartsTooltip
-                  cursor={{ strokeDasharray: '3 3', stroke: CHART_TOKENS.gridStroke }}
-                  content={({ active, payload }) => {
-                    const pt = payload?.[0]?.payload as RetentionScatterPoint | undefined;
-                    if (!active || !pt) return null;
-                    return (
-                      <div className="bys-popup-tooltip" style={RECHARTS_TOOLTIP_STYLE}>
-                        <div className="bys-popup-tooltip-title">{pt.title}</div>
-                        <div className="bys-popup-tooltip-meta mono">
-                          {formatAxisDuration(pt.duration_seconds)} · APV{' '}
-                          {formatPercent(pt.avg_pct_viewed)} · AVD {formatDuration(pt.avd_seconds)}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-                <Scatter
-                  data={retData.points}
-                  isAnimationActive={!prefersReducedMotion}
-                  cursor="pointer"
-                  onClick={(node) => {
-                    const pt = extractScatterPayload<RetentionScatterPoint>(node);
-                    if (pt?.video_id) openVideo(pt.video_id);
-                  }}
-                >
-                  {retData.points.map((pt) => (
-                    <Cell
-                      key={pt.video_id}
-                      fill={statusColor(pt.status_badge, 'var(--color-info)')}
-                    />
-                  ))}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
+            <StudioScatterChart<RetentionScatterPoint>
+              data={retData.points}
+              height={230}
+              xKey="duration_seconds"
+              yKey="avg_pct_viewed"
+              xTickFormatter={(v) => formatAxisDuration(v)}
+              yTickFormatter={(v) => `${v}%`}
+              getPointColor={(pt) => statusColor(pt.status_badge, 'var(--color-info)')}
+              referenceLines={[
+                {
+                  axis: 'y',
+                  value: target,
+                  extendDomain: true,
+                  stroke: CHART_TOKENS.baselineStroke,
+                  dash: [4, 4],
+                  label: `Target ${target}%`,
+                  labelColor: CHART_TOKENS.axisTick,
+                  labelPosition: 'topRight',
+                },
+              ]}
+              onPointClick={(pt) => openVideo(pt.video_id)}
+              renderTooltip={(pt) => (
+                <div className="bys-popup-tooltip">
+                  <div className="bys-popup-tooltip-title">{pt.title}</div>
+                  <div className="bys-popup-tooltip-meta mono">
+                    {formatAxisDuration(pt.duration_seconds)} · APV{' '}
+                    {formatPercent(pt.avg_pct_viewed)} · AVD {formatDuration(pt.avd_seconds)}
+                  </div>
+                </div>
+              )}
+              ariaLabel="Retention scatter"
+            />
           </div>
         )}
       </>
@@ -1029,87 +897,51 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           <EmptyState isCompact title="No outlier score data" />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 195 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 10, right: 14, left: 0, bottom: 4 }}>
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} />
-                <XAxis
-                  type="number"
-                  dataKey="index"
-                  domain={outlierPoints.length <= 1 ? [-1, 1] : [0, outlierPoints.length - 1]}
-                  allowDecimals={false}
-                  tickFormatter={(idx) => outlierPoints[Number(idx)]?.shortDate ?? ''}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="number"
-                  dataKey="outlier_score"
-                  tickFormatter={(v) => `${v}x`}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={42}
-                />
-                <ReferenceLine
-                  y={1}
-                  ifOverflow="extendDomain"
-                  stroke={CHART_TOKENS.axisTick}
-                  strokeDasharray="4 4"
-                  label={{
-                    value: '1.0x median',
-                    position: 'insideTopRight',
-                    fill: CHART_TOKENS.axisTick,
-                    fontSize: 10,
-                  }}
-                />
-                <ReferenceLine
-                  y={breakoutThreshold}
-                  ifOverflow="extendDomain"
-                  stroke={CHART_TOKENS.success}
-                  strokeDasharray="4 4"
-                  label={{
-                    value: `${breakoutThreshold}x breakout`,
-                    position: 'insideTopRight',
-                    fill: CHART_TOKENS.successText,
-                    fontSize: 10,
-                  }}
-                />
-                <RechartsTooltip
-                  cursor={{ strokeDasharray: '3 3', stroke: CHART_TOKENS.gridStroke }}
-                  content={({ active, payload }) => {
-                    const pt = payload?.[0]?.payload as OutlierScatterPoint | undefined;
-                    if (!active || !pt) return null;
-                    return (
-                      <div className="bys-popup-tooltip" style={RECHARTS_TOOLTIP_STYLE}>
-                        <div className="bys-popup-tooltip-title">{pt.title}</div>
-                        <div className="bys-popup-tooltip-meta mono">
-                          {formatOutlier(pt.outlier_score)} · {formatCompactNumber(pt.views)} views
-                          {' · '}
-                          {formatShortDate(pt.published_at)}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-                <Scatter
-                  data={outlierPoints}
-                  isAnimationActive={!prefersReducedMotion}
-                  cursor="pointer"
-                  onClick={(node) => {
-                    const pt = extractScatterPayload<OutlierScatterPoint>(node);
-                    if (pt?.video_id) openVideo(pt.video_id);
-                  }}
-                >
-                  {outlierPoints.map((pt) => (
-                    <Cell
-                      key={pt.video_id}
-                      fill={statusColor(pt.status_badge, CHART_TOKENS.mutedBar)}
-                    />
-                  ))}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
+            <StudioScatterChart<OutlierScatterPoint>
+              data={outlierPoints}
+              height={195}
+              xKey="index"
+              yKey="outlier_score"
+              xDomain={outlierPoints.length <= 1 ? [-1, 1] : [0, outlierPoints.length - 1]}
+              allowXDecimals={false}
+              xTickFormatter={(idx) => outlierPoints[idx]?.shortDate ?? ''}
+              yTickFormatter={(v) => `${v}x`}
+              getPointColor={(pt) => statusColor(pt.status_badge, CHART_TOKENS.mutedBar)}
+              referenceLines={[
+                {
+                  axis: 'y',
+                  value: 1,
+                  extendDomain: true,
+                  stroke: CHART_TOKENS.axisTick,
+                  dash: [4, 4],
+                  label: '1.0x median',
+                  labelColor: CHART_TOKENS.axisTick,
+                  labelPosition: 'topRight',
+                },
+                {
+                  axis: 'y',
+                  value: breakoutThreshold,
+                  extendDomain: true,
+                  stroke: CHART_TOKENS.success,
+                  dash: [4, 4],
+                  label: `${breakoutThreshold}x breakout`,
+                  labelColor: CHART_TOKENS.successText,
+                  labelPosition: 'topRight',
+                },
+              ]}
+              onPointClick={(pt) => openVideo(pt.video_id)}
+              renderTooltip={(pt) => (
+                <div className="bys-popup-tooltip">
+                  <div className="bys-popup-tooltip-title">{pt.title}</div>
+                  <div className="bys-popup-tooltip-meta mono">
+                    {formatOutlier(pt.outlier_score)} · {formatCompactNumber(pt.views)} views
+                    {' · '}
+                    {formatShortDate(pt.published_at)}
+                  </div>
+                </div>
+              )}
+              ariaLabel="Outlier distribution scatter"
+            />
           </div>
         )}
 

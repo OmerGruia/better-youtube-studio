@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
+import os
 import sqlite3
+import stat
 import threading
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -15,6 +19,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.staticfiles import NotModifiedResponse
 from starlette.types import Scope
 
 try:
@@ -43,14 +49,87 @@ from backend.services.sync_service import SyncService
 logger = logging.getLogger(__name__)
 
 
-class ImmutableStaticFiles(StaticFiles):
-    """StaticFiles mount that attaches long-lived immutable caching on 200 responses."""
+def _preferred_encodings(headers: Headers) -> list[str]:
+    """Return accepted encodings ('br', 'gzip') ordered by descending q-value."""
+    weights: dict[str, float] = {}
+    for raw_val in headers.getlist("accept-encoding"):
+        for token in raw_val.split(","):
+            parts = [p.strip() for p in token.split(";") if p.strip()]
+            if not parts:
+                continue
+            enc = parts[0].lower()
+            q = 1.0
+            for param in parts[1:]:
+                if param.lower().startswith("q="):
+                    try:
+                        q = float(param[2:])
+                    except ValueError:
+                        q = 0.0
+            weights[enc] = q
+    candidates = [
+        (enc, weights[enc])
+        for enc in ("br", "gzip")
+        if weights.get(enc, 0.0) > 0.0
+    ]
+    # Sort by q descending, preferring 'br' over 'gzip' on equal q
+    candidates.sort(key=lambda item: (-item[1], 0 if item[0] == "br" else 1))
+    return [enc for enc, _ in candidates]
 
-    async def get_response(self, path: str, scope: Scope) -> Response:
-        resp = await super().get_response(path, scope)
-        if resp.status_code == 200:
-            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return resp
+
+class ImmutableStaticFiles(StaticFiles):
+    """StaticFiles mount serving pre-compressed .br/.gz sidecars with immutable caching."""
+
+    def file_response(
+        self,
+        full_path: os.PathLike[str] | str,
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        request_headers = Headers(scope=scope)
+        raw_path = os.fspath(full_path)
+        chosen_path: str = raw_path
+        chosen_stat = stat_result
+        chosen_encoding: str | None = None
+        media_type: str | None = None
+
+        if status_code == 200 and not raw_path.endswith((".br", ".gz")):
+            preferred = _preferred_encodings(request_headers)
+            if preferred:
+                base_dir = Path(self.directory).resolve() if self.directory else None
+                for enc in preferred:
+                    ext = ".br" if enc == "br" else ".gz"
+                    candidate = Path(f"{raw_path}{ext}")
+                    try:
+                        resolved = candidate.resolve(strict=True)
+                        if base_dir is not None and base_dir not in resolved.parents:
+                            continue
+                        cand_stat = os.stat(resolved)
+                        if not stat.S_ISREG(cand_stat.st_mode):
+                            continue
+                    except OSError:
+                        continue
+                    chosen_path = str(resolved)
+                    chosen_stat = cand_stat
+                    chosen_encoding = enc
+                    guessed, _ = mimetypes.guess_type(raw_path)
+                    media_type = guessed or "application/octet-stream"
+                    break
+
+        response = FileResponse(
+            chosen_path,
+            status_code=status_code,
+            stat_result=chosen_stat,
+            media_type=media_type,
+        )
+        if chosen_encoding is not None:
+            response.headers["Content-Encoding"] = chosen_encoding
+        if status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            response.headers["Vary"] = "Accept-Encoding"
+        if self.is_not_modified(response.headers, request_headers):
+            return NotModifiedResponse(response.headers)
+        return response
 
 
 def _is_public_static_asset(filename: str) -> bool:
@@ -61,37 +140,45 @@ def _is_public_static_asset(filename: str) -> bool:
     } or (filename.startswith("icon-") and filename.endswith(".png"))
 
 
-def _run_startup_compaction(db: Database, stop_event: threading.Event) -> None:
+def _run_startup_maintenance(
+    db: Database, stop_event: threading.Event, *, should_compact: bool
+) -> None:
     try:
-        summary = db.compact_snapshots()
-        logger.info("Startup snapshot compaction complete: %s", summary)
-        if stop_event.is_set():
-            return
-        with db._write_lock:
+        if should_compact:
+            summary = db.compact_snapshots()
+            logger.info("Startup snapshot compaction complete: %s", summary)
             if stop_event.is_set():
                 return
-            vacuum_conn: sqlite3.Connection | None = None
-            try:
-                vacuum_conn = sqlite3.connect(
-                    str(db.db_path),
-                    timeout=5.0,
-                    isolation_level=None,
-                    check_same_thread=False,
-                )
-                vacuum_conn.execute("PRAGMA busy_timeout = 5000;")
-                vacuum_conn.execute("VACUUM;")
-            except sqlite3.OperationalError as exc:
-                logger.warning("Startup VACUUM skipped due to lock/busy state: %s", exc)
-            finally:
-                if vacuum_conn is not None:
-                    try:
-                        vacuum_conn.close()
-                    except Exception:
-                        pass
+            with db._write_lock:
+                if stop_event.is_set():
+                    return
+                vacuum_conn: sqlite3.Connection | None = None
+                try:
+                    vacuum_conn = sqlite3.connect(
+                        str(db.db_path),
+                        timeout=5.0,
+                        isolation_level=None,
+                        check_same_thread=False,
+                    )
+                    vacuum_conn.execute("PRAGMA busy_timeout = 5000;")
+                    vacuum_conn.execute("VACUUM;")
+                except sqlite3.OperationalError as exc:
+                    logger.warning("Startup VACUUM skipped due to lock/busy state: %s", exc)
+                finally:
+                    if vacuum_conn is not None:
+                        try:
+                            vacuum_conn.close()
+                        except Exception:
+                            pass
+            if not stop_event.is_set():
+                db.update_settings({"snapshots_compacted_v2": "1"})
         if not stop_event.is_set():
-            db.update_settings({"snapshots_compacted_v1": "1"})
+            from backend.analytics import prewarm_overview_cache
+
+            prewarm_overview_cache(db)
+            logger.info("Startup overview cache prewarm complete.")
     except Exception as exc:
-        logger.warning("Startup snapshot compaction failed: %s", exc)
+        logger.warning("Startup maintenance failed: %s", exc)
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
@@ -125,19 +212,30 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         compaction_thread: threading.Thread | None = None
         if cfg.scheduler_enabled:
             scheduler.start()
-            if db.get_setting("snapshots_compacted_v1", "") != "1":
+            should_compact = False
+            if db.get_setting("snapshots_compacted_v2", "") != "1":
+                cutoff_48h = (
+                    datetime.now(timezone.utc) - timedelta(hours=48)
+                ).replace(microsecond=0).isoformat()
                 with db.connection() as conn:
                     snap_count = int(
                         conn.execute("SELECT COUNT(*) FROM video_snapshots").fetchone()[0]
                     )
-                if snap_count > 50_000:
-                    compaction_thread = threading.Thread(
-                        target=_run_startup_compaction,
-                        args=(db, stop_event),
-                        name="startup-snapshot-compaction",
-                        daemon=True,
+                    recent_count = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM video_snapshots WHERE captured_at >= ?",
+                            (cutoff_48h,),
+                        ).fetchone()[0]
                     )
-                    compaction_thread.start()
+                should_compact = snap_count > 50_000 or recent_count > 10_000
+            compaction_thread = threading.Thread(
+                target=_run_startup_maintenance,
+                args=(db, stop_event),
+                kwargs={"should_compact": should_compact},
+                name="startup-maintenance",
+                daemon=True,
+            )
+            compaction_thread.start()
         try:
             yield
         finally:
@@ -210,7 +308,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 and candidate.is_file()
                 and static_dir.resolve() in candidate.parents
             ):
-                if candidate == index_html.resolve():
+                if candidate == index_html.resolve() or candidate.name == "sw.js":
                     return FileResponse(
                         str(candidate), headers={"Cache-Control": "no-cache"}
                     )

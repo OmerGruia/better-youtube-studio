@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+import { Badge, SegmentedControl, SegmentedControlItem } from '../../ui';
+import type { ThemeMode } from '../../theme';
 import {
   BarChart3,
   CalendarClock,

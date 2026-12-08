@@ -1,8 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { Heading } from '@astryxdesign/core/Heading';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import { Card, Heading, HStack, Text, VStack } from '../../ui';
 import type { QueueItem } from '../../api/types';
 import { formatCountdown } from '../../utils/format';
 

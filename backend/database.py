@@ -116,9 +116,10 @@ CREATE TABLE IF NOT EXISTS video_snapshots (
     realtime_views_60m INTEGER
 );
 
-CREATE INDEX IF NOT EXISTS idx_snapshots_video_time_id_views
-    ON video_snapshots(video_id, captured_at DESC, id DESC, views);
+CREATE INDEX IF NOT EXISTS idx_snapshots_video_time_id_views_src
+    ON video_snapshots(video_id, captured_at DESC, id DESC, views, source);
 DROP INDEX IF EXISTS idx_snapshots_video_time;
+DROP INDEX IF EXISTS idx_snapshots_video_time_id_views;
 CREATE INDEX IF NOT EXISTS idx_snapshots_channel_time
     ON video_snapshots(channel_id, captured_at DESC);
 
@@ -1307,6 +1308,7 @@ class Database:
                     SELECT
                         id,
                         captured_at,
+                        substr(captured_at, 1, 14) || (CAST(substr(captured_at, 15, 2) AS INTEGER) / 30) AS bucket_30m,
                         views,
                         likes,
                         comments,
@@ -1314,6 +1316,8 @@ class Database:
                         source,
                         LAG(id) OVER w AS prev_id,
                         LEAD(id) OVER w AS next_id,
+                        LAG(substr(captured_at, 1, 14) || (CAST(substr(captured_at, 15, 2) AS INTEGER) / 30)) OVER w AS prev_bucket,
+                        LEAD(substr(captured_at, 1, 14) || (CAST(substr(captured_at, 15, 2) AS INTEGER) / 30)) OVER w AS next_bucket,
                         LAG(views) OVER w AS prev_views,
                         LEAD(views) OVER w AS next_views,
                         LAG(likes) OVER w AS prev_likes,
@@ -1330,7 +1334,10 @@ class Database:
                 DELETE FROM video_snapshots
                 WHERE id IN (
                     SELECT id FROM ranked
-                    WHERE captured_at < ?
+                    WHERE (
+                        captured_at < ?
+                        OR (bucket_30m IS prev_bucket AND bucket_30m IS next_bucket)
+                    )
                       AND prev_id IS NOT NULL
                       AND next_id IS NOT NULL
                       AND views IS prev_views AND views IS next_views

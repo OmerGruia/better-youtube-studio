@@ -1,24 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Code } from '@astryxdesign/core/Code';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { NumberInput } from '@astryxdesign/core/NumberInput';
-import { Selector, type SelectorOptionData } from '@astryxdesign/core/Selector';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Switch } from '@astryxdesign/core/Switch';
-import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import {
+  AlertDialog,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Code,
+  Divider,
+  EmptyState,
+  Heading,
+  HStack,
+  IconButton,
+  NumberInput,
+  pixel,
+  proportional,
+  Selector,
+  StatusDot,
+  Switch,
+  Table,
+  Text,
+  TextArea,
+  TextInput,
+  Tooltip,
+  VStack,
+  type SelectorOptionData,
+  type TableColumn,
+} from '../../ui';
 import { KeyRound, Plus, RefreshCw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';

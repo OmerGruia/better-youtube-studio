@@ -511,6 +511,12 @@ class SyncService:
                             )
                     except Exception as compact_exc:
                         logger.warning("Snapshot compaction skipped: %s", compact_exc)
+                try:
+                    from backend.analytics import prewarm_overview_cache
+
+                    await asyncio.to_thread(prewarm_overview_cache, self.db)
+                except Exception as warm_exc:
+                    logger.warning("Overview cache prewarm skipped: %s", warm_exc)
                 return results
             finally:
                 self._is_syncing = False

@@ -1,21 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import {
-  Table,
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
   pixel,
   proportional,
+  Skeleton,
+  StatusDot,
+  Table,
+  Text,
   useTablePagination,
   useTableSortable,
   useTableSortableState,
+  VStack,
   type TableColumn,
   type TableSortState,
-} from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+} from '../../ui';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { RollingNumber } from '../common/RollingNumber';

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from '@astryxdesign/core/Text';
+import { Text } from '../../ui';
 import type { SparklinePoint } from '../../api/types';
 import { CHART_TOKENS } from '../../theme';
 

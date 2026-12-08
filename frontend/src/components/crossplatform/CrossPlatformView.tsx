@@ -1,12 +1,18 @@
 import React, { useMemo } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
+  pixel,
+  proportional,
+  Skeleton,
+  Table,
+  Text,
+  VStack,
+  type TableColumn,
+} from '../../ui';
 import { Trophy } from 'lucide-react';
 import type { CrossPlatformClip, CrossPlatformResponse, PlatformType } from '../../api/types';
 import { formatCompactNumber, formatPercent } from '../../utils/format';

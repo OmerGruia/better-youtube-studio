@@ -1,11 +1,14 @@
 import React from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import {
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
+  StatusDot,
+  Text,
+  Tooltip,
+  VStack,
+} from '../../ui';
 import type { VideoRow } from '../../api/types';
 import {
   formatCompactNumber,

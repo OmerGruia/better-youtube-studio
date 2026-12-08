@@ -1,20 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { Heading } from '@astryxdesign/core/Heading';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import React from 'react';
+import { Card, Heading, HStack, ProgressBar, StatusDot, Text, VStack } from '../../ui';
 import type { DailyTrendPoint, DateRangeFilter } from '../../api/types';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
 import { formatCompactNumber, formatExactNumber, formatSignedCompact } from '../../utils/format';
+import { StudioBarChart } from '../charts/CanvasCharts';
 import { RollingNumber } from '../common/RollingNumber';
 
 interface SubscriberWidgetProps {
@@ -52,7 +41,6 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
   dateRange,
   trends = [],
 }) => {
-  const prefersReducedMotion = usePrefersReducedMotion();
   const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
   const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
   const rangeLabel = dateRange === 'all' ? 'all time' : dateRange;
@@ -60,13 +48,6 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
     dateRange === '7d' ? 7 : dateRange === '28d' ? 28 : dateRange === '90d' ? 90 : null;
   const avgPerDay = daysInRange !== null ? subsGained / daysInRange : null;
   const hasTrendBars = trends.some((t) => t.subs_gained !== 0);
-  const [hasMountedChart, setHasMountedChart] = useState(false);
-
-  useEffect(() => {
-    if (hasMountedChart || !hasTrendBars) return;
-    const timer = window.setTimeout(() => setHasMountedChart(true), 360);
-    return () => window.clearTimeout(timer);
-  }, [hasMountedChart, hasTrendBars]);
 
   return (
     <Card padding={5} height="100%">
@@ -154,28 +135,32 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
             <Text type="supporting" color="secondary" size="xsm">
               Daily net subscribers (last 28 points)
             </Text>
-            <div style={{ width: '100%', height: 64 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={trends.slice(-28)} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-                  <XAxis dataKey="date" hide />
-                  <Tooltip
-                    contentStyle={RECHARTS_TOOLTIP_STYLE}
-                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                    cursor={{ fill: CHART_TOKENS.cursorFill }}
-                    formatter={(val: number) => [val >= 0 ? `+${val}` : String(val), 'Subs']}
-                  />
-                  <Bar
-                    dataKey="subs_gained"
-                    fill={CHART_TOKENS.mutedBar}
-                    radius={[2, 2, 0, 0]}
-                    isAnimationActive={!prefersReducedMotion && !hasMountedChart}
-                    animationDuration={320}
-                    animationEasing="ease-out"
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <StudioBarChart<DailyTrendPoint>
+              data={trends.slice(-28)}
+              height={64}
+              xKey="date"
+              showXAxis={false}
+              showYAxis={false}
+              showGrid={false}
+              series={[
+                {
+                  dataKey: 'subs_gained',
+                  color: CHART_TOKENS.mutedBar,
+                  radius: 2,
+                },
+              ]}
+              renderTooltip={(row) => (
+                <div>
+                  <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                    {row.date}
+                  </div>
+                  <div className="tabular-nums">
+                    Subs: {row.subs_gained >= 0 ? `+${row.subs_gained}` : String(row.subs_gained)}
+                  </div>
+                </div>
+              )}
+              ariaLabel="Daily net subscribers"
+            />
           </VStack>
         )}
       </VStack>

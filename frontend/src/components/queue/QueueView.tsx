@@ -1,15 +1,21 @@
 import React, { useMemo } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Code } from '@astryxdesign/core/Code';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Banner,
+  Button,
+  Card,
+  Code,
+  EmptyState,
+  Heading,
+  HStack,
+  pixel,
+  proportional,
+  Skeleton,
+  StatusDot,
+  Table,
+  Text,
+  VStack,
+  type TableColumn,
+} from '../../ui';
 import { CalendarClock, Settings } from 'lucide-react';
 import type { QueueFeedResponse, QueueItem } from '../../api/types';
 import { QueueTimeline } from './QueueTimeline';

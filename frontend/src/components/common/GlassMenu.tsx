@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { StatusDot } from '../../ui';
 
 export interface GlassMenuOption {
   value: string;

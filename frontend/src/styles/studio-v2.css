@@ -1,5 +1,8 @@
-:root,
-[data-astryx-theme="neutral"] {
+:root { color-scheme: light dark; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+
+:root {
   /* Broadcast Console (studio-v2) semantic tokens */
   --taste-ground: light-dark(#f7f5f2, #0c0b0a);
   --taste-rail: light-dark(#efeae4, #13110f);
@@ -33,6 +36,12 @@
   --color-icon-primary: light-dark(#171412, #f5f1eb);
   --color-icon-secondary: light-dark(#6e665e, #8c847a);
   --color-icon-disabled: light-dark(#9c938a, #635d56);
+  --color-icon-info: var(--color-text-info);
+  --color-icon-success: var(--color-text-success);
+  --color-icon-warning: var(--color-text-warning);
+  --color-icon-error: var(--color-text-error);
+  --color-text-teal: var(--color-text-green);
+  --color-text-pink: var(--color-text-red);
 
   /* Hairlines & Overlays */
   --color-border: light-dark(rgba(23, 20, 18, 0.09), rgba(255, 240, 224, 0.09));
@@ -132,8 +141,7 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  :root,
-  [data-astryx-theme="neutral"] {
+  :root {
     --glass-bg: light-dark(rgba(255, 252, 248, 0.96), rgba(34, 30, 27, 0.96));
     --glass-bg-strong: light-dark(rgba(255, 252, 248, 0.96), rgba(34, 30, 27, 0.96));
   }
@@ -144,79 +152,79 @@
   color: var(--color-text-primary);
 }
 
-/* Descendant Astryx overrides */
-.astryx-app-shell-sidenav {
+/* Studio-v2 UI kit overrides */
+.st-shell-sidenav {
   background-color: var(--color-background-muted);
   border-inline-end: 1px solid var(--color-border);
 }
 
-.astryx-app-shell-header {
+.st-shell-header {
   border-bottom: 1px solid var(--color-border);
 }
 
-.astryx-side-nav-item[data-selected="selected"] {
+.st-sidenav-item[data-selected="selected"] {
   background-color: var(--color-accent-muted);
   color: var(--color-text-primary);
   font-weight: 500;
 }
 
-.astryx-segmented-control {
+.st-seg {
   background-color: var(--color-background-body);
   border: 1px solid var(--color-border);
 }
 
-.astryx-segmented-control-item {
+.st-seg-item {
   --color-text-secondary: var(--taste-ink-soft);
 }
 
-.astryx-segmented-control-item[data-selected="selected"] {
+.st-seg-item[data-selected="selected"] {
   color: var(--color-text-primary);
   font-weight: 500;
 }
 
-.astryx-item[data-selected="selected"] {
+.st-select-item[data-selected="selected"] {
   --color-text-secondary: var(--taste-ink-soft);
   background-color: var(--color-accent-muted);
   color: var(--color-text-primary);
 }
 
-.astryx-switch {
+.st-switch {
   --color-background-gray: light-dark(rgba(23, 20, 18, 0.2), rgba(255, 240, 224, 0.18));
 }
 
-.astryx-switch-thumb {
+.st-switch-thumb {
   background-color: light-dark(#ffffff, #d9d1c7);
 }
 
-.astryx-switch-thumb[data-checked="checked"] {
+.st-switch-thumb[data-checked="checked"] {
   background-color: var(--color-on-accent);
 }
 
-.astryx-badge[data-variant="warning"] {
+.st-badge[data-variant="warning"] {
   background-color: var(--color-background-yellow);
   border: 1px solid var(--color-border-yellow);
   color: var(--color-text-yellow);
 }
 
-.astryx-badge[data-variant="success"] {
+.st-badge[data-variant="success"] {
   background-color: var(--color-background-green);
   border: 1px solid var(--color-border-green);
   color: var(--color-text-green);
 }
 
-.astryx-badge[data-variant="error"] {
+.st-badge[data-variant="error"] {
   background-color: var(--color-background-red);
   border: 1px solid var(--color-border-red);
   color: var(--color-text-red);
 }
 
-.astryx-badge[data-variant="info"] {
+.st-badge[data-variant="info"] {
   background-color: var(--color-info-muted);
   border: 1px solid light-dark(rgba(104, 152, 216, 0.3), rgba(104, 152, 216, 0.32));
   color: var(--color-text-info);
 }
 
-.astryx-popover {
+.st-popover {
   --_popover-radius: 18px;
   --color-background-popover: transparent;
   background-color: var(--glass-bg-strong);
@@ -229,7 +237,7 @@
   overflow-x: hidden;
 }
 
-.bys-topbar-controls .astryx-segmented-control {
+.bys-topbar-controls .st-seg {
   --_segmented-control-radius: 9999px;
   height: 32px;
   min-height: 32px;
@@ -239,12 +247,12 @@
   box-shadow: inset 0 1px 0 var(--glass-specular);
 }
 
-.bys-topbar-controls .astryx-button {
+.bys-topbar-controls .st-btn {
   height: 32px;
   min-height: 32px;
 }
 
-.bys-topbar-controls .astryx-segmented-control-item[data-selected="selected"] {
+.bys-topbar-controls .st-seg-item[data-selected="selected"] {
   background-color: var(--glass-active-pill);
   border-radius: 9999px;
 }

@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppShell as AstryxAppShell } from '@astryxdesign/core/AppShell';
 import {
+  IconButton,
+  SegmentedControl,
+  SegmentedControlItem,
   SideNav,
   SideNavHeading,
   SideNavItem,
   SideNavSection,
-} from '@astryxdesign/core/SideNav';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+  StatusDot,
+  StudioAppShell,
+  Text,
+  VStack,
+} from '../../ui';
+import type { ThemeMode } from '../../theme';
 import {
   ArrowRight,
   BarChart3,
@@ -829,7 +830,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   }
 
   return (
-    <AstryxAppShell
+    <StudioAppShell
       height="fill"
       variant="wash"
       contentPadding={0}
@@ -838,6 +839,6 @@ export const AppShell: React.FC<AppShellProps> = ({
       sideNav={sideNav}
     >
       <div className="bys-page">{children}</div>
-    </AstryxAppShell>
+    </StudioAppShell>
   );
 };

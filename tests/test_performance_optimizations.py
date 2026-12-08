@@ -110,7 +110,7 @@ def test_covering_index_migration_and_connection_reuse(tmp_path: Path) -> None:
                 ).fetchall()
             }
             assert "idx_snapshots_video_time" not in indexes
-            assert "idx_snapshots_video_time_id_views" in indexes
+            assert "idx_snapshots_video_time_id_views_src" in indexes
             assert "idx_daily_metrics_vid_date_ch" in indexes
             assert c1.execute("PRAGMA temp_store;").fetchone()[0] == 2  # MEMORY
             assert c1.execute("PRAGMA cache_size;").fetchone()[0] == -8192
@@ -370,3 +370,119 @@ def test_compact_snapshots_and_historical_sync_integration(db: Database) -> None
     spy.assert_called_once()
     # Keep experiments callable cleanly
     assert get_experiments(db).variants == []
+
+
+def test_precompressed_brotli_and_sw_headers(temp_config: AppConfig) -> None:
+    import gzip
+
+    assets_dir = temp_config.static_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    (temp_config.static_dir / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+    (temp_config.static_dir / "sw.js").write_text("self.addEventListener('install', () => {});", encoding="utf-8")
+    raw_js = b"console.log('hello brotli');" * 40
+    (assets_dir / "app-abc123.js").write_bytes(raw_js)
+    (assets_dir / "app-abc123.js.br").write_bytes(b"precompressed-br-bytes")
+    (assets_dir / "app-abc123.js.gz").write_bytes(gzip.compress(raw_js))
+
+    app = create_app(temp_config)
+    with TestClient(app) as client:
+        # Pre-compressed Brotli served directly with JS media type, immutable cache, Vary, and ETag
+        r_br = client.get("/assets/app-abc123.js", headers={"Accept-Encoding": "gzip, br"})
+        assert r_br.status_code == 200
+        assert r_br.headers.get("content-encoding") == "br"
+        assert "immutable" in r_br.headers.get("cache-control", "")
+        assert r_br.headers.get("vary") == "Accept-Encoding"
+        assert "javascript" in r_br.headers.get("content-type", "")
+        etag_br = r_br.headers.get("etag")
+        assert etag_br
+
+        # Conditional GET returns 304 Not Modified while preserving Cache-Control & Vary
+        r_304 = client.get(
+            "/assets/app-abc123.js",
+            headers={"Accept-Encoding": "gzip, br", "If-None-Match": etag_br},
+        )
+        assert r_304.status_code == 304
+        assert "immutable" in r_304.headers.get("cache-control", "")
+        assert r_304.headers.get("vary") == "Accept-Encoding"
+
+        # Respects relative q-weights (gzip;q=1.0 > br;q=0.1)
+        r_q = client.get(
+            "/assets/app-abc123.js",
+            headers={"Accept-Encoding": "gzip;q=1.0, br;q=0.1"},
+        )
+        assert r_q.status_code == 200
+        assert r_q.headers.get("content-encoding") == "gzip"
+        assert r_q.content == raw_js
+
+        # Respects later q=0 override (br, br;q=0 -> must NOT serve br)
+        r_zero = client.get(
+            "/assets/app-abc123.js",
+            headers={"Accept-Encoding": "br, br;q=0, gzip"},
+        )
+        assert r_zero.status_code == 200
+        assert r_zero.headers.get("content-encoding") == "gzip"
+        assert r_zero.content == raw_js
+
+        # Non-GET/HEAD methods still rejected with 405
+        r_post = client.post("/assets/app-abc123.js", headers={"Accept-Encoding": "br"})
+        assert r_post.status_code == 405
+
+        # Overly long asset paths return 404 (never 500 ENAMETOOLONG)
+        r_long = client.get(f"/assets/{'x' * 300}.js", headers={"Accept-Encoding": "br"})
+        assert r_long.status_code == 404
+
+        # Service worker must never be immutably cached
+        r_sw = client.get("/sw.js")
+        assert r_sw.status_code == 200
+        assert r_sw.headers.get("cache-control") == "no-cache"
+
+
+def test_compact_snapshots_dedups_within_48h_same_30m_bucket(db: Database) -> None:
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)
+    db.upsert_channel("ch-recent", "Recent Channel")
+    db.upsert_video(
+        video_id="v_recent",
+        channel_id="ch-recent",
+        title="Recent Short",
+        published_at=(now - timedelta(hours=6)).isoformat(),
+        views=500,
+        record_snapshot=False,
+    )
+    base_2h = datetime(2026, 6, 15, 10, 0, tzinfo=timezone.utc)
+    with db.connection() as conn:
+        # 4 identical rows inside the same 10:00..10:29 bucket -> 2 middle rows deduped
+        for mins in (2, 8, 15, 24):
+            conn.execute(
+                "INSERT INTO video_snapshots (video_id, channel_id, captured_at, source, views) VALUES (?, ?, ?, ?, ?)",
+                ("v_recent", "ch-recent", (base_2h + timedelta(minutes=mins)).isoformat(), "studio_session", 500),
+            )
+        # Different 30m bucket (10:35) with same views -> kept as boundary
+        conn.execute(
+            "INSERT INTO video_snapshots (video_id, channel_id, captured_at, source, views) VALUES (?, ?, ?, ?, ?)",
+            ("v_recent", "ch-recent", (base_2h + timedelta(minutes=35)).isoformat(), "studio_session", 500),
+        )
+    summary = db.compact_snapshots(now=now)
+    assert summary["deduped"] == 2
+    remaining = [s["captured_at"] for s in db.get_video_snapshots("v_recent")]
+    assert (base_2h + timedelta(minutes=2)).isoformat() in remaining
+    assert (base_2h + timedelta(minutes=8)).isoformat() not in remaining
+    assert (base_2h + timedelta(minutes=15)).isoformat() not in remaining
+    assert (base_2h + timedelta(minutes=24)).isoformat() in remaining
+    assert (base_2h + timedelta(minutes=35)).isoformat() in remaining
+
+
+def test_prewarm_overview_cache_populates_cache(db: Database) -> None:
+    from backend.analytics import prewarm_overview_cache
+
+    db.upsert_channel("ch-main", "Main Channel")
+    db.upsert_video(
+        video_id="v1",
+        channel_id="ch-main",
+        title="Sample Short",
+        published_at=datetime.now(timezone.utc).isoformat(),
+        content_type="short",
+        views=500,
+    )
+    assert len(db._analytics_cache) == 0
+    prewarm_overview_cache(db)
+    assert len(db._analytics_cache) >= 2

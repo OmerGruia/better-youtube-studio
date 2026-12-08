@@ -1,5 +1,5 @@
 import React from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
+import { Badge } from '../../ui';
 import type { PlatformType } from '../../api/types';
 
 const PLATFORM_META: Record<

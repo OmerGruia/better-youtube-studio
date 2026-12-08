@@ -1,7 +1,23 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" style="color-scheme: dark">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        var m = localStorage.getItem('bys_theme_mode');
+        var r = document.documentElement;
+        if (m === 'light') {
+          r.setAttribute('data-theme', 'light');
+          r.style.colorScheme = 'light';
+        } else if (m === 'system') {
+          r.removeAttribute('data-theme');
+          r.style.colorScheme = 'light dark';
+        } else {
+          r.setAttribute('data-theme', 'dark');
+          r.style.colorScheme = 'dark';
+        }
+      } catch (e) {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

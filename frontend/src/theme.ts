@@ -1,5 +1,7 @@
+import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import type { ThemeMode } from '@astryxdesign/core/theme';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
 
 const THEME_STORAGE_KEY = 'bys_theme_mode';
 
@@ -31,8 +33,10 @@ export function useThemeMode() {
     const root = document.documentElement;
     if (mode === 'system') {
       root.removeAttribute('data-theme');
+      root.style.colorScheme = 'light dark';
     } else {
       root.setAttribute('data-theme', mode);
+      root.style.colorScheme = mode;
     }
 
     const syncThemeColor = () => {
@@ -63,7 +67,7 @@ export function useThemeMode() {
 }
 
 /**
- * Token-backed chart colors that automatically adapt to Astryx light/dark mode.
+ * Token-backed chart colors that automatically adapt to Studio-v2 light/dark mode.
  * Restrained monochrome primary series, with semantic accents reserved for signals.
  */
 export const CHART_TOKENS = {
@@ -89,22 +93,11 @@ export const CHART_TOKENS = {
   accent: 'var(--color-accent)',
 } as const;
 
-export const RECHARTS_TOOLTIP_STYLE: React.CSSProperties = {
+export const STUDIO_TOOLTIP_STYLE: React.CSSProperties = {
   backgroundColor: CHART_TOKENS.tooltipBg,
   border: `1px solid ${CHART_TOKENS.tooltipBorder}`,
   borderRadius: 'var(--radius-element)',
   color: CHART_TOKENS.tooltipText,
   fontSize: '12px',
   boxShadow: 'var(--shadow-med)',
-};
-
-export const RECHARTS_TOOLTIP_ITEM_STYLE: React.CSSProperties = {
-  color: CHART_TOKENS.tooltipText,
-  fontSize: '12px',
-};
-
-export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {
-  color: 'var(--color-text-secondary)',
-  fontWeight: 500,
-  marginBottom: '2px',
 };

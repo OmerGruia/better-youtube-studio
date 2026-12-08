@@ -1,27 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+  StatusDot,
+  Text,
+  VStack,
+} from '../../ui';
 import type { VideoRow } from '../../api/types';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import { CHART_TOKENS, RECHARTS_TOOLTIP_STYLE } from '../../theme';
+import { CHART_TOKENS } from '../../theme';
 import { formatCompactNumber, formatOutlier } from '../../utils/format';
+import { StudioBarChart, type ReferenceLineSpec } from '../charts/CanvasCharts';
 
 function getPointColor(point: ChartPoint): string {
   if (point.isThrottled) return CHART_TOKENS.error;
@@ -72,9 +65,7 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = React.memo(({
   loading = false,
   onSelectVideo,
 }) => {
-  const prefersReducedMotion = usePrefersReducedMotion();
   const [limit, setLimit] = useState<number>(30);
-  const [hasMountedChart, setHasMountedChart] = useState(false);
 
   const { points, labelByVideoId, throttleCliffKey, throttledCount, normalAvg } = useMemo(() => {
     const dated = videos
@@ -140,49 +131,60 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = React.memo(({
     };
   }, [videos, limit]);
 
-  useEffect(() => {
-    if (hasMountedChart || points.length === 0) return;
-    const timer = window.setTimeout(() => setHasMountedChart(true), 360);
-    return () => window.clearTimeout(timer);
-  }, [hasMountedChart, points.length]);
-
   const renderTooltip = useCallback(
-    ({ active, payload }: { active?: boolean; payload?: ReadonlyArray<{ payload?: ChartPoint }> }) => {
-      if (!active || !payload || payload.length === 0) return null;
-      const p = payload[0]?.payload;
-      if (!p) return null;
-      return (
+    (p: ChartPoint) => (
+      <div style={{ maxWidth: 260 }}>
+        <div style={{ fontWeight: 500, marginBottom: 2 }}>{p.title}</div>
         <div
           style={{
-            ...RECHARTS_TOOLTIP_STYLE,
-            padding: '10px 12px',
-            maxWidth: 260,
+            color: 'var(--color-text-secondary)',
+            fontSize: 11,
+            marginBottom: 8,
           }}
         >
-          <div style={{ fontWeight: 500, marginBottom: 2 }}>{p.title}</div>
-          <div
-            style={{
-              color: 'var(--color-text-secondary)',
-              fontSize: 11,
-              marginBottom: 8,
-            }}
-          >
-            {formatFullTimestamp(p.published_at)}
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-            <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
-            <span
-              className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
-              style={{ fontWeight: 500 }}
-            >
-              {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
-            </span>
-          </div>
+          {formatFullTimestamp(p.published_at)}
         </div>
-      );
-    },
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+          <span style={{ color: 'var(--color-text-secondary)' }}>Views</span>
+          <span
+            className={`tabular-nums ${p.isThrottled ? 'bys-text-error' : ''}`}
+            style={{ fontWeight: 500 }}
+          >
+            {p.views.toLocaleString()} ({formatOutlier(p.outlier_score)})
+          </span>
+        </div>
+      </div>
+    ),
     [],
   );
+
+  const referenceLines = useMemo<ReferenceLineSpec[]>(() => {
+    const refs: ReferenceLineSpec[] = [];
+    if (throttleCliffKey) {
+      refs.push({
+        axis: 'x',
+        value: throttleCliffKey,
+        stroke: CHART_TOKENS.error,
+        strokeWidth: 1.5,
+        dash: [4, 3],
+        label: 'Throttle cliff',
+        labelColor: CHART_TOKENS.errorText,
+        labelPosition: 'topRight',
+      });
+    }
+    if (normalAvg > 0) {
+      refs.push({
+        axis: 'y',
+        value: normalAvg,
+        stroke: CHART_TOKENS.baselineStroke,
+        dash: [4, 3],
+        label: `${formatCompactNumber(normalAvg)} avg`,
+        labelColor: CHART_TOKENS.warningText,
+        labelPosition: 'bottomLeft',
+      });
+    }
+    return refs;
+  }, [throttleCliffKey, normalAvg]);
 
   if (loading && videos.length === 0) {
     return (
@@ -259,85 +261,26 @@ export const UploadPulseWidget: React.FC<UploadPulseWidgetProps> = React.memo(({
             title="No uploads"
           />
         ) : (
-          <div style={{ width: '100%', height: 240 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={points}
-                barCategoryGap="22%"
-                margin={{ top: 18, right: 8, left: 0, bottom: 0 }}
-                onClick={(state) => {
-                  const vid = state?.activePayload?.[0]?.payload?.video_id as string | undefined;
-                  if (vid) onSelectVideo(vid);
-                }}
-              >
-                <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="video_id"
-                  tickFormatter={(vid) => labelByVideoId.get(String(vid)) ?? ''}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11, fontFamily: 'var(--font-family-code)' }}
-                  axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                  tickLine={false}
-                  minTickGap={18}
-                />
-                <YAxis
-                  tickFormatter={(v) => formatCompactNumber(Number(v))}
-                  tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11, fontFamily: 'var(--font-family-code)' }}
-                  padding={{ top: 14 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={44}
-                />
-                <Tooltip
-                  cursor={{ fill: CHART_TOKENS.cursorFill }}
-                  content={renderTooltip}
-                />
-                {throttleCliffKey && (
-                  <ReferenceLine
-                    x={throttleCliffKey}
-                    stroke={CHART_TOKENS.error}
-                    strokeWidth={1.5}
-                    strokeDasharray="4 3"
-                    label={{
-                      value: 'Throttle cliff',
-                      fill: CHART_TOKENS.errorText,
-                      fontSize: 10,
-                      position: 'insideTopRight',
-                    }}
-                  />
-                )}
-                <Bar
-                  dataKey="views"
-                  radius={[3, 3, 0, 0]}
-                  isAnimationActive={!prefersReducedMotion && !hasMountedChart}
-                  animationDuration={320}
-                  animationEasing="ease-out"
-                  style={{ cursor: 'pointer' }}
-                >
-                  {points.map((entry) => (
-                    <Cell
-                      key={entry.video_id}
-                      fill={getPointColor(entry)}
-                      fillOpacity={entry.isThrottled || entry.isBreakout ? 0.95 : 1}
-                    />
-                  ))}
-                </Bar>
-                {normalAvg > 0 && (
-                  <ReferenceLine
-                    y={normalAvg}
-                    stroke={CHART_TOKENS.baselineStroke}
-                    strokeDasharray="4 3"
-                    label={{
-                      value: `${formatCompactNumber(normalAvg)} avg`,
-                      position: 'insideBottomLeft',
-                      fill: CHART_TOKENS.warningText,
-                      fontSize: 10,
-                      fontFamily: 'var(--font-family-code)',
-                    }}
-                  />
-                )}
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <StudioBarChart<ChartPoint>
+            data={points}
+            height={240}
+            xKey="video_id"
+            barCategoryGap={0.22}
+            xTickFormatter={(vid) => labelByVideoId.get(String(vid)) ?? ''}
+            yTickFormatter={(v) => formatCompactNumber(v)}
+            series={[
+              {
+                dataKey: 'views',
+                radius: 3,
+                getBarColor: getPointColor,
+                getBarOpacity: (entry) => (entry.isThrottled || entry.isBreakout ? 0.95 : 1),
+              },
+            ]}
+            referenceLines={referenceLines}
+            onBarClick={(p) => onSelectVideo(p.video_id)}
+            renderTooltip={renderTooltip}
+            ariaLabel="Upload Pulse views per upload"
+          />
         )}
       </VStack>
     </Card>

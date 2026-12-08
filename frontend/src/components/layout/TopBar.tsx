@@ -1,11 +1,14 @@
 import React, { useMemo } from 'react';
-import { TopNav } from '@astryxdesign/core/TopNav';
-import { Button } from '@astryxdesign/core/Button';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { HStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Button,
+  HStack,
+  SegmentedControl,
+  SegmentedControlItem,
+  StatusDot,
+  Text,
+  Tooltip,
+  TopNav,
+} from '../../ui';
 import { RefreshCw, Search } from 'lucide-react';
 import type {
   Channel,

@@ -1,39 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Code } from '@astryxdesign/core/Code';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
-import { Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Code,
+  EmptyState,
+  Heading,
+  HStack,
+  pixel,
+  proportional,
+  Skeleton,
+  Table,
+  Text,
+  TextArea,
+  Tooltip,
+  VStack,
+  type TableColumn,
+} from '../../ui';
 import { FlaskConical, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { ContentFilter, ExperimentVariant, ExperimentsResponse } from '../../api/types';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
+import { StudioBarChart, type BarSeriesSpec, type ReferenceLineSpec } from '../charts/CanvasCharts';
 import {
   formatCompactNumber,
   formatOutlier,
@@ -71,7 +61,6 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
   contentType,
 }) => {
   const qc = useQueryClient();
-  const prefersReducedMotion = usePrefersReducedMotion();
   const [showImport, setShowImport] = useState(false);
   const [bulkJson, setBulkJson] = useState('');
   const [busy, setBusy] = useState(false);
@@ -394,57 +383,27 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                     Side-by-side reach comparison across tag variants
                   </Text>
                 </VStack>
-                <div style={{ width: '100%', height: 250 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={variants} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                      <XAxis
-                        dataKey="tag_value"
-                        tick={{ fill: CHART_TOKENS.axisTick, fontSize: 12 }}
-                        axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tickFormatter={(v) => formatCompactNumber(Number(v))}
-                        tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={50}
-                      />
-                      <RechartsTooltip
-                        contentStyle={RECHARTS_TOOLTIP_STYLE}
-                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                        cursor={{ fill: CHART_TOKENS.cursorFill }}
-                        formatter={(val: number, name: string) => [formatCompactNumber(val), name]}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: 12 }}
-                        formatter={(value) => (
-                          <span style={{ color: 'var(--color-text-secondary)' }}>{value}</span>
-                        )}
-                      />
-                      <Bar
-                        dataKey="avg_views"
-                        name="Avg Views"
-                        fill={CHART_TOKENS.primaryFill}
-                        radius={[3, 3, 0, 0]}
-                        isAnimationActive={!prefersReducedMotion}
-                        animationDuration={320}
-                        animationEasing="ease-out"
-                      />
-                      <Bar
-                        dataKey="median_views"
-                        name="Median Views"
-                        fill={CHART_TOKENS.secondaryFill}
-                        radius={[3, 3, 0, 0]}
-                        isAnimationActive={!prefersReducedMotion}
-                        animationDuration={320}
-                        animationEasing="ease-out"
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <StudioBarChart<VariantRow>
+                  data={variants}
+                  height={250}
+                  xKey="tag_value"
+                  showLegend
+                  yTickFormatter={(v) => formatCompactNumber(v)}
+                  series={[
+                    { dataKey: 'avg_views', name: 'Avg Views', color: CHART_TOKENS.primaryFill, radius: 3 },
+                    { dataKey: 'median_views', name: 'Median Views', color: CHART_TOKENS.secondaryFill, radius: 3 },
+                  ]}
+                  renderTooltip={(row) => (
+                    <div>
+                      <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 4 }}>
+                        {row.tag_value}
+                      </div>
+                      <div className="tabular-nums">Avg Views: {formatCompactNumber(row.avg_views)}</div>
+                      <div className="tabular-nums">Median Views: {formatCompactNumber(row.median_views)}</div>
+                    </div>
+                  )}
+                  ariaLabel={`Avg & Median Views by ${activeKey ?? ''}`}
+                />
               </VStack>
             </Card>
 
@@ -460,88 +419,67 @@ export const ExperimentsView: React.FC<ExperimentsViewProps> = ({
                       : 'VVSA (Viewed %) and Retention across variants'}
                   </Text>
                 </VStack>
-                <div style={{ width: '100%', height: 250 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={variants} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                      <XAxis
-                        dataKey="tag_value"
-                        tick={{ fill: CHART_TOKENS.axisTick, fontSize: 12 }}
-                        axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tickFormatter={(v) => `${v}%`}
-                        tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={46}
-                      />
-                      <RechartsTooltip
-                        contentStyle={RECHARTS_TOOLTIP_STYLE}
-                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                        cursor={{ fill: CHART_TOKENS.cursorFill }}
-                        formatter={(val: number, name: string) => [`${val.toFixed(1)}%`, name]}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: 12 }}
-                        formatter={(value) => (
-                          <span style={{ color: 'var(--color-text-secondary)' }}>{value}</span>
-                        )}
-                      />
-                      {contentType !== 'long_form' && (
-                        <>
-                          <ReferenceLine
-                            y={65}
-                            stroke={CHART_TOKENS.success}
-                            strokeDasharray="4 4"
-                            strokeOpacity={0.6}
-                            label={{ value: '65% VVSA', fill: CHART_TOKENS.successText, fontSize: 10, position: 'insideTopRight' }}
-                          />
-                          <ReferenceLine
-                            y={90}
-                            stroke={CHART_TOKENS.secondaryStroke}
-                            strokeDasharray="4 4"
-                            strokeOpacity={0.6}
-                            label={{ value: '90% Ret', fill: CHART_TOKENS.axisTick, fontSize: 10, position: 'insideTopLeft' }}
-                          />
-                        </>
+                <StudioBarChart<VariantRow>
+                  data={variants}
+                  height={250}
+                  xKey="tag_value"
+                  showLegend
+                  yTickFormatter={(v) => `${v}%`}
+                  series={(
+                    [
+                      contentType !== 'long_form'
+                        ? { dataKey: 'avg_viewed_pct', name: 'Avg VVSA %', color: CHART_TOKENS.success, radius: 3 }
+                        : null,
+                      { dataKey: 'avg_pct_viewed', name: 'Avg Retention %', color: CHART_TOKENS.primaryFill, radius: 3 },
+                      contentType === 'long_form'
+                        ? { dataKey: 'avg_ctr_pct', name: 'Avg CTR %', color: CHART_TOKENS.secondaryFill, radius: 3 }
+                        : null,
+                    ].filter(Boolean) as BarSeriesSpec<VariantRow>[]
+                  )}
+                  referenceLines={(
+                    contentType !== 'long_form'
+                      ? [
+                          {
+                            axis: 'y',
+                            value: 65,
+                            stroke: CHART_TOKENS.success,
+                            dash: [4, 4],
+                            strokeOpacity: 0.6,
+                            label: '65% VVSA',
+                            labelColor: CHART_TOKENS.successText,
+                            labelPosition: 'topRight',
+                          },
+                          {
+                            axis: 'y',
+                            value: 90,
+                            stroke: CHART_TOKENS.secondaryStroke,
+                            dash: [4, 4],
+                            strokeOpacity: 0.6,
+                            label: '90% Ret',
+                            labelColor: CHART_TOKENS.axisTick,
+                            labelPosition: 'topLeft',
+                          },
+                        ]
+                      : []
+                  ) satisfies ReferenceLineSpec[]}
+                  renderTooltip={(row) => (
+                    <div>
+                      <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 4 }}>
+                        {row.tag_value}
+                      </div>
+                      {contentType !== 'long_form' && row.avg_viewed_pct != null && (
+                        <div className="tabular-nums">Avg VVSA %: {row.avg_viewed_pct.toFixed(1)}%</div>
                       )}
-                      {contentType !== 'long_form' && (
-                        <Bar
-                          dataKey="avg_viewed_pct"
-                          name="Avg VVSA %"
-                          fill={CHART_TOKENS.success}
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={!prefersReducedMotion}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
+                      {row.avg_pct_viewed != null && (
+                        <div className="tabular-nums">Avg Retention %: {row.avg_pct_viewed.toFixed(1)}%</div>
                       )}
-                      <Bar
-                        dataKey="avg_pct_viewed"
-                        name="Avg Retention %"
-                        fill={CHART_TOKENS.primaryFill}
-                        radius={[3, 3, 0, 0]}
-                        isAnimationActive={!prefersReducedMotion}
-                        animationDuration={320}
-                        animationEasing="ease-out"
-                      />
-                      {contentType === 'long_form' && (
-                        <Bar
-                          dataKey="avg_ctr_pct"
-                          name="Avg CTR %"
-                          fill={CHART_TOKENS.secondaryFill}
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={!prefersReducedMotion}
-                          animationDuration={320}
-                          animationEasing="ease-out"
-                        />
+                      {contentType === 'long_form' && row.avg_ctr_pct != null && (
+                        <div className="tabular-nums">Avg CTR %: {row.avg_ctr_pct.toFixed(1)}%</div>
                       )}
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                    </div>
+                  )}
+                  ariaLabel={`Retention & Hook Rate by ${activeKey ?? ''}`}
+                />
               </VStack>
             </Card>
           </div>

@@ -1,29 +1,25 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
-import { Heading } from '@astryxdesign/core/Heading';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  Badge,
+  Banner,
+  Button,
+  Divider,
+  Drawer,
+  DrawerHeader,
+  Heading,
+  HStack,
+  IconButton,
+  Layout,
+  LayoutContent,
+  Skeleton,
+  StatusDot,
+  Text,
+  TextArea,
+  TextInput,
+  Tooltip,
+  useToast,
+  VStack,
+} from '../../ui';
 import {
   Check,
   ExternalLink,
@@ -38,7 +34,6 @@ import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { RollingNumber } from '../common/RollingNumber';
 import {
   useComments,
@@ -48,12 +43,8 @@ import {
   useUpdateVideoTags,
   useVideoDetail,
 } from '../../hooks/useDashboardData';
-import {
-  CHART_TOKENS,
-  RECHARTS_TOOLTIP_ITEM_STYLE,
-  RECHARTS_TOOLTIP_LABEL_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from '../../theme';
+import { CHART_TOKENS } from '../../theme';
+import { StudioAreaChart } from '../charts/CanvasCharts';
 import {
   formatCompactNumber,
   formatDuration,
@@ -79,7 +70,6 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   onClose,
 }) => {
   const isMobile = useIsMobile();
-  const prefersReducedMotion = usePrefersReducedMotion();
   const [displayVideoId, setDisplayVideoId] = useState<string | null>(videoId);
 
   useEffect(() => {
@@ -93,7 +83,6 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
   const qc = useQueryClient();
   const showToast = useToast();
-  const velGradId = `bysVelFill-${useId().replace(/:/g, '')}`;
   const notesSavedTimerRef = useRef<number | null>(null);
 
   const { data: video, isLoading, isError, error, refetch } = useVideoDetail(activeVideoId);
@@ -484,63 +473,31 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                       Waiting for additional sync snapshots to plot the velocity curve.
                     </Text>
                   ) : (
-                    <div style={{ width: '100%', height: 190, color: CHART_TOKENS.primaryFill }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart
-                          data={velocityChartData}
-                          margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id={velGradId} x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="currentColor" stopOpacity={0.14} />
-                              <stop offset="100%" stopColor="currentColor" stopOpacity={0.0} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid stroke={CHART_TOKENS.gridStroke} vertical={false} />
-                          <XAxis
-                            dataKey="captured_ms"
-                            type="number"
-                            scale="time"
-                            domain={['dataMin', 'dataMax']}
-                            minTickGap={36}
-                            tickFormatter={(ms) => formatVelocityTick(Number(ms))}
-                            tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                            axisLine={{ stroke: CHART_TOKENS.axisStroke }}
-                            tickLine={false}
-                          />
-                          <YAxis
-                            tickFormatter={(v) => formatCompactNumber(Number(v))}
-                            tick={{ fill: CHART_TOKENS.axisTick, fontSize: 11 }}
-                            axisLine={false}
-                            tickLine={false}
-                            width={46}
-                          />
-                          <RechartsTooltip
-                            contentStyle={RECHARTS_TOOLTIP_STYLE}
-                            itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                            labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                            labelFormatter={(ms) => {
-                              const d = new Date(Number(ms));
-                              return Number.isNaN(d.getTime()) ? '' : formatShortDateTime(d.toISOString());
-                            }}
-                            formatter={(val: number, name: string) => [
-                              formatExactNumber(val),
-                              name === 'views' ? 'Total Views' : 'Views/hr',
-                            ]}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="views"
-                            stroke={CHART_TOKENS.primaryStroke}
-                            strokeWidth={1.75}
-                            fill={`url(#${velGradId})`}
-                            isAnimationActive={!prefersReducedMotion}
-                            animationDuration={320}
-                            animationEasing="ease-out"
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
+                    <StudioAreaChart
+                      data={velocityChartData}
+                      height={190}
+                      xType="number"
+                      xKey="captured_ms"
+                      yKey="views"
+                      stroke={CHART_TOKENS.primaryStroke}
+                      fillColor={CHART_TOKENS.primaryFill}
+                      xTickFormatter={(ms) => formatVelocityTick(Number(ms))}
+                      yTickFormatter={(v) => formatCompactNumber(v)}
+                      renderTooltip={(pt) => {
+                        const d = new Date(pt.captured_ms);
+                        return (
+                          <div>
+                            <div style={{ color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: 2 }}>
+                              {Number.isNaN(d.getTime()) ? '' : formatShortDateTime(d.toISOString())}
+                            </div>
+                            <div className="tabular-nums">
+                              Total Views: {formatExactNumber(pt.views)}
+                            </div>
+                          </div>
+                        );
+                      }}
+                      ariaLabel="Video velocity curve"
+                    />
                   )}
                 </div>
 

@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Pagination } from '@astryxdesign/core/Pagination';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import {
+  Button,
+  Card,
+  Divider,
+  EmptyState,
+  Heading,
+  HStack,
+  Pagination,
+  Text,
+  VStack,
+} from '../../ui';
 import type { QueueFeedResponse } from '../../api/types';
 import { formatCountdown, formatReleaseDateTime, toCompactThumbnailUrl } from '../../utils/format';
 import { platformMeta } from '../common/PlatformBadge';

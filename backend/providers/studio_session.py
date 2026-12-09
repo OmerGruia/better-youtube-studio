@@ -31,6 +31,7 @@ from backend.providers.base import (
     NormalizedScheduledVideo,
     NormalizedVideo,
     ProviderSyncResult,
+    RateLimitError,
     SessionExpiredError,
 )
 
@@ -1598,9 +1599,16 @@ class StudioSessionProvider(DataProvider):
     name = "studio_session"
     read_only = True
 
-    def __init__(self, *, data_dir: Path | None = None, timeout_ms: int = 35000) -> None:
+    def __init__(
+        self,
+        *,
+        data_dir: Path | None = None,
+        timeout_ms: int = 35000,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.data_dir = data_dir
         self.timeout_ms = timeout_ms
+        self._transport = transport
 
     async def _dismiss_browser_interstitial_if_present(self, page: Any) -> None:
         try:
@@ -1920,6 +1928,159 @@ class StudioSessionProvider(DataProvider):
             logger.debug("Deleted-video verification skipped for %s: %s", channel.get("id"), exc)
             return []
         return deleted
+
+    async def fetch_live_pulse_http(
+        self,
+        channel: dict[str, Any],
+        video_ids: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Lightweight live metrics pulse via direct youtubei/v1 HTTP (no Chromium/yta/browse).
+
+        Runs up to 2 parallel POSTs:
+        1. creator/get_creator_channels?alt=json (exact subscriber_count, total_views)
+        2. creator/get_creator_videos?alt=json for up to 15 recent video_ids (views, likes, comments)
+        Returns None on missing session/UC id or HTTP 401/403 so caller can fall back.
+        Raises RateLimitError on HTTP 429.
+        """
+        session_path_raw = channel.get("studio_session_path")
+        uc_id = channel.get("youtube_channel_id")
+        if not session_path_raw or not uc_id or not str(uc_id).startswith("UC"):
+            return None
+        uc_id = str(uc_id)
+
+        try:
+            session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        except ValueError:
+            return None
+        if not session_path.exists():
+            return None
+
+        cookies = _load_youtube_cookies_from_session(session_path)
+        built = _build_youtubei_headers_and_context(uc_id, cookies)
+        if built is None:
+            return None
+        headers, ctx = built
+
+        target_ids = [vid for vid in dict.fromkeys(video_ids or []) if vid][:15]
+
+        try:
+            async with httpx.AsyncClient(
+                cookies=cookies,
+                timeout=httpx.Timeout(10.0, connect=5.0),
+                http2=False,
+                transport=self._transport,
+            ) as client:
+                coros: list[Any] = [
+                    client.post(
+                        f"{_YOUTUBEI_ORIGIN}/youtubei/v1/creator/get_creator_channels?alt=json",
+                        headers=headers,
+                        json={
+                            "context": ctx,
+                            "channelIds": [uc_id],
+                            "mask": {
+                                "channelId": True,
+                                "title": True,
+                                "metric": {"all": True},
+                                "thumbnailDetails": {"all": True},
+                                "channelHandle": True,
+                            },
+                        },
+                    )
+                ]
+                if target_ids:
+                    coros.append(
+                        client.post(
+                            f"{_YOUTUBEI_ORIGIN}/youtubei/v1/creator/get_creator_videos?alt=json",
+                            headers=headers,
+                            json={
+                                "context": ctx,
+                                "videoIds": target_ids,
+                                "mask": {
+                                    "videoId": True,
+                                    "publicMetrics": {"all": True},
+                                },
+                            },
+                        )
+                    )
+
+                responses = await asyncio.gather(*coros, return_exceptions=True)
+
+            captured_payloads: list[dict[str, Any]] = []
+            ok_count = 0
+            for resp in responses:
+                if isinstance(resp, Exception):
+                    logger.debug("Live pulse youtubei request error: %s", resp)
+                    continue
+                if resp.status_code == 429:
+                    raise RateLimitError("YouTube Studio returned HTTP 429")
+                if resp.status_code in (401, 403):
+                    return None
+                if resp.status_code != 200:
+                    continue
+                try:
+                    data = resp.json()
+                except Exception:
+                    continue
+                if isinstance(data, dict):
+                    err_code = (data.get("error") or {}).get("code")
+                    if err_code == 429:
+                        raise RateLimitError("YouTube Studio returned error code 429")
+                    if err_code in (401, 403):
+                        return None
+                    if err_code:
+                        continue
+                    captured_payloads.append(data)
+                    ok_count += 1
+
+            if ok_count == 0:
+                return None
+
+            resolved_channel, videos, _ = extract_studio_metrics_from_payloads(
+                captured_payloads,
+                str(channel.get("id") or uc_id),
+                expected_youtube_channel_id=uc_id,
+            )
+
+            sub_count = resolved_channel.subscriber_count if resolved_channel else None
+            total_views = resolved_channel.total_views if resolved_channel else None
+
+            # Fallback if get_creator_channels omitted title in a minimal payload
+            if sub_count is None and total_views is None:
+                for payload in captured_payloads:
+                    for ch_node in payload.get("channels") or []:
+                        if isinstance(ch_node, dict) and str(ch_node.get("channelId") or "") == uc_id:
+                            metric_obj = ch_node.get("metric") if isinstance(ch_node.get("metric"), dict) else {}
+                            sub_count = _safe_int(
+                                ch_node.get("subscriberCount") or metric_obj.get("subscriberCount")
+                            )
+                            total_views = _safe_int(
+                                ch_node.get("viewCount") or metric_obj.get("viewCount")
+                            )
+                            break
+
+            video_rows = [
+                {
+                    "video_id": v.video_id,
+                    "views": v.views,
+                    "likes": v.likes,
+                    "comments": v.comments,
+                }
+                for v in videos
+            ]
+            if sub_count is None and total_views is None and not video_rows:
+                return None
+
+            return {
+                "subscriber_count": sub_count,
+                "subscriber_count_exact": sub_count is not None,
+                "total_views": total_views,
+                "videos": video_rows,
+            }
+        except RateLimitError:
+            raise
+        except Exception as exc:
+            logger.debug("Live pulse HTTP failed for %s: %s", channel.get("id"), exc)
+            return None
 
     async def fetch_channel_data(
         self,

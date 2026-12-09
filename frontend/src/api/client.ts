@@ -7,6 +7,7 @@ import type {
   CsvImportResult,
   DateRangeFilter,
   ExperimentsResponse,
+  LiveChannelMetrics,
   MonetizationResponse,
   OverviewLayoutPayload,
   OverviewResponse,
@@ -18,6 +19,15 @@ import type {
   VideoDetail,
   VideoRow,
 } from './types';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -31,7 +41,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-JSON body
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -90,6 +100,12 @@ export const api = {
     requestJson<SessionRefreshResponse>(
       `/api/channels/${encodeURIComponent(channelId)}/refresh-session`,
       { method: 'POST' },
+    ),
+
+  getChannelLiveMetrics: (channelId: string, signal?: AbortSignal) =>
+    requestJson<LiveChannelMetrics>(
+      `/api/channels/${encodeURIComponent(channelId)}/live`,
+      { signal },
     ),
 
   uploadCsv: async (files: File[], channelName?: string, channelId?: string): Promise<CsvImportResult> => {

@@ -418,3 +418,23 @@ export interface OverviewWidgetConfig {
 export interface OverviewLayoutPayload {
   widgets: OverviewWidgetConfig[];
 }
+
+export type LiveSource = 'studio_http' | 'youtube_api' | 'db_fallback';
+
+export interface LiveVideoMetrics {
+  video_id: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+}
+
+export interface LiveChannelMetrics {
+  channel_id: string;
+  source: LiveSource;
+  fetched_at: string;
+  recommended_interval_sec: number;
+  subscriber_count: number | null;
+  subscriber_count_exact: boolean;
+  total_views: number | null;
+  videos: LiveVideoMetrics[];
+}

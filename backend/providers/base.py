@@ -11,6 +11,10 @@ class SessionExpiredError(RuntimeError):
     """Raised when a YouTube Studio session cookie is expired or redirected to sign-in."""
 
 
+class RateLimitError(RuntimeError):
+    """Raised when an upstream provider returns HTTP 429 rate-limit."""
+
+
 @dataclass
 class NormalizedChannel:
     channel_id: str

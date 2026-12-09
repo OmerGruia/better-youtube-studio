@@ -1256,6 +1256,23 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_recent_video_metrics(
+        self, channel_id: str, limit: int = 15
+    ) -> list[dict[str, Any]]:
+        """Read-only lookup of the latest N videos and their stored metrics for a channel."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT video_id, views, likes, comments
+                FROM videos
+                WHERE channel_id = ?
+                ORDER BY COALESCE(published_at, updated_at) DESC
+                LIMIT ?
+                """,
+                (channel_id, max(1, int(limit))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def prune_old_snapshots(self, keep_full_days: int = 14) -> int:
         """Downsample video_snapshots older than keep_full_days to at most 1 row per video per day."""
         cutoff = (

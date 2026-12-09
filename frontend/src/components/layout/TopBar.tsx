@@ -17,6 +17,7 @@ import type {
   PlatformFilter,
   SyncStatus,
 } from '../../api/types';
+import type { LiveMetricsState } from '../../hooks/useLiveMetrics';
 import { formatRelativeTime } from '../../utils/format';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
@@ -38,6 +39,9 @@ interface TopBarProps {
   onSyncNow: () => void;
   onOpenCommandPalette: () => void;
   onNavigateSettings: () => void;
+  liveEnabled?: boolean;
+  onToggleLive?: () => void;
+  liveState?: LiveMetricsState;
 }
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
@@ -56,6 +60,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onSyncNow,
   onOpenCommandPalette,
   onNavigateSettings,
+  liveEnabled = false,
+  onToggleLive,
+  liveState,
 }) => {
   const syncing = isSyncing || Boolean(syncStatus?.is_syncing);
   const expired = Boolean(syncStatus?.has_expired_sessions);
@@ -113,6 +120,26 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   const showPlatformFilter = connectedPlatforms.size >= 2;
   const effectivePlatformValue =
     platform !== 'all' && connectedPlatforms.has(platform) ? platform : 'all';
+
+  const showLiveToggle = selectedChannelId !== 'all' && channels.length > 0 && Boolean(onToggleLive);
+  const liveTooltip = (() => {
+    if (!liveEnabled) return 'Enable 5s live metrics polling';
+    if (liveState?.error) {
+      return `Live error: ${liveState.error} · Retrying every ${Math.round(liveState.intervalMs / 1000)}s`;
+    }
+    if (liveState?.isPaused) return 'Live paused (tab inactive)';
+    if (liveState?.data) {
+      const src =
+        liveState.data.source === 'studio_http'
+          ? 'Studio HTTP'
+          : liveState.data.source === 'youtube_api'
+            ? 'YouTube API'
+            : 'DB fallback';
+      const updated = new Date(liveState.data.fetched_at).toLocaleTimeString();
+      return `Live · ${src} (${Math.round(liveState.intervalMs / 1000)}s) · Updated ${updated}`;
+    }
+    return 'Connecting live metrics…';
+  })();
 
   return (
     <TopNav
@@ -205,6 +232,23 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 </Text>
               </HStack>
             </Button>
+          )}
+
+          {showLiveToggle && (
+            <Tooltip content={liveTooltip} placement="below">
+              <button
+                type="button"
+                className={`bys-live-pill tabular-nums ${
+                  liveEnabled ? (liveState?.isPaused ? 'is-paused' : 'is-live') : ''
+                }`}
+                aria-pressed={liveEnabled}
+                aria-label={liveEnabled ? 'Disable live metrics' : 'Enable live metrics'}
+                onClick={onToggleLive}
+              >
+                <span className="bys-live-dot" aria-hidden="true" />
+                <span>Live</span>
+              </button>
+            </Tooltip>
           )}
 
           <Tooltip content={syncTooltip} placement="below">

@@ -2,32 +2,45 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.config import AppConfig
-from backend.database import Database
+from backend.database import Database, utc_now_iso
 from backend.models import (
     ChannelCreateApiRequest,
     ChannelOut,
     ChannelToggleRequest,
     CookieImportRequest,
+    LiveChannelMetricsResponse,
+    LiveVideoMetrics,
     PlatformFilter,
     SessionRefreshResponse,
 )
+from backend.providers.base import RateLimitError
 from backend.providers.studio_session import (
+    StudioSessionProvider,
     inspect_session_expiry,
     refresh_studio_session,
     resolve_session_path,
     save_session_storage_state,
     session_lock,
 )
-from backend.providers.youtube_api import YouTubeApiProvider
+from backend.providers.youtube_api import YouTubeApiError, YouTubeApiProvider
 from backend.routers.deps import get_config, get_db, get_scheduler
 from backend.scheduler import SyncScheduler
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/channels", tags=["channels"])
+
+LIVE_CACHE_TTL_SEC = 4.0
+_LIVE_CACHE: dict[tuple[int, str], tuple[float, LiveChannelMetricsResponse]] = {}
+_LIVE_LOCKS: dict[tuple[int, str], asyncio.Lock] = {}
 
 
 def _slugify(value: str) -> str:
@@ -266,3 +279,118 @@ def delete_channel(
             pass
 
     return {"deleted": True, "channel_id": channel_id}
+
+
+def _get_live_lock(cache_key: tuple[int, str]) -> asyncio.Lock:
+    lock = _LIVE_LOCKS.get(cache_key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _LIVE_LOCKS[cache_key] = lock
+    return lock
+
+
+@router.get("/{channel_id}/live", response_model=LiveChannelMetricsResponse)
+async def get_channel_live_metrics(
+    channel_id: str,
+    db: Database = Depends(get_db),
+    config: AppConfig = Depends(get_config),
+) -> LiveChannelMetricsResponse:
+    """Return near-real-time channel & recent video metrics (4s TTL cache, zero SQLite writes)."""
+    ch = db.get_channel(channel_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    cache_key = (id(db), channel_id)
+    now_mono = time.monotonic()
+    cached = _LIVE_CACHE.get(cache_key)
+    if cached is not None and (now_mono - cached[0]) < LIVE_CACHE_TTL_SEC:
+        return cached[1]
+
+    async with _get_live_lock(cache_key):
+        now_mono = time.monotonic()
+        cached = _LIVE_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < LIVE_CACHE_TTL_SEC:
+            return cached[1]
+
+        recent_rows = db.list_recent_video_metrics(channel_id, limit=15)
+        video_ids = [str(r["video_id"]) for r in recent_rows if r.get("video_id")]
+        platform = str(ch.get("platform") or "youtube")
+
+        payload: dict | None = None
+        source: str = "db_fallback"
+        recommended_interval_sec = 30
+
+        if platform == "youtube":
+            if ch.get("studio_session_path"):
+                studio_provider = StudioSessionProvider(data_dir=config.data_dir)
+                try:
+                    payload = await studio_provider.fetch_live_pulse_http(ch, video_ids)
+                except RateLimitError as exc:
+                    raise HTTPException(
+                        status_code=429,
+                        detail=str(exc),
+                        headers={"Retry-After": "30"},
+                    ) from exc
+                if payload is not None:
+                    source = "studio_http"
+                    recommended_interval_sec = 5
+
+            if payload is None:
+                api_key = db.get_setting("youtube_api_key", "").strip()
+                if api_key and ch.get("youtube_channel_id"):
+                    yt_provider = YouTubeApiProvider(api_key)
+                    try:
+                        payload = await yt_provider.fetch_live_pulse(ch, video_ids)
+                    except RateLimitError as exc:
+                        raise HTTPException(
+                            status_code=429,
+                            detail=str(exc),
+                            headers={"Retry-After": "30"},
+                        ) from exc
+                    except YouTubeApiError as exc:
+                        logger.warning("Live pulse YouTube API fallback failed for %s: %s", channel_id, exc)
+                        payload = None
+                    if payload is not None:
+                        source = "youtube_api"
+                        recommended_interval_sec = 30
+
+        if payload is not None:
+            sub_count = payload.get("subscriber_count")
+            if sub_count is None:
+                sub_count = ch.get("subscriber_count")
+            total_views = payload.get("total_views")
+            if total_views is None:
+                total_views = ch.get("total_views")
+            sub_exact = bool(payload.get("subscriber_count_exact"))
+            live_videos = [
+                LiveVideoMetrics(**v) for v in (payload.get("videos") or [])
+            ]
+        else:
+            source = "db_fallback"
+            recommended_interval_sec = 30
+            sub_count = ch.get("subscriber_count")
+            total_views = ch.get("total_views")
+            sub_exact = sub_count is not None and int(sub_count) < 1000
+            live_videos = [
+                LiveVideoMetrics(
+                    video_id=str(r["video_id"]),
+                    views=r.get("views"),
+                    likes=r.get("likes"),
+                    comments=r.get("comments"),
+                )
+                for r in recent_rows
+                if r.get("video_id")
+            ]
+
+        response = LiveChannelMetricsResponse(
+            channel_id=channel_id,
+            source=source,  # type: ignore[arg-type]
+            fetched_at=utc_now_iso(),
+            recommended_interval_sec=recommended_interval_sec,
+            subscriber_count=sub_count,
+            subscriber_count_exact=sub_exact,
+            total_views=total_views,
+            videos=live_videos,
+        )
+        _LIVE_CACHE[cache_key] = (time.monotonic(), response)
+        return response

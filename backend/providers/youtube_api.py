@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -12,6 +13,7 @@ from backend.providers.base import (
     NormalizedChannel,
     NormalizedVideo,
     ProviderSyncResult,
+    RateLimitError,
 )
 
 YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
@@ -97,11 +99,82 @@ class YouTubeApiProvider(DataProvider):
     ) -> dict[str, Any]:
         try:
             resp = await client.get(path, params=params)
+            if resp.status_code == 429:
+                raise RateLimitError("YouTube Data API v3 returned HTTP 429")
             resp.raise_for_status()
             data = resp.json()
             return data if isinstance(data, dict) else {}
+        except RateLimitError:
+            raise
         except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
             raise YouTubeApiError(_sanitize_api_error(exc)) from None
+
+    async def fetch_live_pulse(
+        self,
+        channel: dict[str, Any],
+        video_ids: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Lightweight live pulse: channels?part=statistics (1u) + videos?part=statistics (1u, max 15)."""
+        uc_id = channel.get("youtube_channel_id")
+        if not self.api_key or not uc_id or not str(uc_id).startswith("UC"):
+            return None
+        uc_id = str(uc_id)
+        target_ids = [vid for vid in dict.fromkeys(video_ids or []) if vid][:15]
+
+        async with self._client() as client:
+            coros: list[Any] = [
+                self._get_json(
+                    client,
+                    "/channels",
+                    params={"part": "statistics", "id": uc_id},
+                )
+            ]
+            if target_ids:
+                coros.append(
+                    self._get_json(
+                        client,
+                        "/videos",
+                        params={"part": "statistics", "id": ",".join(target_ids)},
+                    )
+                )
+            results = await asyncio.gather(*coros)
+
+        ch_payload = results[0]
+        ch_items = ch_payload.get("items") or []
+        ch_stats = (ch_items[0].get("statistics") or {}) if ch_items else {}
+        sub_count = (
+            int(ch_stats["subscriberCount"])
+            if ch_stats.get("subscriberCount") is not None
+            else None
+        )
+        total_views = (
+            int(ch_stats["viewCount"])
+            if ch_stats.get("viewCount") is not None
+            else None
+        )
+
+        video_rows: list[dict[str, Any]] = []
+        if len(results) > 1:
+            for item in results[1].get("items") or []:
+                vid = item.get("id")
+                if not isinstance(vid, str) or not vid:
+                    continue
+                stats = item.get("statistics") or {}
+                video_rows.append(
+                    {
+                        "video_id": vid,
+                        "views": int(stats["viewCount"]) if stats.get("viewCount") is not None else None,
+                        "likes": int(stats["likeCount"]) if stats.get("likeCount") is not None else None,
+                        "comments": int(stats["commentCount"]) if stats.get("commentCount") is not None else None,
+                    }
+                )
+
+        return {
+            "subscriber_count": sub_count,
+            "subscriber_count_exact": sub_count is not None and sub_count < 1000,
+            "total_views": total_views,
+            "videos": video_rows,
+        }
 
     async def resolve_channel(self, channel_identifier: str) -> NormalizedChannel:
         """Resolve channel metadata by UC... channel ID or @handle."""

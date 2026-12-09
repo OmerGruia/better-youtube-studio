@@ -487,3 +487,24 @@ class OverviewWidgetConfig(BaseModel):
 
 class OverviewLayoutPayload(BaseModel):
     widgets: list[OverviewWidgetConfig] = Field(default_factory=list)
+
+
+LiveSource = Literal["studio_http", "youtube_api", "db_fallback"]
+
+
+class LiveVideoMetrics(BaseModel):
+    video_id: str
+    views: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+
+
+class LiveChannelMetricsResponse(BaseModel):
+    channel_id: str
+    source: LiveSource
+    fetched_at: str
+    recommended_interval_sec: int
+    subscriber_count: int | None = None
+    subscriber_count_exact: bool = False
+    total_views: int | None = None
+    videos: list[LiveVideoMetrics] = Field(default_factory=list)

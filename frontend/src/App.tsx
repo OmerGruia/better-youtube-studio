@@ -13,6 +13,7 @@ import type {
   VideoRow,
 } from './api/types';
 import { useIsMobile } from './hooks/useIsMobile';
+import { useLiveMetrics } from './hooks/useLiveMetrics';
 import {
   invalidateDashboardDataQueries,
   useChannels,
@@ -77,6 +78,7 @@ const VIEW_PREFETCHERS: Partial<Record<NavView, () => Promise<unknown>>> = {
 };
 
 const LAST_CHANNEL_STORAGE_KEY = 'bys_last_channel_id';
+const LIVE_ENABLED_STORAGE_KEY = 'bys_live_metrics_enabled';
 const EMPTY_CHANNELS: Channel[] = [];
 const EMPTY_VIDEOS: VideoRow[] = [];
 const EMPTY_COMMENTS: CommentItem[] = [];
@@ -156,6 +158,24 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       return null;
     }
   });
+  const [liveEnabled, setLiveEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LIVE_ENABLED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleLive = useCallback(() => {
+    setLiveEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(LIVE_ENABLED_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const prefetchTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -471,6 +491,114 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
 
   const resolvedVideos = videosQuery.data ?? overviewQuery.data?.videos ?? EMPTY_VIDEOS;
 
+  const liveMetrics = useLiveMetrics({
+    channelId: effectiveChannelId,
+    enabled: liveEnabled && channelsReady,
+  });
+
+  const liveVideoMap = useMemo(() => {
+    if (!liveEnabled || !liveMetrics.data || liveMetrics.data.channel_id !== effectiveChannelId) {
+      return null;
+    }
+    const map = new Map<string, (typeof liveMetrics.data.videos)[number]>();
+    for (const v of liveMetrics.data.videos) {
+      map.set(v.video_id, v);
+    }
+    return map;
+  }, [liveEnabled, liveMetrics.data, effectiveChannelId]);
+
+  const liveOverlaidVideos = useMemo(() => {
+    if (!liveVideoMap || liveVideoMap.size === 0) return resolvedVideos;
+    let changed = false;
+    const next = resolvedVideos.map((v) => {
+      const lv = liveVideoMap.get(v.video_id);
+      if (!lv) return v;
+      const nextViews = lv.views != null ? Math.max(v.views, lv.views) : v.views;
+      const nextLikes = lv.likes ?? v.likes;
+      const nextComments = lv.comments ?? v.comments;
+      if (nextViews === v.views && nextLikes === v.likes && nextComments === v.comments) {
+        return v;
+      }
+      changed = true;
+      return {
+        ...v,
+        views: nextViews,
+        likes: nextLikes,
+        comments: nextComments,
+      };
+    });
+    return changed ? next : resolvedVideos;
+  }, [resolvedVideos, liveVideoMap]);
+
+  const liveOverlaidOverview = useMemo(() => {
+    const base = overviewQuery.data;
+    if (
+      !base ||
+      overviewQuery.isPlaceholderData ||
+      !liveEnabled ||
+      !liveMetrics.data ||
+      liveMetrics.data.channel_id !== effectiveChannelId
+    ) {
+      return base;
+    }
+    let videoViewDelta = 0;
+    let nextVideos = base.videos;
+    if (liveVideoMap && liveVideoMap.size > 0) {
+      if (base.videos) {
+        let vidsChanged = false;
+        const overlaid = base.videos.map((v) => {
+          const lv = liveVideoMap.get(v.video_id);
+          if (!lv) return v;
+          const nextV = lv.views != null ? Math.max(v.views, lv.views) : v.views;
+          const nextL = lv.likes ?? v.likes;
+          const nextC = lv.comments ?? v.comments;
+          if (nextV > v.views) {
+            videoViewDelta += nextV - v.views;
+          }
+          if (nextV === v.views && nextL === v.likes && nextC === v.comments) {
+            return v;
+          }
+          vidsChanged = true;
+          return { ...v, views: nextV, likes: nextL, comments: nextC };
+        });
+        if (vidsChanged) nextVideos = overlaid;
+      } else {
+        for (const v of resolvedVideos) {
+          const lv = liveVideoMap.get(v.video_id);
+          if (lv && lv.views != null && lv.views > v.views) {
+            videoViewDelta += lv.views - v.views;
+          }
+        }
+      }
+    }
+    const nextSubs = liveMetrics.data.subscriber_count ?? base.kpis.total_subscribers;
+    const nextViews = base.kpis.total_views + videoViewDelta;
+    if (
+      nextSubs === base.kpis.total_subscribers &&
+      nextViews === base.kpis.total_views &&
+      nextVideos === base.videos
+    ) {
+      return base;
+    }
+    return {
+      ...base,
+      kpis: {
+        ...base.kpis,
+        total_subscribers: nextSubs,
+        total_views: nextViews,
+      },
+      videos: nextVideos,
+    };
+  }, [
+    overviewQuery.data,
+    overviewQuery.isPlaceholderData,
+    liveEnabled,
+    liveMetrics.data,
+    effectiveChannelId,
+    liveVideoMap,
+    resolvedVideos,
+  ]);
+
   const renderMainContent = () => {
     if (channelsQuery.isError) {
       return (
@@ -507,10 +635,10 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
       case 'overview':
         return (
           <OverviewView
-            data={overviewQuery.data}
+            data={liveOverlaidOverview}
             monetizationData={monetizationQuery.data}
             queueData={queueQuery.data}
-            videos={resolvedVideos}
+            videos={liveOverlaidVideos}
             comments={overviewCommentsQuery.data ?? EMPTY_COMMENTS}
             loading={overviewQuery.isLoading}
             videosLoading={overviewQuery.isLoading || videosQuery.isLoading}
@@ -537,7 +665,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         return (
           <Suspense fallback={<ViewLoadingFallback />}>
             <VideosTableView
-              videos={resolvedVideos}
+              videos={liveOverlaidVideos}
               loading={videosQuery.isLoading}
               channelId={effectiveChannelId}
               platform={platform}
@@ -672,6 +800,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             onSyncNow={handleSyncTopBar}
             onOpenCommandPalette={handleOpenCommandPalette}
             onNavigateSettings={handleNavigateSettings}
+            liveEnabled={liveEnabled}
+            onToggleLive={handleToggleLive}
+            liveState={liveMetrics}
           />
         }
         mobileDock={

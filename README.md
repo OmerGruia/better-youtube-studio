@@ -7,12 +7,6 @@
 
 An open-source, self-hosted, single-container analytics dashboard for YouTube creators (**Shorts + Long-form**) with a calm, minimalist interface built on [Meta Astryx](https://github.com/meta/astryx).
 
-<p align="center">
-  <img src="docs/screenshots/overview.png" alt="Better YouTube Studio Overview Dashboard (mock data)" width="100%" />
-  <br />
-  <sub><em>Minimalist Overview dashboard with KPI strip, chronological Upload Pulse, Subscriber &amp; YPP trackers, and Light / Dark / System theme support (shown with mock data).</em></sub>
-</p>
-
 - **100% local data ownership:** SQLite database, time-series velocity snapshots, Playwright sessions, and CSV imports live in your gitignored `./data/` directory. No cloud backend, no telemetry.
 - **Safe by design:** Never edits video titles, descriptions, thumbnails, visibility, or channel settings. All analytics syncs are read-only (the only optional interactive action is toggling Creator Hearts on comments).
 - **Zero bundled demo data:** First launch opens cleanly to a Connect Channel onboarding screen.
@@ -28,24 +22,9 @@ An open-source, self-hosted, single-container analytics dashboard for YouTube cr
 - **Multi-channel workspace, Light/Dark/System theme & `⌘K` Command Palette:** Switch seamlessly between channels or `All Channels`, set a **Default Channel on Load** in Settings, filter by `All / Shorts / Long-form`, and toggle `7d / 28d / 90d / All`.
 
 ### Videos & Shorts Table + Deep-Dive Velocity Curves
-<p align="center">
-  <img src="docs/screenshots/videos-grid.png" alt="Videos and Shorts Table with 24h velocity sparklines and outlier scores (mock data)" width="100%" />
-</p>
-
 - **Inline 24h velocity sparklines** built automatically from background point-in-time metric snapshots.
 - **Outlier Score (`3.4x` Breakout / Flatlined)** benchmarked against your channel's rolling 30-day median (thresholds configurable in Settings).
 - **Context-aware metrics:** **Shorts** highlight VVSA (Viewed vs. Swiped Away), Retention, Loop %, and Likes/View; **Long-form** highlights Impressions, CTR, and AVD.
-
-<p align="center">
-  <img src="docs/screenshots/video-drawer.png" alt="Video Deep-Dive Drawer with 1h/6h/24h/48h velocity curve (mock data)" width="100%" />
-  <br />
-  <sub><em>Slide-over Video Deep-Dive drawer with 1h / 6h / 24h / 48h velocity milestones, full metric breakdown, local creator notes, comments, and custom tag editor.</em></sub>
-</p>
-
-### A/B Experiments & Custom Tags
-<p align="center">
-  <img src="docs/screenshots/experiments.png" alt="A/B Experiments and Custom Tags variant comparison (mock data)" width="100%" />
-</p>
 
 - Tag videos across any creative or scheduling dimension (`hook_style`, `format`, `pacing`, `framing`, `publish_hour`, etc.) directly in the drawer, via bulk JSON import, or programmatically via `POST /api/metadata`.
 - Compare variants side-by-side on **Avg/Median Views**, **VVSA**, **Retention**, **CTR**, **Outlier Score**, and **Likes/View**.

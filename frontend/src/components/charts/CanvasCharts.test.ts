@@ -4,6 +4,7 @@ import {
   computeBarGeometry,
   computeNiceTicks,
   computeNumericDomain,
+  computeTooltipPosition,
   hitTestAreaIndex,
   hitTestBarSlot,
   hitTestScatterPoint,
@@ -94,5 +95,40 @@ describe('CanvasCharts pure helpers', () => {
     ];
     expect(hitTestAreaIndex(118, areaPts, 40, 200)).toBe(1);
     expect(hitTestAreaIndex(5, areaPts, 40, 200)).toBeNull();
+
+    // Touch scrubbing clamps cleanly to edge columns and tolerates vertical finger drift
+    expect(hitTestBarSlot(5, 240, slots, 10, 200, true)).toBe(0);
+    expect(hitTestBarSlot(220, -20, slots, 10, 200, true)).toBe(1);
+    expect(hitTestAreaIndex(5, areaPts, 40, 200, true)).toBe(0);
+    expect(hitTestAreaIndex(260, areaPts, 40, 200, true)).toBe(1);
+  });
+
+  it('computeTooltipPosition floats touch tooltips above the chart centered over the column', () => {
+    const pos = computeTooltipPosition(
+      {
+        localX: 100,
+        localY: 90,
+        containerRect: { left: 16, right: 359, top: 220, bottom: 380, width: 343, height: 160 },
+        isTouch: true,
+      },
+      { width: 140, height: 56 },
+      { width: 375, height: 812 },
+    );
+    expect(pos.left).toBe(46); // 16 + 100 - 70
+    expect(pos.top).toBe(156); // 220 - 56 - 8 (above chart, never under finger)
+
+    // Near top of viewport: falls back below chart if above-finger doesn't fit
+    const nearTop = computeTooltipPosition(
+      {
+        localX: 10,
+        localY: 20,
+        containerRect: { left: 16, right: 359, top: 20, bottom: 180, width: 343, height: 160 },
+        isTouch: true,
+      },
+      { width: 140, height: 56 },
+      { width: 375, height: 812 },
+    );
+    expect(nearTop.left).toBe(8); // clamped to viewport margin
+    expect(nearTop.top).toBe(188); // 180 + 8 (below chart)
   });
 });

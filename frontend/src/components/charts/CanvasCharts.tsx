@@ -281,8 +281,16 @@ export function hitTestBarSlot(
   slots: CategorySlot[],
   plotTop: number,
   plotBottom: number,
+  clampToEdges = false,
 ): number | null {
-  if (slots.length === 0 || py < plotTop - 8 || py > plotBottom + 8) return null;
+  if (slots.length === 0) return null;
+  if (!clampToEdges && (py < plotTop - 8 || py > plotBottom + 8)) return null;
+  if (clampToEdges) {
+    const first = slots[0];
+    const last = slots[slots.length - 1];
+    if (px <= first.slotX) return first.rowIndex;
+    if (px >= last.slotX + last.slotW) return last.rowIndex;
+  }
   for (const s of slots) {
     if (px >= s.slotX && px <= s.slotX + s.slotW) {
       return s.rowIndex;
@@ -328,9 +336,11 @@ export function hitTestAreaIndex(
   points: AreaHitPoint[],
   plotLeft: number,
   plotRight: number,
+  clampToEdges = false,
 ): number | null {
-  if (points.length === 0 || px < plotLeft - 12 || px > plotRight + 12) return null;
-  let bestIdx = 0;
+  if (points.length === 0) return null;
+  if (!clampToEdges && (px < plotLeft - 12 || px > plotRight + 12)) return null;
+  let bestIdx = points[0].index;
   let bestDist = Infinity;
   for (const pt of points) {
     const d = Math.abs(px - pt.cx);
@@ -658,9 +668,81 @@ function drawReferenceLines(
   }
 }
 
+interface TooltipAnchor {
+  localX: number;
+  localY: number;
+  containerRect: DOMRect;
+  isTouch?: boolean;
+}
+
 interface FloatingTooltipProps {
-  anchor: { localX: number; localY: number; containerRect: DOMRect } | null;
+  anchor: TooltipAnchor | null;
   children: React.ReactNode;
+}
+
+export function computeTooltipPosition(
+  anchor: {
+    localX: number;
+    localY: number;
+    containerRect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;
+    isTouch?: boolean;
+  },
+  tipSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const { localX, localY, containerRect, isTouch } = anchor;
+  const vw = viewport.width;
+  const vh = viewport.height;
+  const absX = containerRect.left + localX;
+  const absY = containerRect.top + localY;
+
+  if (isTouch) {
+    // Center over the active column and float cleanly above the chart so the user's
+    // finger never covers the values while scrubbing horizontally.
+    const maxLeft = Math.max(8, vw - tipSize.width - 8);
+    const left = Math.max(8, Math.min(absX - tipSize.width / 2, maxLeft));
+
+    let top = containerRect.top - tipSize.height - 8;
+    if (top < 8) {
+      if (absY - tipSize.height - 36 >= 8) {
+        top = absY - tipSize.height - 36;
+      } else if (containerRect.bottom + 8 + tipSize.height <= vh - 8) {
+        top = containerRect.bottom + 8;
+      } else {
+        top = Math.max(8, Math.min(vh - tipSize.height - 8, absY + 28));
+      }
+    }
+    return { left, top };
+  }
+
+  const offset = 12;
+  const minLeft = containerRect.width >= tipSize.width + 16 ? containerRect.left + 6 : 8;
+  const maxLeft =
+    containerRect.width >= tipSize.width + 16
+      ? containerRect.right - tipSize.width - 6
+      : vw - tipSize.width - 8;
+
+  let left =
+    localX > containerRect.width * 0.58
+      ? absX - tipSize.width - offset
+      : absX + offset;
+  left = Math.max(minLeft, Math.min(left, Math.max(minLeft, maxLeft)));
+
+  let top: number;
+  if (containerRect.height >= tipSize.height + 16) {
+    const minTop = containerRect.top + 6;
+    const maxTop = containerRect.bottom - tipSize.height - 6;
+    top = Math.max(minTop, Math.min(absY - tipSize.height / 2, maxTop));
+  } else {
+    // Compact sparkline/bar charts (e.g. 64px SubscriberWidget): float cleanly above chart
+    top = containerRect.top - tipSize.height - 8;
+    if (top < 8) {
+      top = Math.min(vh - tipSize.height - 8, containerRect.bottom + 8);
+    }
+  }
+  top = Math.max(8, Math.min(top, vh - tipSize.height - 8));
+
+  return { left, top };
 }
 
 const ChartPortalTooltip: React.FC<FloatingTooltipProps> = ({ anchor, children }) => {
@@ -673,41 +755,13 @@ const ChartPortalTooltip: React.FC<FloatingTooltipProps> = ({ anchor, children }
       return;
     }
     const tipRect = tipRef.current.getBoundingClientRect();
-    const { localX, localY, containerRect } = anchor;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const offset = 12;
-
-    const absX = containerRect.left + localX;
-    const absY = containerRect.top + localY;
-
-    const minLeft = containerRect.width >= tipRect.width + 16 ? containerRect.left + 6 : 8;
-    const maxLeft =
-      containerRect.width >= tipRect.width + 16
-        ? containerRect.right - tipRect.width - 6
-        : vw - tipRect.width - 8;
-
-    let left =
-      localX > containerRect.width * 0.58
-        ? absX - tipRect.width - offset
-        : absX + offset;
-    left = Math.max(minLeft, Math.min(left, Math.max(minLeft, maxLeft)));
-
-    let top: number;
-    if (containerRect.height >= tipRect.height + 16) {
-      const minTop = containerRect.top + 6;
-      const maxTop = containerRect.bottom - tipRect.height - 6;
-      top = Math.max(minTop, Math.min(absY - tipRect.height / 2, maxTop));
-    } else {
-      // Compact sparkline/bar charts (e.g. 64px SubscriberWidget): float cleanly above chart
-      top = containerRect.top - tipRect.height - 8;
-      if (top < 8) {
-        top = Math.min(vh - tipRect.height - 8, containerRect.bottom + 8);
-      }
-    }
-    top = Math.max(8, Math.min(top, vh - tipRect.height - 8));
-
-    setCoords({ left, top });
+    setCoords(
+      computeTooltipPosition(
+        anchor,
+        { width: tipRect.width, height: tipRect.height },
+        { width: window.innerWidth, height: window.innerHeight },
+      ),
+    );
   }, [anchor, children]);
 
   if (!anchor || typeof document === 'undefined') return null;
@@ -731,6 +785,239 @@ const ChartPortalTooltip: React.FC<FloatingTooltipProps> = ({ anchor, children }
     document.body,
   );
 };
+
+interface ChartHitResult {
+  index: number;
+  anchorX: number;
+  anchorY: number;
+}
+
+interface UseChartInteractionParams<T> {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  hoveredIdxRef: React.MutableRefObject<number | null>;
+  data: T[];
+  hasTooltip: boolean;
+  onItemClick?: (row: T, index: number) => void;
+  scheduleDraw: () => void;
+  hitTest: (
+    px: number,
+    py: number,
+    opts: { isTouch: boolean; isTouchDrag: boolean },
+  ) => ChartHitResult | null;
+}
+
+function useChartInteraction<T>({
+  containerRef,
+  hoveredIdxRef,
+  data,
+  hasTooltip,
+  onItemClick,
+  scheduleDraw,
+  hitTest,
+}: UseChartInteractionParams<T>) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [tooltipAnchor, setTooltipAnchor] = useState<TooltipAnchor | null>(null);
+  const [isTouchPinned, setIsTouchPinned] = useState(false);
+
+  const isTouchActiveRef = useRef(false);
+  const touchGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    lockedHorizontal: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
+
+  const clearSelection = useCallback(() => {
+    touchGestureRef.current = null;
+    isTouchActiveRef.current = false;
+    setIsTouchPinned(false);
+    if (hoveredIdxRef.current !== null) {
+      hoveredIdxRef.current = null;
+      setHoveredIdx(null);
+      scheduleDraw();
+    }
+    setTooltipAnchor(null);
+  }, [hoveredIdxRef, scheduleDraw]);
+
+  useEffect(() => {
+    if (hoveredIdxRef.current !== null && hoveredIdxRef.current >= data.length) {
+      clearSelection();
+    }
+  }, [clearSelection, data.length, hoveredIdxRef]);
+
+  useEffect(() => {
+    if (!isTouchPinned) return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const handleDocPointerDown = (e: PointerEvent) => {
+      const container = containerRef.current;
+      if (container && e.target instanceof Node && container.contains(e.target)) {
+        return;
+      }
+      clearSelection();
+    };
+
+    const handleScroll = () => {
+      // Dismiss sticky touch tooltip once the user scrolls the page
+      if (!touchGestureRef.current?.lockedHorizontal) {
+        clearSelection();
+      }
+    };
+
+    const handleWindowPointerEnd = (e: PointerEvent) => {
+      const g = touchGestureRef.current;
+      if (g && g.pointerId === e.pointerId) {
+        if (g.moved) {
+          suppressClickUntilRef.current = Date.now() + 450;
+        }
+        touchGestureRef.current = null;
+      }
+    };
+
+    document.addEventListener('pointerdown', handleDocPointerDown, true);
+    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    window.addEventListener('pointerup', handleWindowPointerEnd);
+    window.addEventListener('pointercancel', handleWindowPointerEnd);
+    return () => {
+      document.removeEventListener('pointerdown', handleDocPointerDown, true);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('pointerup', handleWindowPointerEnd);
+      window.removeEventListener('pointercancel', handleWindowPointerEnd);
+    };
+  }, [clearSelection, containerRef, isTouchPinned]);
+
+  const applyHit = (
+    clientX: number,
+    clientY: number,
+    opts: { isTouch: boolean; isTouchDrag: boolean },
+  ) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const hit = hitTest(px, py, opts);
+    const nextIdx = hit ? hit.index : null;
+
+    if (hoveredIdxRef.current !== nextIdx) {
+      hoveredIdxRef.current = nextIdx;
+      setHoveredIdx(nextIdx);
+      scheduleDraw();
+    }
+    setIsTouchPinned(opts.isTouch && nextIdx !== null);
+    if (hit !== null && hasTooltip) {
+      setTooltipAnchor({
+        localX: hit.anchorX,
+        localY: hit.anchorY,
+        containerRect: rect,
+        isTouch: opts.isTouch,
+      });
+    } else {
+      setTooltipAnchor(null);
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    suppressClickUntilRef.current = 0;
+    if (e.pointerType !== 'touch') return;
+    touchGestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      lockedHorizontal: false,
+    };
+    isTouchActiveRef.current = true;
+    applyHit(e.clientX, e.clientY, { isTouch: true, isTouchDrag: false });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const isTouch = e.pointerType === 'touch';
+    if (isTouch) {
+      const g = touchGestureRef.current;
+      if (!g || g.pointerId !== e.pointerId) return;
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      if (!g.moved && Math.hypot(dx, dy) > 8) {
+        g.moved = true;
+      }
+      if (!g.lockedHorizontal) {
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+          // User is scrolling vertically (or pulling to refresh) rather than scrubbing
+          clearSelection();
+          return;
+        }
+        if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+          g.lockedHorizontal = true;
+        }
+      }
+      isTouchActiveRef.current = true;
+      applyHit(e.clientX, e.clientY, { isTouch: true, isTouchDrag: true });
+      return;
+    }
+
+    isTouchActiveRef.current = false;
+    applyHit(e.clientX, e.clientY, { isTouch: false, isTouchDrag: false });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== 'touch') return;
+    const g = touchGestureRef.current;
+    if (g && g.pointerId === e.pointerId) {
+      if (g.moved) {
+        suppressClickUntilRef.current = Date.now() + 450;
+      }
+      touchGestureRef.current = null;
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      clearSelection();
+    }
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
+    clearSelection();
+  };
+
+  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!onItemClick) return;
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return;
+    }
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const wasTouch = isTouchActiveRef.current;
+    const hit = hitTest(px, py, { isTouch: wasTouch, isTouchDrag: false });
+    if (hit !== null && data[hit.index]) {
+      if (wasTouch) {
+        clearSelection();
+      }
+      onItemClick(data[hit.index], hit.index);
+    }
+  };
+
+  return {
+    hoveredIdx,
+    tooltipAnchor,
+    canvasHandlers: {
+      onPointerDown: handlePointerDown,
+      onPointerMove: handlePointerMove,
+      onPointerUp: handlePointerUp,
+      onPointerCancel: handlePointerCancel,
+      onPointerLeave: handlePointerLeave,
+      onClick: handleClick,
+    },
+  };
+}
 
 function getMonoFont(el: HTMLElement): string {
   const val = getComputedStyle(el).getPropertyValue('--font-family-code').trim();
@@ -763,13 +1050,7 @@ export function StudioBarChart<T extends object>({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRev = useThemeRevision();
 
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const hoveredIdxRef = useRef<number | null>(null);
-  const [tooltipAnchor, setTooltipAnchor] = useState<{
-    localX: number;
-    localY: number;
-    containerRect: DOMRect;
-  } | null>(null);
 
   const geometryRef = useRef<{
     slots: CategorySlot[];
@@ -1009,50 +1290,25 @@ export function StudioBarChart<T extends object>({
     };
   }, [scheduleDraw]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'touch') return;
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const { slots, plotTop, plotBottom } = geometryRef.current;
-    const hit = hitTestBarSlot(px, py, slots, plotTop, plotBottom);
-
-    if (hoveredIdxRef.current !== hit) {
-      hoveredIdxRef.current = hit;
-      setHoveredIdx(hit);
-      scheduleDraw();
-    }
-    if (hit !== null && renderTooltip) {
-      setTooltipAnchor({ localX: px, localY: py, containerRect: rect });
-    } else {
-      setTooltipAnchor(null);
-    }
-  };
-
-  const handlePointerLeave = () => {
-    if (hoveredIdxRef.current !== null) {
-      hoveredIdxRef.current = null;
-      setHoveredIdx(null);
-      scheduleDraw();
-    }
-    setTooltipAnchor(null);
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!onBarClick) return;
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const { slots, plotTop, plotBottom } = geometryRef.current;
-    const hit = hitTestBarSlot(px, py, slots, plotTop, plotBottom);
-    if (hit !== null && data[hit]) {
-      onBarClick(data[hit], hit);
-    }
-  };
+  const { hoveredIdx, tooltipAnchor, canvasHandlers } = useChartInteraction({
+    containerRef,
+    hoveredIdxRef,
+    data,
+    hasTooltip: Boolean(renderTooltip),
+    onItemClick: onBarClick,
+    scheduleDraw,
+    hitTest: (px, py, { isTouch, isTouchDrag }) => {
+      const { slots, plotTop, plotBottom } = geometryRef.current;
+      const hit = hitTestBarSlot(px, py, slots, plotTop, plotBottom, isTouchDrag);
+      if (hit === null) return null;
+      const slot = slots[hit];
+      return {
+        index: hit,
+        anchorX: isTouch && slot ? slot.centerX : px,
+        anchorY: py,
+      };
+    },
+  });
 
   return (
     <div style={{ width: '100%', height }}>
@@ -1069,11 +1325,13 @@ export function StudioBarChart<T extends object>({
             width: '100%',
             height: '100%',
             display: 'block',
+            touchAction: 'pan-y',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
             cursor: onBarClick ? 'pointer' : 'default',
           }}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          onClick={handleClick}
+          {...canvasHandlers}
         />
       </div>
 
@@ -1126,13 +1384,7 @@ export function StudioAreaChart<T extends object>({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRev = useThemeRevision();
 
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const hoveredIdxRef = useRef<number | null>(null);
-  const [tooltipAnchor, setTooltipAnchor] = useState<{
-    localX: number;
-    localY: number;
-    containerRect: DOMRect;
-  } | null>(null);
 
   const hitPointsRef = useRef<{ points: AreaHitPoint[]; plotLeft: number; plotRight: number }>({
     points: [],
@@ -1430,41 +1682,24 @@ export function StudioAreaChart<T extends object>({
     };
   }, [scheduleDraw]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'touch') return;
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const { points, plotLeft, plotRight } = hitPointsRef.current;
-    const hit = hitTestAreaIndex(px, points, plotLeft, plotRight);
-
-    if (hoveredIdxRef.current !== hit) {
-      hoveredIdxRef.current = hit;
-      setHoveredIdx(hit);
-      scheduleDraw();
-    }
-    if (hit !== null && renderTooltip) {
+  const { hoveredIdx, tooltipAnchor, canvasHandlers } = useChartInteraction({
+    containerRef,
+    hoveredIdxRef,
+    data,
+    hasTooltip: Boolean(renderTooltip),
+    scheduleDraw,
+    hitTest: (px, py, { isTouchDrag }) => {
+      const { points, plotLeft, plotRight } = hitPointsRef.current;
+      const hit = hitTestAreaIndex(px, points, plotLeft, plotRight, isTouchDrag);
+      if (hit === null) return null;
       const pt = points.find((p) => p.index === hit);
-      setTooltipAnchor({
-        localX: pt?.cx ?? px,
-        localY: pt?.cy ?? py,
-        containerRect: rect,
-      });
-    } else {
-      setTooltipAnchor(null);
-    }
-  };
-
-  const handlePointerLeave = () => {
-    if (hoveredIdxRef.current !== null) {
-      hoveredIdxRef.current = null;
-      setHoveredIdx(null);
-      scheduleDraw();
-    }
-    setTooltipAnchor(null);
-  };
+      return {
+        index: hit,
+        anchorX: pt?.cx ?? px,
+        anchorY: pt?.cy ?? py,
+      };
+    },
+  });
 
   return (
     <div style={{ width: '100%', height }}>
@@ -1477,9 +1712,16 @@ export function StudioAreaChart<T extends object>({
       >
         <canvas
           ref={canvasRef}
-          style={{ width: '100%', height: '100%', display: 'block' }}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            touchAction: 'pan-y',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+          }}
+          {...canvasHandlers}
         />
       </div>
 
@@ -1517,13 +1759,7 @@ export function StudioScatterChart<T extends object>({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRev = useThemeRevision();
 
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const hoveredIdxRef = useRef<number | null>(null);
-  const [tooltipAnchor, setTooltipAnchor] = useState<{
-    localX: number;
-    localY: number;
-    containerRect: DOMRect;
-  } | null>(null);
 
   const hitPointsRef = useRef<ScatterHitPoint[]>([]);
 
@@ -1768,53 +2004,24 @@ export function StudioScatterChart<T extends object>({
     };
   }, [scheduleDraw]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'touch') return;
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const hit = hitTestScatterPoint(px, py, hitPointsRef.current, 18);
-
-    if (hoveredIdxRef.current !== hit) {
-      hoveredIdxRef.current = hit;
-      setHoveredIdx(hit);
-      scheduleDraw();
-    }
-    if (hit !== null && renderTooltip) {
+  const { hoveredIdx, tooltipAnchor, canvasHandlers } = useChartInteraction({
+    containerRef,
+    hoveredIdxRef,
+    data,
+    hasTooltip: Boolean(renderTooltip),
+    onItemClick: onPointClick ? (row) => onPointClick(row) : undefined,
+    scheduleDraw,
+    hitTest: (px, py, { isTouch }) => {
+      const hit = hitTestScatterPoint(px, py, hitPointsRef.current, isTouch ? 28 : 18);
+      if (hit === null) return null;
       const pt = hitPointsRef.current.find((p) => p.index === hit);
-      setTooltipAnchor({
-        localX: pt?.cx ?? px,
-        localY: pt?.cy ?? py,
-        containerRect: rect,
-      });
-    } else {
-      setTooltipAnchor(null);
-    }
-  };
-
-  const handlePointerLeave = () => {
-    if (hoveredIdxRef.current !== null) {
-      hoveredIdxRef.current = null;
-      setHoveredIdx(null);
-      scheduleDraw();
-    }
-    setTooltipAnchor(null);
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!onPointClick) return;
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const hit = hitTestScatterPoint(px, py, hitPointsRef.current, 18);
-    if (hit !== null && data[hit]) {
-      onPointClick(data[hit]);
-    }
-  };
+      return {
+        index: hit,
+        anchorX: pt?.cx ?? px,
+        anchorY: pt?.cy ?? py,
+      };
+    },
+  });
 
   return (
     <div style={{ width: '100%', height }}>
@@ -1831,11 +2038,13 @@ export function StudioScatterChart<T extends object>({
             width: '100%',
             height: '100%',
             display: 'block',
+            touchAction: 'pan-y',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
             cursor: onPointClick && hoveredIdx !== null ? 'pointer' : onPointClick ? 'crosshair' : 'default',
           }}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          onClick={handleClick}
+          {...canvasHandlers}
         />
       </div>
 

@@ -21,6 +21,7 @@ import type { LiveMetricsState } from '../../hooks/useLiveMetrics';
 import { formatRelativeTime } from '../../utils/format';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
+import { LivePill } from '../common/LivePill';
 import { platformMeta } from '../common/PlatformBadge';
 
 interface TopBarProps {
@@ -122,24 +123,6 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
     platform !== 'all' && connectedPlatforms.has(platform) ? platform : 'all';
 
   const showLiveToggle = selectedChannelId !== 'all' && channels.length > 0 && Boolean(onToggleLive);
-  const liveTooltip = (() => {
-    if (!liveEnabled) return 'Enable 5s live metrics polling';
-    if (liveState?.error) {
-      return `Live error: ${liveState.error} · Retrying every ${Math.round(liveState.intervalMs / 1000)}s`;
-    }
-    if (liveState?.isPaused) return 'Live paused (tab inactive)';
-    if (liveState?.data) {
-      const src =
-        liveState.data.source === 'studio_http'
-          ? 'Studio HTTP'
-          : liveState.data.source === 'youtube_api'
-            ? 'YouTube API'
-            : 'DB fallback';
-      const updated = new Date(liveState.data.fetched_at).toLocaleTimeString();
-      return `Live · ${src} (${Math.round(liveState.intervalMs / 1000)}s) · Updated ${updated}`;
-    }
-    return 'Connecting live metrics…';
-  })();
 
   return (
     <TopNav
@@ -234,21 +217,12 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             </Button>
           )}
 
-          {showLiveToggle && (
-            <Tooltip content={liveTooltip} placement="below">
-              <button
-                type="button"
-                className={`bys-live-pill tabular-nums ${
-                  liveEnabled ? (liveState?.isPaused ? 'is-paused' : 'is-live') : ''
-                }`}
-                aria-pressed={liveEnabled}
-                aria-label={liveEnabled ? 'Disable live metrics' : 'Enable live metrics'}
-                onClick={onToggleLive}
-              >
-                <span className="bys-live-dot" aria-hidden="true" />
-                <span>Live</span>
-              </button>
-            </Tooltip>
+          {showLiveToggle && onToggleLive && (
+            <LivePill
+              liveEnabled={liveEnabled}
+              liveState={liveState}
+              onToggle={onToggleLive}
+            />
           )}
 
           <Tooltip content={syncTooltip} placement="below">

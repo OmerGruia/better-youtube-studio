@@ -19,6 +19,7 @@ import {
 } from '../../ui';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ExpandableSearch } from '../common/ExpandableSearch';
+import { LiveDeltaChip, LiveFlash, LiveSweep, useLiveMetricTick } from '../common/LiveMetric';
 import { RollingNumber } from '../common/RollingNumber';
 import type { ContentFilter, DateRangeFilter, PlatformFilter, VideoRow } from '../../api/types';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -52,6 +53,58 @@ interface VideosTableViewProps {
 }
 
 type VideoTableRow = VideoRow & Record<string, unknown>;
+
+const LiveVideoViewsCell: React.FC<{ videoId: string; views: number }> = React.memo(
+  ({ videoId, views }) => {
+    const tick = useLiveMetricTick({ kind: 'video', videoId, field: 'views' }, views);
+    return (
+      <span className="bys-live-cell">
+        <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+        <Text size="sm" weight="semibold" hasTabularNumbers>
+          <RollingNumber value={formatCompactNumber(views)} numericValue={views} />
+        </Text>
+        <LiveSweep sweepKey={tick.sweepKey} />
+      </span>
+    );
+  },
+);
+LiveVideoViewsCell.displayName = 'LiveVideoViewsCell';
+
+const LiveVideoCommentsCell: React.FC<{ videoId: string; comments: number }> = React.memo(
+  ({ videoId, comments }) => {
+    const tick = useLiveMetricTick({ kind: 'video', videoId, field: 'comments' }, comments);
+    return (
+      <span className="bys-live-cell">
+        <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+        <Text size="sm" color="secondary" hasTabularNumbers>
+          <LiveFlash flashKey={tick.flashKey}>{formatCompactNumber(comments)}</LiveFlash>
+        </Text>
+        <LiveSweep sweepKey={tick.sweepKey} />
+      </span>
+    );
+  },
+);
+LiveVideoCommentsCell.displayName = 'LiveVideoCommentsCell';
+
+const LiveMobileViewsMetric: React.FC<{ videoId: string; views: number }> = React.memo(
+  ({ videoId, views }) => {
+    const tick = useLiveMetricTick({ kind: 'video', videoId, field: 'views' }, views);
+    return (
+      <div className="bys-video-card-metric bys-live-container">
+        <span className="bys-video-card-metric-label">Views</span>
+        <span
+          className="bys-video-card-metric-val"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
+        >
+          <RollingNumber value={formatCompactNumber(views)} numericValue={views} />
+          <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+        </span>
+        <LiveSweep sweepKey={tick.sweepKey} />
+      </div>
+    );
+  },
+);
+LiveMobileViewsMetric.displayName = 'LiveMobileViewsMetric';
 
 function numCompare(a: number | null | undefined, b: number | null | undefined): number {
   if (a == null && b == null) return 0;
@@ -246,11 +299,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         sortable: true,
         align: 'end',
         width: pixel(96),
-        renderCell: (row) => (
-          <Text size="sm" weight="semibold" hasTabularNumbers>
-            <RollingNumber value={formatCompactNumber(row.views)} numericValue={row.views} />
-          </Text>
-        ),
+        renderCell: (row) => <LiveVideoViewsCell videoId={row.video_id} views={row.views} />,
       },
       {
         key: 'performance_score',
@@ -488,11 +537,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
         sortable: true,
         align: 'end',
         width: pixel(92),
-        renderCell: (row) => (
-          <Text size="sm" color="secondary" hasTabularNumbers>
-            {formatCompactNumber(row.comments)}
-          </Text>
-        ),
+        renderCell: (row) => <LiveVideoCommentsCell videoId={row.video_id} comments={row.comments} />,
       },
       {
         key: 'subs_gained',
@@ -715,12 +760,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                   </div>
 
                   <div className="bys-video-card-metrics tabular-nums">
-                    <div className="bys-video-card-metric">
-                      <span className="bys-video-card-metric-label">Views</span>
-                      <span className="bys-video-card-metric-val">
-                        <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
-                      </span>
-                    </div>
+                    <LiveMobileViewsMetric videoId={v.video_id} views={v.views} />
                     <div className="bys-video-card-metric">
                       <span className="bys-video-card-metric-label">{rateLabel}</span>
                       <span

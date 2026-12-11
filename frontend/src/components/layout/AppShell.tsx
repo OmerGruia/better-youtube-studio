@@ -43,8 +43,10 @@ import { getPrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { useSyncFeedback } from '../../hooks/useSyncFeedback';
 import { formatCompactNumber, formatRelativeTime, toCompactThumbnailUrl } from '../../utils/format';
+import type { LiveMetricsState } from '../../hooks/useLiveMetrics';
 import { ExpandableSearch } from '../common/ExpandableSearch';
 import { GlassMenu, type GlassMenuOption } from '../common/GlassMenu';
+import { LivePill } from '../common/LivePill';
 import { platformMeta } from '../common/PlatformBadge';
 import { MobileFilterSlotProvider } from './MobileFilterSlotContext';
 
@@ -82,6 +84,9 @@ interface AppShellProps {
   quickSearchVideos: VideoRow[];
   onSelectQuickSearchVideo: (videoId: string) => void;
   externalMenuOpen?: boolean;
+  liveEnabled?: boolean;
+  onToggleLive?: () => void;
+  liveState?: LiveMetricsState;
   children: React.ReactNode;
 }
 
@@ -166,6 +171,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   quickSearchVideos,
   onSelectQuickSearchVideo,
   externalMenuOpen = false,
+  liveEnabled = false,
+  onToggleLive,
+  liveState,
   children,
 }) => {
   const isMobile = useIsMobile();
@@ -691,6 +699,15 @@ export const AppShell: React.FC<AppShellProps> = ({
               onSelect={onSelectChannel}
               onOpenChange={(open) => setMenuOpen('channel', open)}
             />
+
+            {selectedChannelId !== 'all' && channels.length > 0 && onToggleLive && (
+              <LivePill
+                compact
+                liveEnabled={liveEnabled}
+                liveState={liveState}
+                onToggle={onToggleLive}
+              />
+            )}
 
             {connectedPlatforms.size >= 2 && (
               <GlassMenu

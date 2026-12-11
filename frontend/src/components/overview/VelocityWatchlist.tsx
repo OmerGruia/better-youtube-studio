@@ -19,6 +19,7 @@ import {
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
 import { RollingNumber } from '../common/RollingNumber';
+import { LiveDeltaChip, LiveSweep, useLiveMetricTick } from '../common/LiveMetric';
 import { InlineSparkline } from '../videos/InlineSparkline';
 
 interface VelocityWatchlistProps {
@@ -26,6 +27,109 @@ interface VelocityWatchlistProps {
   onSelectVideo: (videoId: string) => void;
   onPrefetchVideo?: (videoId: string) => void;
 }
+
+const VelocityWatchlistRow: React.FC<{
+  video: VideoRow;
+  onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
+}> = React.memo(({ video: v, onSelectVideo, onPrefetchVideo }) => {
+  const tick = useLiveMetricTick(
+    { kind: 'video', videoId: v.video_id, field: 'views' },
+    v.views,
+  );
+  const showCtr = v.ctr_pct !== null && (v.content_type === 'long_form' || v.ctr_pct > 0);
+  return (
+    <button
+      type="button"
+      className="bys-list-row-btn bys-live-container"
+      onClick={() => onSelectVideo(v.video_id)}
+      onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+      onFocus={() => onPrefetchVideo?.(v.video_id)}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+          {v.title}
+        </div>
+        <HStack gap={1.5} vAlign="center" wrap="nowrap" style={{ marginTop: 3 }}>
+          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+            {formatRelativeTime(v.published_at)}
+            {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
+          </Text>
+          {v.viewed_pct !== null && (
+            <Tooltip content={METRIC_TOOLTIPS.vvsa}>
+              <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                · VVSA {formatPercent(v.viewed_pct)}
+              </Text>
+            </Tooltip>
+          )}
+          {showCtr && (
+            <Tooltip content={METRIC_TOOLTIPS.ctr}>
+              <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                · CTR {formatPercent(v.ctr_pct)}
+              </Text>
+            </Tooltip>
+          )}
+        </HStack>
+      </div>
+
+      <HStack gap={3} vAlign="center" style={{ flexShrink: 0 }}>
+        <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={64} height={24} />
+
+        <div style={{ textAlign: 'right', minWidth: 64 }}>
+          <div
+            className="tabular-nums"
+            style={{
+              fontSize: 13.5,
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              justifyContent: 'flex-end',
+            }}
+          >
+            <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+            <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
+          </div>
+          <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
+            {v.views_per_hour !== null ? (
+              <>
+                <RollingNumber
+                  value={formatCompactNumber(v.views_per_hour)}
+                  numericValue={v.views_per_hour}
+                />
+                /h
+              </>
+            ) : (
+              '—'
+            )}
+          </div>
+        </div>
+
+        <HStack gap={1.5} vAlign="center" style={{ minWidth: 52, justifyContent: 'flex-end' }}>
+          {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
+          {v.status_badge === 'flatlined' && <StatusDot variant="error" label="Flatlined" />}
+          <Text
+            size="xsm"
+            weight="semibold"
+            hasTabularNumbers
+            className={
+              v.status_badge === 'breakout'
+                ? 'bys-text-success'
+                : v.status_badge === 'flatlined'
+                  ? 'bys-text-error'
+                  : 'bys-text-secondary'
+            }
+          >
+            {formatOutlier(v.outlier_score)}
+          </Text>
+        </HStack>
+      </HStack>
+      <LiveSweep sweepKey={tick.sweepKey} />
+    </button>
+  );
+});
+
+VelocityWatchlistRow.displayName = 'VelocityWatchlistRow';
 
 export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = React.memo(({
   videos,
@@ -60,88 +164,14 @@ export const VelocityWatchlist: React.FC<VelocityWatchlistProps> = React.memo(({
           />
         ) : (
           <div className="bys-list">
-            {visibleVideos.map((v) => {
-              const showCtr =
-                v.ctr_pct !== null && (v.content_type === 'long_form' || v.ctr_pct > 0);
-              return (
-                <button
-                  key={v.video_id}
-                  type="button"
-                  className="bys-list-row-btn"
-                  onClick={() => onSelectVideo(v.video_id)}
-                  onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
-                  onFocus={() => onPrefetchVideo?.(v.video_id)}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                      {v.title}
-                    </div>
-                    <HStack gap={1.5} vAlign="center" wrap="nowrap" style={{ marginTop: 3 }}>
-                      <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                        {formatRelativeTime(v.published_at)}
-                        {formatShortTime(v.published_at) ? ` (${formatShortTime(v.published_at)})` : ''}
-                      </Text>
-                      {v.viewed_pct !== null && (
-                        <Tooltip content={METRIC_TOOLTIPS.vvsa}>
-                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                            · VVSA {formatPercent(v.viewed_pct)}
-                          </Text>
-                        </Tooltip>
-                      )}
-                      {showCtr && (
-                        <Tooltip content={METRIC_TOOLTIPS.ctr}>
-                          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                            · CTR {formatPercent(v.ctr_pct)}
-                          </Text>
-                        </Tooltip>
-                      )}
-                    </HStack>
-                  </div>
-
-                  <HStack gap={3} vAlign="center" style={{ flexShrink: 0 }}>
-                    <InlineSparkline points={v.sparkline_24h} status={v.status_badge} width={64} height={24} />
-
-                    <div style={{ textAlign: 'right', minWidth: 64 }}>
-                      <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                        <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
-                      </div>
-                      <div className="tabular-nums bys-text-secondary" style={{ fontSize: 11.5 }}>
-                        {v.views_per_hour !== null ? (
-                          <>
-                            <RollingNumber
-                              value={formatCompactNumber(v.views_per_hour)}
-                              numericValue={v.views_per_hour}
-                            />
-                            /h
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </div>
-                    </div>
-
-                    <HStack gap={1.5} vAlign="center" style={{ minWidth: 52, justifyContent: 'flex-end' }}>
-                      {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
-                      {v.status_badge === 'flatlined' && <StatusDot variant="error" label="Flatlined" />}
-                      <Text
-                        size="xsm"
-                        weight="semibold"
-                        hasTabularNumbers
-                        className={
-                          v.status_badge === 'breakout'
-                            ? 'bys-text-success'
-                            : v.status_badge === 'flatlined'
-                              ? 'bys-text-error'
-                              : 'bys-text-secondary'
-                        }
-                      >
-                        {formatOutlier(v.outlier_score)}
-                      </Text>
-                    </HStack>
-                  </HStack>
-                </button>
-              );
-            })}
+            {visibleVideos.map((v) => (
+              <VelocityWatchlistRow
+                key={v.video_id}
+                video={v}
+                onSelectVideo={onSelectVideo}
+                onPrefetchVideo={onPrefetchVideo}
+              />
+            ))}
           </div>
         )}
       </VStack>

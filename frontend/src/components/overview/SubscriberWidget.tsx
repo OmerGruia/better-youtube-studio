@@ -5,6 +5,7 @@ import { CHART_TOKENS } from '../../theme';
 import { formatCompactNumber, formatExactNumber, formatSignedCompact } from '../../utils/format';
 import { StudioBarChart } from '../charts/CanvasCharts';
 import { RollingNumber } from '../common/RollingNumber';
+import { LiveDeltaChip, LiveSweep, useLiveMetricTick } from '../common/LiveMetric';
 
 interface SubscriberWidgetProps {
   totalSubscribers: number | null | undefined;
@@ -42,6 +43,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
   trends = [],
 }) => {
   const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
+  const subsTick = useLiveMetricTick({ kind: 'subscribers' }, totalSubscribers);
   const milestone = hasCount ? getNextMilestone(totalSubscribers) : null;
   const rangeLabel = dateRange === 'all' ? 'all time' : dateRange;
   const daysInRange =
@@ -50,7 +52,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
   const hasTrendBars = trends.some((t) => t.subs_gained !== 0);
 
   return (
-    <Card padding={5} height="100%">
+    <Card padding={5} height="100%" className="bys-live-container">
       <VStack gap={4} height="100%" justify="between">
         <VStack gap={3}>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
@@ -87,10 +89,16 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
                 letterSpacing: '-0.03em',
                 lineHeight: 1.1,
                 color: 'var(--color-text-primary)',
+                display: 'inline-flex',
+                alignItems: 'baseline',
+                gap: 8,
               }}
             >
               {hasCount ? (
-                <RollingNumber value={formatExactNumber(totalSubscribers)} numericValue={totalSubscribers} />
+                <>
+                  <RollingNumber value={formatExactNumber(totalSubscribers)} numericValue={totalSubscribers} />
+                  <LiveDeltaChip delta={subsTick.delta} deltaKey={subsTick.deltaKey} />
+                </>
               ) : (
                 '—'
               )}
@@ -164,6 +172,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
           </VStack>
         )}
       </VStack>
+      <LiveSweep sweepKey={subsTick.sweepKey} />
     </Card>
   );
 });

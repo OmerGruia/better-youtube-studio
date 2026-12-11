@@ -32,6 +32,7 @@ import { AppShell } from './components/layout/AppShell';
 import { MobileBottomDock } from './components/layout/MobileBottomDock';
 import { TopBar } from './components/layout/TopBar';
 import { OverviewView } from './components/overview/OverviewView';
+import { LiveTickProvider, type LiveTickContextValue } from './contexts/LiveTickContext';
 
 const loadVideosTableView = () =>
   import('./components/videos/VideosTableView').then((m) => ({ default: m.VideosTableView }));
@@ -507,6 +508,31 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     return map;
   }, [liveEnabled, liveMetrics.data, effectiveChannelId]);
 
+  const liveTickValue = useMemo<LiveTickContextValue>(() => {
+    const activeData =
+      liveEnabled && liveMetrics.data && liveMetrics.data.channel_id === effectiveChannelId
+        ? liveMetrics.data
+        : null;
+    if (!liveEnabled || effectiveChannelId === 'all') {
+      return {
+        enabled: false,
+        fetchedAt: null,
+        channelId: effectiveChannelId,
+        subscriberActive: false,
+        totalViewsActive: false,
+        liveVideoMap: null,
+      };
+    }
+    return {
+      enabled: true,
+      fetchedAt: activeData?.fetched_at ?? null,
+      channelId: effectiveChannelId,
+      subscriberActive: activeData?.subscriber_count != null,
+      totalViewsActive: Boolean(activeData),
+      liveVideoMap,
+    };
+  }, [liveEnabled, effectiveChannelId, liveMetrics.data, liveVideoMap]);
+
   const liveOverlaidVideos = useMemo(() => {
     if (!liveVideoMap || liveVideoMap.size === 0) return resolvedVideos;
     let changed = false;
@@ -783,6 +809,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         quickSearchVideos={resolvedVideos}
         onSelectQuickSearchVideo={handleSelectQuickSearchVideo}
         externalMenuOpen={moreMenuOpen}
+        liveEnabled={liveEnabled}
+        onToggleLive={handleToggleLive}
+        liveState={liveMetrics}
         topBar={
           <TopBar
             channels={platformChannels}
@@ -823,13 +852,15 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           />
         }
       >
-        <div
-          key={activeView}
-          className="bys-view-enter"
-          data-direction={viewState.direction ?? undefined}
-        >
-          {renderMainContent()}
-        </div>
+        <LiveTickProvider value={liveTickValue}>
+          <div
+            key={activeView}
+            className="bys-view-enter"
+            data-direction={viewState.direction ?? undefined}
+          >
+            {renderMainContent()}
+          </div>
+        </LiveTickProvider>
       </AppShell>
 
       {hasOpenedDrawer && (

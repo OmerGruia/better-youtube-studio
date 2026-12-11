@@ -36,6 +36,7 @@ import {
 } from '../../hooks/useDashboardData';
 import { useAnimatedOpen } from '../../hooks/useAnimatedOpen';
 import { RollingNumber } from '../common/RollingNumber';
+import { LiveDeltaChip, LiveSweep, useLiveMetricTick } from '../common/LiveMetric';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
@@ -112,6 +113,65 @@ const KPI_METRIC_SPECS: SectionSpec[] = [
 const ALL_LAYOUT_SPECS: SectionSpec[] = [...CURATED_SECTIONS, ...KPI_METRIC_SPECS];
 const DEFAULT_HIDDEN_SECTIONS = new Set(['chart_daily_views', 'chart_watch_hours']);
 
+const TopOutlierRow: React.FC<{
+  video: VideoRow;
+  onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
+}> = React.memo(({ video: v, onSelectVideo, onPrefetchVideo }) => {
+  const tick = useLiveMetricTick(
+    { kind: 'video', videoId: v.video_id, field: 'views' },
+    v.views,
+  );
+  return (
+    <button
+      type="button"
+      className="bys-list-row-btn bys-live-container"
+      onClick={() => onSelectVideo(v.video_id)}
+      onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+      onFocus={() => onPrefetchVideo?.(v.video_id)}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
+          {v.title}
+        </div>
+        <Text type="supporting" color="secondary" size="xsm">
+          {v.channel_name} · {v.content_type === 'short' ? 'Short' : 'Long-form'}
+        </Text>
+      </div>
+      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+        <div
+          className="tabular-nums"
+          style={{
+            fontSize: 13.5,
+            fontWeight: 500,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+          <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
+        </div>
+        <HStack gap={1} vAlign="center" hAlign="end">
+          {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
+          <Text
+            size="xsm"
+            weight="semibold"
+            hasTabularNumbers
+            className={v.status_badge === 'breakout' ? 'bys-text-success' : 'bys-text-secondary'}
+          >
+            {formatOutlier(v.outlier_score)}
+          </Text>
+        </HStack>
+      </div>
+      <LiveSweep sweepKey={tick.sweepKey} />
+    </button>
+  );
+});
+
+TopOutlierRow.displayName = 'TopOutlierRow';
+
 export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   data,
   monetizationData,
@@ -134,6 +194,10 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   const layoutQuery = useOverviewLayout();
   const saveLayout = useSaveOverviewLayout();
   const settingsQuery = useSettings();
+  const totalViewsTick = useLiveMetricTick(
+    { kind: 'total_views' },
+    data?.kpis?.total_views ?? 0,
+  );
 
   const [activeKpiPopup, setActiveKpiPopup] = useState<KpiPopupId | null>(null);
   const lastActiveKpiRef = useRef<KpiPopupId | null>(null);
@@ -513,6 +577,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
         >
           {visibleKpiCells.map((cell, idx) => {
             const isLead = idx === 0;
+            const isLiveViewsCell = cell.id === 'kpi_metric_views';
             const content = (
               <>
                 <div className="bys-stat-label">
@@ -534,14 +599,21 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                     )}
                   </span>
                 </div>
-                <div className="bys-stat-value">
+                <div className="bys-stat-value" style={{ display: 'inline-flex', alignItems: 'baseline', gap: 8 }}>
                   <RollingNumber
                     value={cell.value}
                     numericValue={cell.numericValue}
                     resetKey={`${contentType}|${dateRange}`}
                   />
+                  {isLiveViewsCell && (
+                    <LiveDeltaChip
+                      delta={totalViewsTick.delta}
+                      deltaKey={totalViewsTick.deltaKey}
+                    />
+                  )}
                 </div>
                 <div className="bys-stat-sub">{cell.sub}</div>
+                {isLiveViewsCell && <LiveSweep sweepKey={totalViewsTick.sweepKey} />}
               </>
             );
             const leadClass = isLead ? ' bys-stat-cell-lead' : '';
@@ -728,39 +800,12 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                 ) : (
                   <div className="bys-list">
                     {topOutliers.map((v) => (
-                      <button
+                      <TopOutlierRow
                         key={v.video_id}
-                        type="button"
-                        className="bys-list-row-btn"
-                        onClick={() => onSelectVideo(v.video_id)}
-                        onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
-                        onFocus={() => onPrefetchVideo?.(v.video_id)}
-                      >
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                            {v.title}
-                          </div>
-                          <Text type="supporting" color="secondary" size="xsm">
-                            {v.channel_name} · {v.content_type === 'short' ? 'Short' : 'Long-form'}
-                          </Text>
-                        </div>
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                            <RollingNumber value={formatCompactNumber(v.views)} numericValue={v.views} />
-                          </div>
-                          <HStack gap={1} vAlign="center" hAlign="end">
-                            {v.status_badge === 'breakout' && <StatusDot variant="success" label="Breakout" />}
-                            <Text
-                              size="xsm"
-                              weight="semibold"
-                              hasTabularNumbers
-                              className={v.status_badge === 'breakout' ? 'bys-text-success' : 'bys-text-secondary'}
-                            >
-                              {formatOutlier(v.outlier_score)}
-                            </Text>
-                          </HStack>
-                        </div>
-                      </button>
+                        video={v}
+                        onSelectVideo={onSelectVideo}
+                        onPrefetchVideo={onPrefetchVideo}
+                      />
                     ))}
                   </div>
                 )}

@@ -18,6 +18,7 @@ import {
   formatShortDate,
   toCompactThumbnailUrl,
 } from '../../utils/format';
+import { LiveDeltaChip, LiveFlash, LiveSweep, useLiveMetricTick } from '../common/LiveMetric';
 
 type ScoreboardTab = 'top' | 'needs_work' | 'recent';
 
@@ -85,6 +86,111 @@ function computeLocalStreak(videos: VideoRow[], threshold = 5.5): ScoreboardStre
 
   return { current_streak, best_streak, threshold };
 }
+
+const ScoreboardVideoRow: React.FC<{
+  video: VideoRow;
+  idx: number;
+  activeTab: ScoreboardTab;
+  onSelectVideo: (videoId: string) => void;
+  onPrefetchVideo?: (videoId: string) => void;
+}> = React.memo(({ video: v, idx, activeTab, onSelectVideo, onPrefetchVideo }) => {
+  const tick = useLiveMetricTick(
+    { kind: 'video', videoId: v.video_id, field: 'views' },
+    v.views,
+  );
+  const ps = v.performance_score;
+  const tier = getScoreTier(ps);
+  const isScored = ps?.status === 'scored' && ps.score !== null;
+  const thumbSrc = toCompactThumbnailUrl(v.thumbnail_url, v.video_id, v.platform);
+  const isTopThree = activeTab === 'top' && idx < 3;
+
+  return (
+    <button
+      type="button"
+      className="bys-scoreboard-row bys-live-container"
+      onClick={() => onSelectVideo(v.video_id)}
+      onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
+      onFocus={() => onPrefetchVideo?.(v.video_id)}
+    >
+      <span
+        className={`bys-scoreboard-rank mono${
+          isTopThree ? ' is-highlight' : ''
+        }`}
+      >
+        {activeTab === 'recent' ? formatShortDate(v.published_at) : `#${idx + 1}`}
+      </span>
+
+      {thumbSrc ? (
+        <img
+          src={thumbSrc}
+          alt=""
+          width={52}
+          height={30}
+          loading="lazy"
+          decoding="async"
+          className="bys-scoreboard-thumb"
+        />
+      ) : (
+        <div className="bys-scoreboard-thumb" aria-hidden="true" />
+      )}
+
+      <div className="bys-scoreboard-title-col">
+        <span className="bys-scoreboard-title bys-truncate">{v.title}</span>
+        <span className="bys-scoreboard-meta mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          <LiveFlash flashKey={tick.flashKey}>
+            {formatCompactNumber(v.views)} views
+          </LiveFlash>
+          <LiveDeltaChip delta={tick.delta} deltaKey={tick.deltaKey} />
+          <span>· {formatRelativeTime(v.published_at)} · {v.content_type === 'short' ? 'Short' : 'Long'}</span>
+        </span>
+      </div>
+
+      {/* Mini Reach / Hook / Hold pillars */}
+      <div className="bys-scoreboard-pillars" aria-hidden="true">
+        {(ps?.pillars ?? []).map((pillar) => {
+          const pct =
+            pillar.score !== null
+              ? Math.max(0, Math.min(100, Math.round(pillar.score * 10)))
+              : 0;
+          const fillTone =
+            pillar.score === null
+              ? 'muted'
+              : pillar.score >= 7.5
+                ? 'success'
+                : pillar.score >= 3.8
+                  ? 'neutral'
+                  : 'error';
+          return (
+            <div
+              key={pillar.key}
+              className="bys-scoreboard-mini-pillar"
+              title={`${pillar.label}: ${pillar.value_display} (Target ${pillar.target_display}) · Score ${pillar.score !== null ? pillar.score.toFixed(1) : '—'}`}
+            >
+              <span className="bys-scoreboard-mini-label">{pillar.label}</span>
+              <div className="bys-score-bar-track">
+                <div
+                  className={`bys-score-bar-fill bys-score-bar-fill--${fillTone}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <span className={`bys-scoreboard-verdict is-${tier}`}>
+        {ps?.verdict ?? 'Too Early'}
+      </span>
+
+      <span className={`bys-scoreboard-score mono ${getTierColorClass(tier)}`}>
+        {isScored ? ps!.score!.toFixed(1) : '—'}
+      </span>
+      <LiveSweep sweepKey={tick.sweepKey} />
+    </button>
+  );
+});
+
+ScoreboardVideoRow.displayName = 'ScoreboardVideoRow';
 
 export const VideoScoreboardWidget: React.FC<VideoScoreboardWidgetProps> = React.memo(({
   videos,
@@ -364,95 +470,16 @@ export const VideoScoreboardWidget: React.FC<VideoScoreboardWidgetProps> = React
           />
         ) : (
           <div className="bys-scoreboard-list">
-            {visibleRows.map((v, idx) => {
-              const ps = v.performance_score;
-              const tier = getScoreTier(ps);
-              const isScored = ps?.status === 'scored' && ps.score !== null;
-              const thumbSrc = toCompactThumbnailUrl(v.thumbnail_url, v.video_id, v.platform);
-              const isTopThree = activeTab === 'top' && idx < 3;
-
-              return (
-                <button
-                  key={v.video_id}
-                  type="button"
-                  className="bys-scoreboard-row"
-                  onClick={() => onSelectVideo(v.video_id)}
-                  onMouseEnter={() => onPrefetchVideo?.(v.video_id)}
-                  onFocus={() => onPrefetchVideo?.(v.video_id)}
-                >
-                  <span
-                    className={`bys-scoreboard-rank mono${
-                      isTopThree ? ' is-highlight' : ''
-                    }`}
-                  >
-                    {activeTab === 'recent' ? formatShortDate(v.published_at) : `#${idx + 1}`}
-                  </span>
-
-                  {thumbSrc ? (
-                    <img
-                      src={thumbSrc}
-                      alt=""
-                      width={52}
-                      height={30}
-                      loading="lazy"
-                      decoding="async"
-                      className="bys-scoreboard-thumb"
-                    />
-                  ) : (
-                    <div className="bys-scoreboard-thumb" aria-hidden="true" />
-                  )}
-
-                  <div className="bys-scoreboard-title-col">
-                    <span className="bys-scoreboard-title bys-truncate">{v.title}</span>
-                    <span className="bys-scoreboard-meta mono">
-                      {formatCompactNumber(v.views)} views · {formatRelativeTime(v.published_at)} ·{' '}
-                      {v.content_type === 'short' ? 'Short' : 'Long'}
-                    </span>
-                  </div>
-
-                  {/* Mini Reach / Hook / Hold pillars */}
-                  <div className="bys-scoreboard-pillars" aria-hidden="true">
-                    {(ps?.pillars ?? []).map((pillar) => {
-                      const pct =
-                        pillar.score !== null
-                          ? Math.max(0, Math.min(100, Math.round(pillar.score * 10)))
-                          : 0;
-                      const fillTone =
-                        pillar.score === null
-                          ? 'muted'
-                          : pillar.score >= 7.5
-                            ? 'success'
-                            : pillar.score >= 3.8
-                              ? 'neutral'
-                              : 'error';
-                      return (
-                        <div
-                          key={pillar.key}
-                          className="bys-scoreboard-mini-pillar"
-                          title={`${pillar.label}: ${pillar.value_display} (Target ${pillar.target_display}) · Score ${pillar.score !== null ? pillar.score.toFixed(1) : '—'}`}
-                        >
-                          <span className="bys-scoreboard-mini-label">{pillar.label}</span>
-                          <div className="bys-score-bar-track">
-                            <div
-                              className={`bys-score-bar-fill bys-score-bar-fill--${fillTone}`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <span className={`bys-scoreboard-verdict is-${tier}`}>
-                    {ps?.verdict ?? 'Too Early'}
-                  </span>
-
-                  <span className={`bys-scoreboard-score mono ${getTierColorClass(tier)}`}>
-                    {isScored ? ps!.score!.toFixed(1) : '—'}
-                  </span>
-                </button>
-              );
-            })}
+            {visibleRows.map((v, idx) => (
+              <ScoreboardVideoRow
+                key={v.video_id}
+                video={v}
+                idx={idx}
+                activeTab={activeTab}
+                onSelectVideo={onSelectVideo}
+                onPrefetchVideo={onPrefetchVideo}
+              />
+            ))}
 
             {tabRows.length > 5 && (
               <div className="bys-scoreboard-footer">

@@ -1061,36 +1061,35 @@ body,
   max-width: 100%;
 }
 
+/* Live fetch: one-shot light overlay sweep, same language as the syncing pill shimmer */
 .bys-live-sweep {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
   pointer-events: none;
+}
+
+.bys-live-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(232, 69, 44, 0.85) 55%,
-    #e8452c 85%,
-    transparent 100%
+    105deg,
+    transparent 30%,
+    color-mix(in srgb, var(--color-accent, #e8452c) 16%, transparent) 50%,
+    transparent 70%
   );
-  transform-origin: left center;
-  animation: bys-live-sweep 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform: translateX(-100%);
+  animation: bys-live-sweep 1.1s linear forwards;
 }
 
 @keyframes bys-live-sweep {
-  0% {
-    transform: scaleX(0);
-    opacity: 0.9;
+  from {
+    transform: translateX(-100%);
   }
-  65% {
-    transform: scaleX(1);
-    opacity: 0.85;
-  }
-  100% {
-    transform: scaleX(1);
-    opacity: 0;
+  to {
+    transform: translateX(100%);
   }
 }
 
@@ -1613,8 +1612,8 @@ body,
     animation-iteration-count: 1 !important;
   }
 
-  .bys-live-sweep {
-    background: rgba(232, 69, 44, 0.45);
+  .bys-live-sweep::after {
+    background: color-mix(in srgb, var(--color-accent, #e8452c) 8%, transparent);
     transform: none;
     animation: bys-live-reduced-fade 600ms linear forwards;
   }
@@ -1989,12 +1988,14 @@ body,
   gap: 5px;
 }
 
-.bys-mobile-filter-bar .bys-live-pill {
+.bys-mobile-topbar .bys-live-pill {
   flex-shrink: 0;
-  height: 34px;
+  height: 36px;
+  min-height: 36px;
   padding: 0 12px;
+  gap: 6px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   letter-spacing: normal;
 }

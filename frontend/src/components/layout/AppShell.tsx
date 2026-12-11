@@ -635,6 +635,14 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              {selectedChannelId !== 'all' && channels.length > 0 && onToggleLive && (
+                <LivePill
+                  compact
+                  liveEnabled={liveEnabled}
+                  liveState={liveState}
+                  onToggle={onToggleLive}
+                />
+              )}
               <button
                 type="button"
                 tabIndex={mobileSearchOpen ? -1 : undefined}
@@ -699,15 +707,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               onSelect={onSelectChannel}
               onOpenChange={(open) => setMenuOpen('channel', open)}
             />
-
-            {selectedChannelId !== 'all' && channels.length > 0 && onToggleLive && (
-              <LivePill
-                compact
-                liveEnabled={liveEnabled}
-                liveState={liveState}
-                onToggle={onToggleLive}
-              />
-            )}
 
             {connectedPlatforms.size >= 2 && (
               <GlassMenu

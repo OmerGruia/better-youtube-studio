@@ -612,6 +612,10 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
         ...base.kpis,
         total_subscribers: nextSubs,
         total_views: nextViews,
+        views_last_24h:
+          base.kpis.views_last_24h != null
+            ? base.kpis.views_last_24h + videoViewDelta
+            : base.kpis.views_last_24h,
       },
       videos: nextVideos,
     };

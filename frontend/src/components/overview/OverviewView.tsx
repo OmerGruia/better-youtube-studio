@@ -198,6 +198,10 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
     { kind: 'total_views' },
     data?.kpis?.total_views ?? 0,
   );
+  const views24hTick = useLiveMetricTick(
+    { kind: 'total_views' },
+    data?.kpis?.views_last_24h ?? 0,
+  );
 
   const [activeKpiPopup, setActiveKpiPopup] = useState<KpiPopupId | null>(null);
   const lastActiveKpiRef = useRef<KpiPopupId | null>(null);
@@ -577,7 +581,12 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
         >
           {visibleKpiCells.map((cell, idx) => {
             const isLead = idx === 0;
-            const isLiveViewsCell = cell.id === 'kpi_metric_views';
+            const liveTick =
+              cell.id === 'kpi_metric_views'
+                ? totalViewsTick
+                : cell.id === 'kpi_metric_views_24h'
+                  ? views24hTick
+                  : null;
             const content = (
               <>
                 <div className="bys-stat-label">
@@ -605,15 +614,15 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                     numericValue={cell.numericValue}
                     resetKey={`${contentType}|${dateRange}`}
                   />
-                  {isLiveViewsCell && (
+                  {liveTick && (
                     <LiveDeltaChip
-                      delta={totalViewsTick.delta}
-                      deltaKey={totalViewsTick.deltaKey}
+                      delta={liveTick.delta}
+                      deltaKey={liveTick.deltaKey}
                     />
                   )}
                 </div>
                 <div className="bys-stat-sub">{cell.sub}</div>
-                {isLiveViewsCell && <LiveSweep sweepKey={totalViewsTick.sweepKey} />}
+                {liveTick && <LiveSweep sweepKey={liveTick.sweepKey} />}
               </>
             );
             const leadClass = isLead ? ' bys-stat-cell-lead' : '';

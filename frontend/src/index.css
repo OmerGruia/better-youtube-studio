@@ -1989,6 +1989,16 @@ body,
   gap: 5px;
 }
 
+.bys-mobile-filter-bar .bys-live-pill {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
 .bys-mobile-filter-bar > :first-child {
   flex: 0 1 auto;
   min-width: 0;

@@ -104,7 +104,7 @@ const KPI_METRIC_SPECS: SectionSpec[] = [
   { id: 'kpi_metric_views', label: 'Views' },
   { id: 'kpi_metric_views_24h', label: 'Views (24h)' },
   { id: 'kpi_metric_watch_hours', label: 'Watch Hours' },
-  { id: 'kpi_metric_subs_gained', label: 'Subs Gained' },
+  { id: 'kpi_metric_subs_gained', label: 'Subscribers' },
   { id: 'kpi_metric_hook', label: 'Avg CTR / VVSA' },
   { id: 'kpi_metric_retention', label: 'Retention' },
   { id: 'kpi_metric_breakouts', label: 'Breakouts' },
@@ -201,6 +201,10 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   const views24hTick = useLiveMetricTick(
     { kind: 'total_views' },
     data?.kpis?.views_last_24h ?? 0,
+  );
+  const subscribersTick = useLiveMetricTick(
+    { kind: 'subscribers' },
+    data?.kpis?.total_subscribers,
   );
 
   const [activeKpiPopup, setActiveKpiPopup] = useState<KpiPopupId | null>(null);
@@ -412,11 +416,11 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
     },
     {
       id: 'kpi_metric_subs_gained',
-      label: 'Subs Gained',
-      value: formatSignedCompact(kpis?.total_subs_gained ?? 0),
-      numericValue: kpis?.total_subs_gained ?? 0,
-      sub: 'Net new subscribers',
-      tooltip: METRIC_TOOLTIPS.subs,
+      label: 'Subscribers',
+      value: formatCompactNumber(kpis?.total_subscribers),
+      numericValue: kpis?.total_subscribers ?? null,
+      sub: `${formatSignedCompact(kpis?.total_subs_gained ?? 0)} ${(kpis?.total_subs_gained ?? 0) < 0 ? 'net' : 'gained'}`,
+      tooltip: 'Total channel subscribers and net subscribers gained in the selected window',
       onClick: () => setActiveKpiPopup('kpi_metric_subs_gained'),
     },
     {
@@ -586,7 +590,9 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                 ? totalViewsTick
                 : cell.id === 'kpi_metric_views_24h'
                   ? views24hTick
-                  : null;
+                  : cell.id === 'kpi_metric_subs_gained'
+                    ? subscribersTick
+                    : null;
             const content = (
               <>
                 <div className="bys-stat-label">

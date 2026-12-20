@@ -220,7 +220,7 @@ def test_studio_extractor_parses_real_list_creator_videos_and_yta_join() -> None
     assert v.video_id == "fP7aooGb9WU"
     assert v.content_type == "short"
     assert v.views == 400
-    assert v.viewed_pct == 80.0  # 320 / 400
+    assert v.viewed_pct is None  # Never derive Stayed-to-watch from ENGAGED_VIEWS/VIEWS
     assert v.watch_time_hours == 2.0
     assert v.impressions == 950
     assert v.ctr_pct == 14.5
@@ -325,6 +325,21 @@ def test_extract_video_hub_overview_cards_and_historical_curve() -> None:
                     ],
                 }
             },
+            {
+                "cardViewModel": {
+                    "topContent": {"sectionHeaderViewModel": {"headline": {"content": "Audience retention"}}},
+                    "bodyContent": [
+                        {"simpleMetricViewModel": {"value": {"content": "175%"}}},
+                        {"simpleMetricViewModel": {"value": {"content": "44%"}}},
+                        {
+                            "simpleMetricViewModel": {
+                                "value": {"content": "0:16"},
+                                "subtitle": {"content": "Average view duration"},
+                            }
+                        },
+                    ],
+                }
+            },
         ]
     }
 
@@ -334,6 +349,8 @@ def test_extract_video_hub_overview_cards_and_historical_curve() -> None:
     assert hv.realtime_views_60m == 10
     assert hv.viewed_pct == 56.4
     assert hv.swiped_away_pct == 43.6
+    assert hv.avd_seconds == 16.0
+    assert hv.avg_pct_viewed is None
     assert len(hv.historical_snapshots) == 13
 
 

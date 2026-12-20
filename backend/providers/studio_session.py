@@ -782,18 +782,11 @@ def extract_studio_metrics_from_payloads(
                     comments_val = _safe_int(comments_col[idx]) if idx < len(comments_col) else None
                     shares_val = _safe_int(shares_col[idx]) if idx < len(shares_col) else None
 
-                    # Derive Shorts VVSA (Viewed vs Swiped Away) from engaged/external views when applicable
+                    # Do not derive Shorts Stayed-to-watch (`viewed_pct`) from ENGAGED_VIEWS/VIEWS:
+                    # on Shorts those are different metrics (e.g. 48.8% vs 78.7% Stayed to watch),
+                    # and deriving it here overwrites the authoritative "How viewers engaged" card.
                     vvsa_val: float | None = None
                     existing_v = video_map.get(vid)
-                    is_known_short = existing_v is not None and existing_v.content_type == "short"
-                    if (
-                        is_known_short
-                        and v_views is not None
-                        and v_views > 0
-                        and v_engaged is not None
-                        and 0 <= v_engaged <= v_views
-                    ):
-                        vvsa_val = round((v_engaged / v_views) * 100.0, 2)
 
                     _merge_video(
                         NormalizedVideo(
@@ -1183,12 +1176,15 @@ def extract_video_hub_overview(
                         swiped_away_pct = round(num, 2)
             elif "audience retention" in hl_low:
                 for title_s, v_str, sub in metrics:
-                    label_low = f"{title_s or ''} {sub or ''}".lower()
+                    label_low = f"{title_s or ''} {sub or ''}".strip().lower()
+                    if not label_low:
+                        # Ignore unlabeled line-chart tooltip points (e.g. "175%", "44%")
+                        continue
                     if "average view duration" in label_low or (v_str and ":" in v_str):
                         dur = _parse_duration_str(v_str)
                         if dur is not None:
                             avd_seconds = dur
-                    elif "average percentage viewed" in label_low or (v_str and "%" in v_str):
+                    elif "average percentage viewed" in label_low:
                         pct = _parse_compact_number(v_str)
                         if pct is not None:
                             avg_pct_viewed = round(pct, 2)

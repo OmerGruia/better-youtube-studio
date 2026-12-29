@@ -12,6 +12,7 @@ interface SubscriberWidgetProps {
   subsGained: number;
   dateRange: DateRangeFilter;
   trends?: DailyTrendPoint[];
+  audienceLabel?: string;
 }
 
 const MILESTONES = [
@@ -41,6 +42,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
   subsGained,
   dateRange,
   trends = [],
+  audienceLabel = 'Subscribers',
 }) => {
   const hasCount = totalSubscribers !== null && totalSubscribers !== undefined;
   const subsTick = useLiveMetricTick({ kind: 'subscribers' }, totalSubscribers);
@@ -57,7 +59,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
         <VStack gap={3}>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Heading level={3} weight="semibold">
-              Subscribers
+              {audienceLabel}
             </Heading>
             <HStack gap={1.5} vAlign="center">
               <StatusDot
@@ -111,7 +113,7 @@ export const SubscriberWidget: React.FC<SubscriberWidgetProps> = React.memo(({
             )}
             {!hasCount && (
               <Text type="supporting" color="secondary">
-                Run Sync to fetch live subscriber count
+                Run Sync to fetch live {audienceLabel.toLowerCase()} count
               </Text>
             )}
           </HStack>

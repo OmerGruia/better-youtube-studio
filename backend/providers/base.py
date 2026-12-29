@@ -39,7 +39,7 @@ class NormalizedVideo:
     thumbnail_url: str | None = None
     published_at: str | None = None
     duration_seconds: int | None = None
-    content_type: Literal["short", "long_form"] | None = None
+    content_type: Literal["short", "long_form", "post"] | None = None
     views: int | None = None
     realtime_views_48h: int | None = None
     realtime_views_60m: int | None = None
@@ -83,7 +83,7 @@ class NormalizedScheduledVideo:
     scheduled_for: str
     thumbnail_url: str | None = None
     duration_seconds: int | None = None
-    content_type: Literal["short", "long_form"] = "short"
+    content_type: Literal["short", "long_form", "post"] = "short"
 
 
 @dataclass

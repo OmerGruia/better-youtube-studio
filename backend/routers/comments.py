@@ -96,35 +96,56 @@ async def sync_comments(
     if target_channel_id and target_channel_id != "all":
         ch = db.get_channel(target_channel_id)
         channels = [ch] if ch else []
-        channels_with_studio = [
-            c
-            for c in channels
-            if c.get("studio_session_path") and (c.get("platform") or "youtube") == "youtube"
+        channels_with_session = [
+            c for c in channels if c.get("studio_session_path")
         ]
     else:
         channels = db.list_channels()
-        channels_with_studio = [
+        channels_with_session = [
             c
             for c in channels
-            if c.get("studio_session_path")
-            and (c.get("platform") or "youtube") == "youtube"
-            and c.get("enabled", True)
+            if c.get("studio_session_path") and c.get("enabled", True)
         ]
 
-    if not channels_with_studio:
+    if not channels_with_session:
         raise HTTPException(
             status_code=400,
-            detail="No enabled YouTube channel with an active YouTube Studio session found to fetch comments.",
+            detail="No enabled channel with an active session found to fetch comments.",
         )
 
     succeeded = 0
     last_expired: SessionExpiredError | None = None
     last_error: Exception | None = None
-    for ch in channels_with_studio:
+    for ch in channels_with_session:
+        plat = ch.get("platform") or "youtube"
         try:
-            fetched = await sync_service.studio_provider.fetch_comments(
-                ch, video_id=req.video_id
-            )
+            if plat == "tiktok":
+                fetched = await sync_service.tiktok_provider.fetch_comments(
+                    ch, video_id=req.video_id
+                )
+            elif plat == "instagram":
+                recent_ig_ids: list[str] | None = None
+                if not req.video_id:
+                    with db.connection() as conn:
+                        id_rows = conn.execute(
+                            """
+                            SELECT video_id FROM videos
+                            WHERE channel_id = ?
+                            ORDER BY published_at DESC NULLS LAST, last_synced_at DESC
+                            LIMIT 6
+                            """,
+                            (ch["id"],),
+                        ).fetchall()
+                    recent_ig_ids = [r["video_id"] for r in id_rows]
+                fetched = await sync_service.instagram_provider.fetch_comments(
+                    ch,
+                    video_id=req.video_id,
+                    target_video_ids=recent_ig_ids,
+                )
+            else:
+                fetched = await sync_service.studio_provider.fetch_comments(
+                    ch, video_id=req.video_id
+                )
             db.upsert_comments(fetched)
             succeeded += 1
         except SessionExpiredError as exc:
@@ -132,14 +153,14 @@ async def sync_comments(
                 ch["id"], session_status="expired", session_message=str(exc)
             )
             last_expired = exc
-            if len(channels_with_studio) == 1:
+            if len(channels_with_session) == 1:
                 raise HTTPException(status_code=401, detail=str(exc)) from exc
         except Exception as exc:
             last_error = exc
-            if len(channels_with_studio) == 1:
+            if len(channels_with_session) == 1:
                 raise HTTPException(
                     status_code=502,
-                    detail=f"Failed to sync comments from YouTube Studio: {exc}",
+                    detail=f"Failed to sync comments from {plat}: {exc}",
                 ) from exc
 
     if succeeded == 0:
@@ -148,7 +169,7 @@ async def sync_comments(
         if last_error is not None:
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to sync comments from YouTube Studio: {last_error}",
+                detail=f"Failed to sync comments: {last_error}",
             ) from last_error
 
     rows = db.list_comments(

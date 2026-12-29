@@ -11,6 +11,7 @@ from typing import Any
 from backend.analytics import parse_iso_dt
 from backend.database import Database, utc_now_iso
 from backend.providers.base import ProviderSyncResult, SessionExpiredError
+from backend.providers.instagram_session import InstagramSessionProvider
 from backend.providers.studio_session import StudioSessionProvider
 from backend.providers.tiktok_session import TikTokStudioProvider
 from backend.providers.youtube_api import YouTubeApiProvider
@@ -58,10 +59,14 @@ class SyncService:
         *,
         studio_provider: StudioSessionProvider | None = None,
         tiktok_provider: TikTokStudioProvider | None = None,
+        instagram_provider: InstagramSessionProvider | None = None,
     ) -> None:
         self.db = db
         self.studio_provider = studio_provider or StudioSessionProvider()
         self.tiktok_provider = tiktok_provider or TikTokStudioProvider(
+            data_dir=self.studio_provider.data_dir
+        )
+        self.instagram_provider = instagram_provider or InstagramSessionProvider(
             data_dir=self.studio_provider.data_dir
         )
         self._lock = asyncio.Lock()
@@ -164,8 +169,12 @@ class SyncService:
                     avg_pct_viewed=d.avg_pct_viewed,
                 )
 
-            if result.provider in ("studio_session", "tiktok_session") and result.scheduled_videos_fetched:
-                sched_platform = "tiktok" if result.provider == "tiktok_session" else "youtube"
+            if result.provider in ("studio_session", "tiktok_session", "instagram_session") and result.scheduled_videos_fetched:
+                sched_platform = (
+                    "tiktok"
+                    if result.provider == "tiktok_session"
+                    else ("instagram" if result.provider == "instagram_session" else "youtube")
+                )
                 self.db.replace_scheduled_videos(
                     channel_id,
                     [
@@ -207,16 +216,81 @@ class SyncService:
         platform = channel.get("platform") or "youtube"
         now_iso = utc_now_iso()
 
-        # Guard Instagram explicitly (no live provider yet; never fall through to YouTube Studio)
+        # Route Instagram channels directly to InstagramSessionProvider
         if platform == "instagram":
-            return {
-                "channel_id": channel_id,
-                "tier": tier,
-                "status": "skipped",
-                "videos_updated": 0,
-                "snapshots_recorded": 0,
-                "message": "Instagram live sync is not yet supported.",
-            }
+            if tier == "live_pulse":
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "skipped",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": "Instagram sync runs on deep, historical, and manual tiers (skipped on 60s live pulse).",
+                }
+            if not channel.get("studio_session_path"):
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "skipped",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": "No Instagram session attached.",
+                }
+            run_id = self.db.create_sync_run(channel_id, tier, "instagram_session")
+            try:
+                res = await self.instagram_provider.fetch_channel_data(channel, tier=tier)
+                updated, snaps = self._persist_provider_result(channel_id, res)
+                self.db.update_channel_sync_meta(
+                    channel_id,
+                    last_synced_at=now_iso,
+                    last_deep_synced_at=now_iso if tier in ("manual", "deep_studio", "historical") else None,
+                    session_status="active",
+                    session_message="Instagram session active.",
+                )
+                msg = "; ".join(res.warnings) if res.warnings else f"Synced {updated} item(s) via Instagram"
+                self.db.finish_sync_run(
+                    run_id,
+                    status="partial" if res.warnings else "success",
+                    videos_updated=updated,
+                    snapshots_recorded=snaps,
+                    message=msg,
+                )
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "success",
+                    "videos_updated": updated,
+                    "snapshots_recorded": snaps,
+                    "message": msg,
+                }
+            except SessionExpiredError as exc:
+                safe_msg = _sanitize_error_message(exc)
+                self.db.update_channel_sync_meta(
+                    channel_id,
+                    session_status="expired",
+                    session_message=safe_msg,
+                )
+                self.db.finish_sync_run(run_id, status="session_expired", message=safe_msg)
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "session_expired",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": safe_msg,
+                }
+            except Exception as exc:
+                safe_msg = _sanitize_error_message(exc)
+                logger.warning("Instagram sync failed for %s: %s", channel_id, safe_msg)
+                self.db.finish_sync_run(run_id, status="error", message=safe_msg)
+                return {
+                    "channel_id": channel_id,
+                    "tier": tier,
+                    "status": "error",
+                    "videos_updated": 0,
+                    "snapshots_recorded": 0,
+                    "message": f"Instagram sync error: {safe_msg}",
+                }
 
         # Route TikTok channels directly to TikTokStudioProvider
         if platform == "tiktok":

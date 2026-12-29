@@ -554,6 +554,215 @@ class TikTokStudioProvider(DataProvider):
             warnings=warnings,
         )
 
+    async def fetch_comments(
+        self,
+        channel: dict[str, Any],
+        *,
+        video_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch comments from TikTok Studio Comments page."""
+        session_path_raw = channel.get("studio_session_path")
+        if not session_path_raw:
+            raise SessionExpiredError(
+                "No TikTok Studio session file configured for this account."
+            )
+        session_path = resolve_session_path(str(session_path_raw), self.data_dir)
+        if not session_path.exists():
+            raise SessionExpiredError(
+                f"TikTok Studio session file missing: {session_path.name}. Run tiktok-login CLI or import cookies."
+            )
+
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError as exc:
+            raise RuntimeError(
+                "Playwright is not installed. Run `pip install playwright && playwright install chromium`."
+            ) from exc
+
+        captured_payloads: list[dict[str, Any]] = []
+
+        async with session_lock(session_path):
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
+                )
+                context = await browser.new_context(
+                    storage_state=str(session_path),
+                    viewport={"width": 1440, "height": 900},
+                    user_agent=MODERN_CHROME_UA,
+                )
+                await context.route(
+                    "**/*",
+                    lambda route: route.abort()
+                    if route.request.resource_type in ("image", "media", "font")
+                    else route.continue_(),
+                )
+                page = await context.new_page()
+
+                async def _handle_response(response: Any) -> None:
+                    url = response.url
+                    url_low = url.lower()
+                    if "tiktok.com" not in url_low or not any(
+                        marker in url_low
+                        for marker in ("/comment/", "comment_list", "comment/list")
+                    ):
+                        return
+                    try:
+                        if response.status == 200:
+                            data = await response.json()
+                            if isinstance(data, dict):
+                                captured_payloads.append(data)
+                    except Exception:
+                        pass
+
+                page.on("response", _handle_response)
+
+                try:
+                    await page.goto(
+                        "https://www.tiktok.com/tiktokstudio/comment",
+                        wait_until="domcontentloaded",
+                        timeout=self.timeout_ms,
+                    )
+                    await page.wait_for_timeout(4500)
+
+                    if "/login" in page.url.lower():
+                        raise SessionExpiredError(
+                            "TikTok Studio session expired (redirected to login). Re-run `python -m backend.cli tiktok-login`."
+                        )
+
+                    try:
+                        if "/login" not in page.url.lower():
+                            rotated_state = await context.storage_state()
+                            write_session_file_atomic(session_path, rotated_state)
+                    except Exception:
+                        pass
+                finally:
+                    await context.close()
+                    await browser.close()
+
+        extracted = extract_tiktok_comments_from_payloads(captured_payloads, channel["id"])
+        if video_id:
+            return [c for c in extracted if c.get("video_id") == video_id]
+        return extracted
+
+
+def extract_tiktok_comments_from_payloads(
+    payloads: list[dict[str, Any]],
+    channel_id: str,
+    *,
+    now_ts: float | None = None,
+) -> list[dict[str, Any]]:
+    """Pure extractor walking TikTok Studio comment list JSON payloads."""
+    comments_by_id: dict[str, dict[str, Any]] = {}
+    ref_sec = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
+
+    def _rel_time(val: Any) -> str | None:
+        if isinstance(val, str) and not val.isdigit():
+            return val.strip() or None
+        sec = _safe_int(val)
+        if sec is None or sec <= 0:
+            return None
+        if sec > 10_000_000_000:
+            sec = sec // 1000
+        diff = max(0.0, ref_sec - sec)
+        if diff < 60:
+            return "just now"
+        if diff < 3600:
+            m = int(diff // 60)
+            return f"{m} minute{'s' if m != 1 else ''} ago"
+        if diff < 86400:
+            h = int(diff // 3600)
+            return f"{h} hour{'s' if h != 1 else ''} ago"
+        if diff < 7 * 86400:
+            d = int(diff // 86400)
+            return f"{d} day{'s' if d != 1 else ''} ago"
+        if diff < 30 * 86400:
+            w = int(diff // (7 * 86400))
+            return f"{w} week{'s' if w != 1 else ''} ago"
+        try:
+            return datetime.fromtimestamp(sec, tz=timezone.utc).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            return None
+
+    def _add_comment(node: dict[str, Any]) -> None:
+        raw_cid = node.get("cid") or node.get("comment_id")
+        text = node.get("text")
+        if not raw_cid or not isinstance(text, str) or not text.strip():
+            return
+        cid_str = str(raw_cid).strip()
+        cid = cid_str if cid_str.startswith("ttc_") else f"ttc_{cid_str}"
+
+        raw_aweme = node.get("aweme_id") or node.get("item_id")
+        vid: str | None = None
+        if raw_aweme:
+            aws = str(raw_aweme).strip()
+            vid = aws if aws.startswith("tt_") else f"tt_{aws}"
+
+        user = node.get("user") if isinstance(node.get("user"), dict) else {}
+        uid = str(user.get("unique_id") or user.get("uniqueId") or "").strip().lstrip("@")
+        nick = str(user.get("nickname") or user.get("nick_name") or "").strip()
+        author_name = f"@{uid}" if uid else (nick or "TikTok user")
+
+        avatar_raw = user.get("avatar_thumb") or user.get("avatarThumb") or user.get("avatar_url")
+        avatar_url: str | None = None
+        if isinstance(avatar_raw, dict):
+            ulist = avatar_raw.get("url_list") or []
+            if ulist and isinstance(ulist[0], str) and ulist[0].startswith("http"):
+                avatar_url = ulist[0]
+        elif isinstance(avatar_raw, str) and avatar_raw.startswith("http"):
+            avatar_url = avatar_raw
+
+        like_count = _safe_int(
+            node.get("digg_count")
+            if node.get("digg_count") is not None
+            else node.get("like_count")
+        )
+        is_hearted = bool(node.get("is_author_digged") or node.get("is_liked"))
+        pub_text = _rel_time(node.get("create_time") or node.get("createTime"))
+
+        comments_by_id[cid] = {
+            "comment_id": cid,
+            "channel_id": channel_id,
+            "platform": "tiktok",
+            "video_id": vid,
+            "author_name": author_name,
+            "author_avatar_url": avatar_url,
+            "text": text.strip(),
+            "published_text": pub_text,
+            "like_count": like_count or 0,
+            "is_hearted": is_hearted,
+            "author_is_owner": False,
+        }
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+        for list_key in ("comments", "comment_list"):
+            clist = node.get(list_key)
+            if isinstance(clist, list):
+                for c in clist:
+                    if isinstance(c, dict):
+                        _add_comment(c)
+        for k, val in node.items():
+            if k in ("comments", "comment_list"):
+                continue
+            if isinstance(val, (dict, list)):
+                _walk(val)
+
+    for payload in payloads:
+        _walk(payload)
+
+    return list(comments_by_id.values())
+
 
 def interactive_tiktok_login(
     account_slug: str, sessions_dir: Path

@@ -108,9 +108,9 @@ def test_comments_router_listing_filtering_and_platform_guards(
     assert bad_heart.status_code == 400
     assert "YouTube" in bad_heart.json()["detail"]
 
-    # Syncing comments for a TikTok channel is rejected with 400
-    bad_sync = client.post("/api/comments/sync", json={"channel_id": "tt-comm"})
-    assert bad_sync.status_code == 400
+    # Syncing comments for a TikTok channel now dispatches to TikTokStudioProvider (401 when session missing)
+    tt_sync = client.post("/api/comments/sync", json={"channel_id": "tt-comm"})
+    assert tt_sync.status_code == 401
 
     # Syncing comments across all channels only invokes Studio provider for YouTube channels
     called_channels: list[str] = []

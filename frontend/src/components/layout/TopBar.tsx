@@ -118,11 +118,20 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
     return base;
   }, [channels]);
 
+  const selectedChannel = channels.find((c) => c.id === selectedChannelId);
+  const activePlatform: PlatformFilter =
+    selectedChannelId !== 'all' && selectedChannel
+      ? (selectedChannel.platform ?? 'youtube')
+      : platform;
   const showPlatformFilter = connectedPlatforms.size >= 2;
   const effectivePlatformValue =
     platform !== 'all' && connectedPlatforms.has(platform) ? platform : 'all';
 
-  const showLiveToggle = selectedChannelId !== 'all' && channels.length > 0 && Boolean(onToggleLive);
+  const showLiveToggle =
+    selectedChannelId !== 'all' &&
+    channels.length > 0 &&
+    (selectedChannel?.platform ?? 'youtube') === 'youtube' &&
+    Boolean(onToggleLive);
 
   return (
     <TopNav
@@ -171,8 +180,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             </SegmentedControl>
           )}
 
-          {(platform === 'all' || platform === 'youtube') &&
-            (connectedPlatforms.size === 0 || connectedPlatforms.has('youtube')) && (
+          {activePlatform !== 'tiktok' && (
             <SegmentedControl
               label="Content type filter"
               size="sm"
@@ -180,8 +188,17 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               onChange={(val) => onChangeContentType(val as ContentFilter)}
             >
               <SegmentedControlItem value="all" label="All" />
-              <SegmentedControlItem value="short" label="Shorts" />
-              <SegmentedControlItem value="long_form" label="Long" />
+              <SegmentedControlItem
+                value="short"
+                label={activePlatform === 'instagram' ? 'Reels' : 'Shorts'}
+              />
+              {activePlatform !== 'instagram' && (
+                <SegmentedControlItem value="long_form" label="Long" />
+              )}
+              {(activePlatform === 'instagram' ||
+                (activePlatform === 'all' && connectedPlatforms.has('instagram'))) && (
+                <SegmentedControlItem value="post" label="Posts" />
+              )}
             </SegmentedControl>
           )}
 

@@ -396,6 +396,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <Text size="sm" weight="semibold">
                             {ch.name}
                           </Text>
+                          {ch.handle && (
+                            <Text type="supporting" color="secondary" size="xsm">
+                              {ch.handle}
+                            </Text>
+                          )}
                           {ch.source_types.map((st) => (
                             <Badge key={st} variant="neutral" label={st.replace('_', ' ')} />
                           ))}
@@ -443,7 +448,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </HStack>
 
                         <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                          {ch.video_count} videos ({ch.shorts_count} Shorts, {ch.long_form_count} Long-form) · Last synced{' '}
+                          {ch.platform === 'instagram'
+                            ? `${ch.video_count} items (${ch.shorts_count} Reels, ${ch.posts_count ?? 0} Posts)`
+                            : ch.platform === 'tiktok'
+                              ? `${ch.video_count} videos`
+                              : `${ch.video_count} videos (${ch.shorts_count} Shorts, ${ch.long_form_count} Long-form)`}
+                          {' · Last synced '}
                           {formatRelativeTime(ch.last_synced_at)}
                           {hasSession && ch.session_expires_at
                             ? ` · Cookie exp ${formatExpiryDate(ch.session_expires_at)}`
@@ -528,7 +538,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           rows={4}
                           value={cookieInput}
                           onChange={setCookieInput}
-                          placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
+                          placeholder={
+                            ch.platform === 'instagram'
+                              ? '[{"name": "sessionid", "value": "...", "domain": ".instagram.com", ...}]'
+                              : ch.platform === 'tiktok'
+                                ? '[{"name": "sessionid", "value": "...", "domain": ".tiktok.com", ...}]'
+                                : '[{"name": "SAPISID", "value": "...", "domain": ".youtube.com", ...}]'
+                          }
                         />
                         <input
                           ref={cookieFileRef}

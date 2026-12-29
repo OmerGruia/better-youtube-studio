@@ -114,6 +114,7 @@ async def import_studio_cookies(
         channel_id,
         payload.account_name.strip(),
         platform=plat,
+        handle=(payload.handle.strip() if payload.handle and payload.handle.strip() else None),
         add_source_type=source_type,
         studio_session_path=f"sessions/{saved_path.name}",
         session_status="active",
@@ -212,12 +213,6 @@ async def refresh_channel_session(
         session_path = resolve_session_path(raw_session, config.data_dir)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    if str(ch.get("platform") or "youtube") == "instagram":
-        raise HTTPException(
-            status_code=400,
-            detail="Instagram session refresh is not yet supported.",
-        )
 
     ok, message = await refresh_studio_session(
         session_path,

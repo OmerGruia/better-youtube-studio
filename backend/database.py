@@ -487,7 +487,8 @@ class Database:
                 SELECT c.*,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id) AS video_count,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'short') AS shorts_count,
-                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'post') AS posts_count
                 FROM channels c
                 {where_sql}
                 ORDER BY c.created_at ASC
@@ -503,7 +504,8 @@ class Database:
                 SELECT c.*,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id) AS video_count,
                        (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'short') AS shorts_count,
-                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'long_form') AS long_form_count,
+                       (SELECT COUNT(*) FROM videos v WHERE v.channel_id = c.id AND v.content_type = 'post') AS posts_count
                 FROM channels c
                 WHERE c.id = ?
                 """,
@@ -1511,11 +1513,12 @@ class Database:
                 conn.execute(
                     """
                     INSERT INTO comments (
-                        comment_id, channel_id, video_id, author_name,
+                        comment_id, channel_id, platform, video_id, author_name,
                         author_avatar_url, text, published_text, like_count,
                         is_hearted, author_is_owner, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(comment_id) DO UPDATE SET
+                        platform = COALESCE(excluded.platform, comments.platform),
                         video_id = COALESCE(excluded.video_id, comments.video_id),
                         author_name = excluded.author_name,
                         author_avatar_url = COALESCE(excluded.author_avatar_url, comments.author_avatar_url),
@@ -1529,6 +1532,7 @@ class Database:
                     (
                         item["comment_id"],
                         item["channel_id"],
+                        item.get("platform") or "youtube",
                         item.get("video_id"),
                         item["author_name"],
                         item.get("author_avatar_url"),

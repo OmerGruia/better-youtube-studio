@@ -263,9 +263,13 @@ async def test_instagram_skipped_and_tiktok_live_pulse_gated(db: Database) -> No
     )
 
     service = SyncService(db)
-    ig_res = await service.sync_channel(db.get_channel("ig-test"), tier="manual") if False else await service.sync_channel(db.get_channel("ig-test"), tier="manual")  # type: ignore[arg-type]
-    assert ig_res["status"] == "skipped"
+    ig_pulse = await service.sync_channel(db.get_channel("ig-test"), tier="live_pulse")  # type: ignore[arg-type]
+    assert ig_pulse["status"] == "skipped"
     assert db.get_channel("ig-test")["session_status"] == "active"  # type: ignore[index]
+
+    ig_manual = await service.sync_channel(db.get_channel("ig-test"), tier="manual")  # type: ignore[arg-type]
+    assert ig_manual["status"] == "session_expired"
+    assert db.get_channel("ig-test")["session_status"] == "expired"  # type: ignore[index]
 
     tt_pulse = await service.sync_channel(db.get_channel("tt-test"), tier="live_pulse")  # type: ignore[arg-type]
     assert tt_pulse["status"] == "skipped"

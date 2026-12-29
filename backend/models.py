@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 PlatformType = Literal["youtube", "tiktok", "instagram"]
 PlatformFilter = Literal["all", "youtube", "tiktok", "instagram"]
-ContentFilter = Literal["all", "short", "long_form"]
+ContentFilter = Literal["all", "short", "long_form", "post"]
 DateRangeFilter = Literal["7d", "28d", "90d", "all"]
 SyncTier = Literal["manual", "live_pulse", "deep_studio", "historical"]
 
@@ -35,6 +35,7 @@ class ChannelOut(BaseModel):
     video_count: int = 0
     shorts_count: int = 0
     long_form_count: int = 0
+    posts_count: int = 0
     last_synced_at: str | None = None
     last_deep_synced_at: str | None = None
     created_at: str
@@ -62,6 +63,7 @@ class SessionRefreshResponse(BaseModel):
 class CookieImportRequest(BaseModel):
     account_name: str = Field(..., min_length=1, max_length=100)
     platform: PlatformType = "youtube"
+    handle: str | None = None
     channel_id: str | None = None
     youtube_channel_id: str | None = None
     cookies_json: Any
@@ -102,7 +104,7 @@ class VideoRowOut(BaseModel):
     published_at: str | None = None
     age_hours: float | None = None
     duration_seconds: int | None = None
-    content_type: Literal["short", "long_form"]
+    content_type: Literal["short", "long_form", "post"]
     views: int
     realtime_views_48h: int | None = None
     realtime_views_60m: int | None = None
@@ -208,6 +210,7 @@ class KpiSummary(BaseModel):
     video_count: int = 0
     shorts_count: int = 0
     long_form_count: int = 0
+    posts_count: int = 0
     breakout_count: int = 0
     rate_metrics_min_views: int = 100
     rate_metrics_sample_count: int = 0

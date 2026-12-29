@@ -63,6 +63,7 @@ export const api = {
   importCookies: (payload: {
     account_name: string;
     platform?: PlatformType;
+    handle?: string;
     channel_id?: string;
     youtube_channel_id?: string;
     cookies_json: unknown;

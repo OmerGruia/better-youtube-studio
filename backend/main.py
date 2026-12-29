@@ -191,6 +191,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
+    from backend.providers.instagram_session import InstagramSessionProvider
     from backend.providers.studio_session import StudioSessionProvider
     from backend.providers.tiktok_session import TikTokStudioProvider
 
@@ -203,6 +204,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         db,
         studio_provider=StudioSessionProvider(data_dir=cfg.data_dir),
         tiktok_provider=TikTokStudioProvider(data_dir=cfg.data_dir),
+        instagram_provider=InstagramSessionProvider(data_dir=cfg.data_dir),
     )
     scheduler = SyncScheduler(db, sync_service)
 

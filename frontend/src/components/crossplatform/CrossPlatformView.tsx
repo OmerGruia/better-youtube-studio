@@ -27,7 +27,7 @@ interface CrossPlatformViewProps {
 
 type ClipRow = CrossPlatformClip & Record<string, unknown>;
 
-const PLATFORMS: PlatformType[] = ['youtube', 'tiktok'];
+const PLATFORMS: PlatformType[] = ['youtube', 'tiktok', 'instagram'];
 
 export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
   data,
@@ -148,7 +148,7 @@ export const CrossPlatformView: React.FC<CrossPlatformViewProps> = ({
         />
       </div>
 
-      <div className="bys-grid-2">
+      <div className="bys-grid-3">
         {PLATFORMS.map((plat) => {
           const item = totals.find((t) => t.platform === plat);
           const meta = platformMeta(plat);

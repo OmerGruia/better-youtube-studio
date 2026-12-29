@@ -20,7 +20,8 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import type { ContentFilter, DateRangeFilter, PlatformFilter } from '../../api/types';
 import { formatCompactNumber } from '../../utils/format';
-import { getStudioCommentUrl } from '../../utils/studioLinks';
+import { getPlatformOpenLabel, getStudioCommentUrl } from '../../utils/studioLinks';
+import { PlatformBadge } from '../common/PlatformBadge';
 
 interface CommentsViewProps {
   channelId: string;
@@ -209,6 +210,9 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                     />
                     <VStack gap={1.5} style={{ flex: 1, minWidth: 0 }}>
                       <HStack gap={2} vAlign="center" wrap="wrap" style={{ minWidth: 0 }}>
+                        {(platform === 'all' || (c.platform && c.platform !== 'youtube')) && c.platform && (
+                          <PlatformBadge platform={c.platform} compact />
+                        )}
                         <Text size="sm" weight="semibold">
                           {c.author_name}
                         </Text>
@@ -253,10 +257,18 @@ export const CommentsView: React.FC<CommentsViewProps> = ({
                         <Button
                           size="sm"
                           variant="ghost"
-                          label="Open in Studio"
-                          tooltip="Open in YouTube Studio to heart or reply"
+                          label={
+                            c.platform && c.platform !== 'youtube'
+                              ? `Open on ${getPlatformOpenLabel(c.platform)}`
+                              : 'Open in Studio'
+                          }
+                          tooltip={
+                            c.platform && c.platform !== 'youtube'
+                              ? `Open on ${getPlatformOpenLabel(c.platform)}`
+                              : 'Open in YouTube Studio to heart or reply'
+                          }
                           icon={<ExternalLink size={13} />}
-                          href={getStudioCommentUrl(c.video_id)}
+                          href={getStudioCommentUrl(c.video_id, c.platform)}
                           target="_blank"
                           rel="noopener noreferrer"
                         />

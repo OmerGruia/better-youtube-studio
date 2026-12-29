@@ -1,6 +1,6 @@
 export type PlatformType = 'youtube' | 'tiktok' | 'instagram';
 export type PlatformFilter = 'all' | PlatformType;
-export type ContentFilter = 'all' | 'short' | 'long_form';
+export type ContentFilter = 'all' | 'short' | 'long_form' | 'post';
 export type DateRangeFilter = '7d' | '28d' | '90d' | 'all';
 export type NavView =
   | 'overview'
@@ -32,6 +32,7 @@ export interface Channel {
   video_count: number;
   shorts_count: number;
   long_form_count: number;
+  posts_count?: number;
   last_synced_at: string | null;
   last_deep_synced_at: string | null;
   created_at: string;
@@ -80,7 +81,7 @@ export interface VideoRow {
   published_at: string | null;
   age_hours: number | null;
   duration_seconds: number | null;
-  content_type: 'short' | 'long_form';
+  content_type: 'short' | 'long_form' | 'post';
   views: number;
   realtime_views_48h: number | null;
   realtime_views_60m: number | null;
@@ -165,6 +166,7 @@ export interface KpiSummary {
   video_count: number;
   shorts_count: number;
   long_form_count: number;
+  posts_count?: number;
   breakout_count: number;
   rate_metrics_min_views?: number;
   rate_metrics_sample_count?: number;

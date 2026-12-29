@@ -135,6 +135,7 @@ const CONTENT_SHORT_LABELS: Record<ContentFilter, string> = {
   all: 'Type',
   short: 'Shorts',
   long_form: 'Long',
+  post: 'Posts',
 };
 
 export const AppShell: React.FC<AppShellProps> = ({
@@ -728,17 +729,39 @@ export const AppShell: React.FC<AppShellProps> = ({
               onOpenChange={(open) => setMenuOpen('date', open)}
             />
 
-            {(platform === 'all' || platform === 'youtube') &&
-              (connectedPlatforms.size === 0 || connectedPlatforms.has('youtube')) && (
-              <GlassMenu
-                label="Content type"
-                value={contentType}
-                options={CONTENT_OPTIONS}
-                triggerContent={CONTENT_SHORT_LABELS[contentType]}
-                onSelect={(val) => onChangeContentType(val as ContentFilter)}
-                onOpenChange={(open) => setMenuOpen('type', open)}
-              />
-            )}
+            {(() => {
+              const selCh = channels.find((c) => c.id === selectedChannelId);
+              const actPlat: PlatformFilter =
+                selectedChannelId !== 'all' && selCh ? (selCh.platform ?? 'youtube') : platform;
+              if (actPlat === 'tiktok') return null;
+              const mobileContentOpts: GlassMenuOption[] =
+                actPlat === 'instagram'
+                  ? [
+                      { value: 'all', label: 'All formats' },
+                      { value: 'short', label: 'Reels' },
+                      { value: 'post', label: 'Posts' },
+                    ]
+                  : actPlat === 'all' && connectedPlatforms.has('instagram')
+                    ? [
+                        ...CONTENT_OPTIONS,
+                        { value: 'post', label: 'Posts' },
+                      ]
+                    : CONTENT_OPTIONS;
+              const shortLbl =
+                actPlat === 'instagram' && contentType === 'short'
+                  ? 'Reels'
+                  : CONTENT_SHORT_LABELS[contentType];
+              return (
+                <GlassMenu
+                  label="Content type"
+                  value={contentType}
+                  options={mobileContentOpts}
+                  triggerContent={shortLbl}
+                  onSelect={(val) => onChangeContentType(val as ContentFilter)}
+                  onOpenChange={(open) => setMenuOpen('type', open)}
+                />
+              );
+            })()}
 
             <span ref={setMobileFilterSlot} id="bys-mobile-filter-slot" className="bys-mobile-filter-slot" />
           </div>

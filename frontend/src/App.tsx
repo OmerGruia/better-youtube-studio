@@ -348,8 +348,26 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
   );
 
   const hasYoutube = connectedPlatforms.size === 0 || connectedPlatforms.has('youtube');
+  const selectedChannel = useMemo(
+    () => channels.find((c) => c.id === effectiveChannelId) ?? null,
+    [channels, effectiveChannelId],
+  );
+  const activePlatform: PlatformFilter =
+    effectiveChannelId !== 'all' && selectedChannel
+      ? (selectedChannel.platform ?? 'youtube')
+      : platform;
   const effectiveContentType: ContentFilter =
-    platform === 'tiktok' || platform === 'instagram' || !hasYoutube ? 'short' : contentType;
+    activePlatform === 'tiktok'
+      ? 'all'
+      : activePlatform === 'instagram'
+        ? contentType === 'long_form'
+          ? 'all'
+          : contentType
+        : activePlatform === 'youtube'
+          ? contentType === 'post'
+            ? 'all'
+            : contentType
+          : contentType;
 
   const syncStatusQuery = useSyncStatus();
   const overviewQuery = useOverview(
@@ -367,8 +385,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
     canBootQueries &&
       activeView === 'overview' &&
       hasYoutube &&
-      platform !== 'tiktok' &&
-      platform !== 'instagram',
+      (activePlatform === 'all' || activePlatform === 'youtube'),
   );
   const crossPlatformQuery = useCrossPlatform(
     dateRange,
@@ -673,6 +690,9 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
             loading={overviewQuery.isLoading}
             videosLoading={overviewQuery.isLoading || videosQuery.isLoading}
             monetizationLoading={monetizationQuery.isLoading}
+            platform={activePlatform}
+            connectedPlatforms={connectedPlatforms}
+            onChangePlatform={handleChangePlatform}
             contentType={effectiveContentType}
             dateRange={dateRange}
             onSelectVideo={setSelectedVideoId}
@@ -698,7 +718,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
               videos={liveOverlaidVideos}
               loading={videosQuery.isLoading}
               channelId={effectiveChannelId}
-              platform={platform}
+              platform={activePlatform}
               contentType={effectiveContentType}
               dateRange={dateRange}
               minViewsForRates={settingsQuery.data?.min_views_for_rate_metrics}
@@ -714,7 +734,7 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
           <Suspense fallback={<ViewLoadingFallback />}>
             <CommentsView
               channelId={effectiveChannelId}
-              platform={platform}
+              platform={activePlatform}
               contentType={effectiveContentType}
               dateRange={dateRange}
               externalSearch={isMobile ? mobileSearchQuery : undefined}

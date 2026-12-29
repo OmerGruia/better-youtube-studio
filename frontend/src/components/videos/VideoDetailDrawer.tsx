@@ -36,6 +36,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLoadedFade } from '../../hooks/useLoadedFade';
 import { RollingNumber } from '../common/RollingNumber';
 import {
+  useChannels,
   useComments,
   useDeleteVideoTag,
   useSyncComments,
@@ -56,7 +57,13 @@ import {
   toCompactThumbnailUrl,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
-import { getStudioCommentUrl } from '../../utils/studioLinks';
+import {
+  getContentTypeLabel,
+  getExternalVideoUrl,
+  getPlatformOpenLabel,
+  getStudioCommentUrl,
+} from '../../utils/studioLinks';
+import { PlatformBadge } from '../common/PlatformBadge';
 
 interface VideoDetailDrawerProps {
   videoId: string | null;
@@ -86,6 +93,11 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
   const notesSavedTimerRef = useRef<number | null>(null);
 
   const { data: video, isLoading, isError, error, refetch } = useVideoDetail(activeVideoId);
+  const { data: allChannels } = useChannels();
+  const channelHandle = useMemo(
+    () => allChannels?.find((c) => c.id === video?.channel_id)?.handle ?? null,
+    [allChannels, video?.channel_id],
+  );
   const notesMutation = useUpdateVideoNotes(activeVideoId ?? '');
   const tagsMutation = useUpdateVideoTags(activeVideoId ?? '');
   const deleteTagMutation = useDeleteVideoTag(activeVideoId ?? '');
@@ -263,21 +275,23 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
         <VStack gap={6} className={shouldFade ? 'bys-content-fade' : undefined}>
           {/* Video Identity */}
           <VStack gap={3}>
-            {!isMobile && isYouTube && (
+            {!isMobile && (
               <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                  isLoading={deepRefreshMutation.isPending}
-                  icon={<RefreshCw size={13} />}
-                  onClick={() => deepRefreshMutation.mutate(video.video_id)}
-                />
+                {isYouTube && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                    isLoading={deepRefreshMutation.isPending}
+                    icon={<RefreshCw size={13} />}
+                    onClick={() => deepRefreshMutation.mutate(video.video_id)}
+                  />
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
-                  label="YouTube"
-                  href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                  label={getPlatformOpenLabel(video.platform)}
+                  href={getExternalVideoUrl(video.video_id, video.platform, video.content_type, channelHandle)}
                   target="_blank"
                   rel="noreferrer"
                   icon={<ExternalLink size={13} />}
@@ -302,9 +316,10 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                         {video.title}
                       </Heading>
                       <HStack gap={2} vAlign="center" wrap="wrap">
+                        <PlatformBadge platform={video.platform} />
                         <Badge
                           variant="neutral"
-                          label={video.content_type === 'short' ? 'Short' : 'Long-form'}
+                          label={getContentTypeLabel(video.content_type, video.platform)}
                         />
                         {video.status_badge === 'breakout' && (
                           <HStack gap={1.5} vAlign="center">
@@ -508,7 +523,8 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                   <Heading level={4} weight="semibold">
                     Metric Breakdown
                   </Heading>
-                  {video.age_hours !== null &&
+                  {isYouTube &&
+                    video.age_hours !== null &&
                     video.age_hours < 48 &&
                     (video.avg_pct_viewed === null || video.avd_seconds === null) && (
                       <Text type="supporting" color="secondary" size="xsm">
@@ -517,77 +533,121 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     )}
 
                   <div className="bys-grid-4">
-                    {[
-                      { label: 'Views', value: formatExactNumber(video.views), numericValue: video.views },
-                      {
-                        label: 'Watch Hours',
-                        value: formatCompactNumber(video.watch_time_hours),
-                        numericValue: video.watch_time_hours,
-                        tooltip: METRIC_TOOLTIPS.watchHours,
-                      },
-                      {
-                        label: 'Subs Gained',
-                        value: formatSignedExact(video.subs_gained),
-                        numericValue: video.subs_gained,
-                        tooltip: METRIC_TOOLTIPS.subs,
-                      },
-                      {
-                        label: 'VVSA',
-                        value: formatPercent(video.viewed_pct),
-                        numericValue: video.viewed_pct,
-                        tooltip: METRIC_TOOLTIPS.vvsa,
-                      },
-                      {
-                        label: 'Swiped Away',
-                        value: formatPercent(video.swiped_away_pct),
-                        numericValue: video.swiped_away_pct,
-                        tooltip: METRIC_TOOLTIPS.swipedAway,
-                      },
-                      {
-                        label: 'Retention',
-                        value: formatPercent(video.avg_pct_viewed),
-                        numericValue: video.avg_pct_viewed,
-                        tooltip: METRIC_TOOLTIPS.avgPctViewed,
-                      },
-                      {
-                        label: 'Loop %',
-                        value: formatPercent(video.loop_pct),
-                        numericValue: video.loop_pct,
-                        tooltip: METRIC_TOOLTIPS.loopPct,
-                      },
-                      {
-                        label: 'Impressions',
-                        value: formatCompactNumber(video.impressions),
-                        numericValue: video.impressions,
-                        tooltip: METRIC_TOOLTIPS.impressions,
-                      },
-                      {
-                        label: 'CTR',
-                        value: formatPercent(video.ctr_pct),
-                        numericValue: video.ctr_pct,
-                        tooltip: METRIC_TOOLTIPS.ctr,
-                      },
-                      {
-                        label: 'AVD',
-                        value: formatDuration(video.avd_seconds),
-                        numericValue: video.avd_seconds,
-                        tooltip: METRIC_TOOLTIPS.avd,
-                        noRoll: true,
-                      },
-                      { label: 'Likes', value: formatExactNumber(video.likes), numericValue: video.likes },
-                      {
-                        label: 'Comments',
-                        value: formatExactNumber(video.comments),
-                        numericValue: video.comments,
-                        tooltip: METRIC_TOOLTIPS.comments,
-                      },
-                      {
-                        label: 'Likes / View',
-                        value: formatPercent(video.likes_per_view_pct),
-                        numericValue: video.likes_per_view_pct,
-                        tooltip: METRIC_TOOLTIPS.likesPerView,
-                      },
-                    ].map((metric) => (
+                    {(isYouTube
+                      ? [
+                          { label: 'Views', value: formatExactNumber(video.views), numericValue: video.views },
+                          {
+                            label: 'Watch Hours',
+                            value: formatCompactNumber(video.watch_time_hours),
+                            numericValue: video.watch_time_hours,
+                            tooltip: METRIC_TOOLTIPS.watchHours,
+                          },
+                          {
+                            label: 'Subs Gained',
+                            value: formatSignedExact(video.subs_gained),
+                            numericValue: video.subs_gained,
+                            tooltip: METRIC_TOOLTIPS.subs,
+                          },
+                          {
+                            label: 'VVSA',
+                            value: formatPercent(video.viewed_pct),
+                            numericValue: video.viewed_pct,
+                            tooltip: METRIC_TOOLTIPS.vvsa,
+                          },
+                          {
+                            label: 'Swiped Away',
+                            value: formatPercent(video.swiped_away_pct),
+                            numericValue: video.swiped_away_pct,
+                            tooltip: METRIC_TOOLTIPS.swipedAway,
+                          },
+                          {
+                            label: 'Retention',
+                            value: formatPercent(video.avg_pct_viewed),
+                            numericValue: video.avg_pct_viewed,
+                            tooltip: METRIC_TOOLTIPS.avgPctViewed,
+                          },
+                          {
+                            label: 'Loop %',
+                            value: formatPercent(video.loop_pct),
+                            numericValue: video.loop_pct,
+                            tooltip: METRIC_TOOLTIPS.loopPct,
+                          },
+                          {
+                            label: 'Impressions',
+                            value: formatCompactNumber(video.impressions),
+                            numericValue: video.impressions,
+                            tooltip: METRIC_TOOLTIPS.impressions,
+                          },
+                          {
+                            label: 'CTR',
+                            value: formatPercent(video.ctr_pct),
+                            numericValue: video.ctr_pct,
+                            tooltip: METRIC_TOOLTIPS.ctr,
+                          },
+                          {
+                            label: 'AVD',
+                            value: formatDuration(video.avd_seconds),
+                            numericValue: video.avd_seconds,
+                            tooltip: METRIC_TOOLTIPS.avd,
+                            noRoll: true,
+                          },
+                          { label: 'Likes', value: formatExactNumber(video.likes), numericValue: video.likes },
+                          {
+                            label: 'Comments',
+                            value: formatExactNumber(video.comments),
+                            numericValue: video.comments,
+                            tooltip: METRIC_TOOLTIPS.comments,
+                          },
+                          {
+                            label: 'Likes / View',
+                            value: formatPercent(video.likes_per_view_pct),
+                            numericValue: video.likes_per_view_pct,
+                            tooltip: METRIC_TOOLTIPS.likesPerView,
+                          },
+                        ]
+                      : [
+                          { label: 'Views', value: formatExactNumber(video.views), numericValue: video.views },
+                          { label: 'Likes', value: formatExactNumber(video.likes), numericValue: video.likes },
+                          {
+                            label: 'Comments',
+                            value: formatExactNumber(video.comments),
+                            numericValue: video.comments,
+                            tooltip: METRIC_TOOLTIPS.comments,
+                          },
+                          { label: 'Shares', value: formatExactNumber(video.shares), numericValue: video.shares },
+                          { label: 'Saves', value: formatExactNumber(video.saves ?? 0), numericValue: video.saves ?? 0 },
+                          ...(video.reach != null
+                            ? [{ label: 'Reach', value: formatExactNumber(video.reach), numericValue: video.reach }]
+                            : []),
+                          ...(video.avg_pct_viewed != null
+                            ? [
+                                {
+                                  label: 'Retention',
+                                  value: formatPercent(video.avg_pct_viewed),
+                                  numericValue: video.avg_pct_viewed,
+                                  tooltip: METRIC_TOOLTIPS.avgPctViewed,
+                                },
+                              ]
+                            : []),
+                          ...(video.avd_seconds != null
+                            ? [
+                                {
+                                  label: 'AVD',
+                                  value: formatDuration(video.avd_seconds),
+                                  numericValue: video.avd_seconds,
+                                  tooltip: METRIC_TOOLTIPS.avd,
+                                  noRoll: true,
+                                },
+                              ]
+                            : []),
+                          {
+                            label: 'Likes / View',
+                            value: formatPercent(video.likes_per_view_pct),
+                            numericValue: video.likes_per_view_pct,
+                            tooltip: METRIC_TOOLTIPS.likesPerView,
+                          },
+                        ]
+                    ).map((metric) => (
                       <div key={metric.label} className="bys-metric-tile">
                         {metric.tooltip ? (
                           <Tooltip content={metric.tooltip}>
@@ -723,38 +783,34 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                     <Heading level={4} weight="semibold">
                       Comments ({commentsQuery.data?.length ?? 0})
                     </Heading>
-                    {isYouTube && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        label={syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
-                        isLoading={syncCommentsMutation.isPending}
-                        icon={<RefreshCw size={12} />}
-                        onClick={() =>
-                          syncCommentsMutation.mutate(
-                            {
-                              channel_id: video.channel_id,
-                              video_id: video.video_id,
-                            },
-                            {
-                              onError: (err) =>
-                                showToast({
-                                  type: 'error',
-                                  body: err instanceof Error ? err.message : 'Failed to fetch comments',
-                                  autoHideDuration: 5000,
-                                }),
-                            },
-                          )
-                        }
-                      />
-                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={syncCommentsMutation.isPending ? 'Fetching…' : 'Fetch Comments'}
+                      isLoading={syncCommentsMutation.isPending}
+                      icon={<RefreshCw size={12} />}
+                      onClick={() =>
+                        syncCommentsMutation.mutate(
+                          {
+                            channel_id: video.channel_id,
+                            video_id: video.video_id,
+                          },
+                          {
+                            onError: (err) =>
+                              showToast({
+                                type: 'error',
+                                body: err instanceof Error ? err.message : 'Failed to fetch comments',
+                                autoHideDuration: 5000,
+                              }),
+                          },
+                        )
+                      }
+                    />
                   </HStack>
 
                   {(commentsQuery.data ?? []).length === 0 ? (
                     <Text type="supporting" color="secondary" size="xsm">
-                      {isYouTube
-                        ? 'No cached comments for this video yet. Click Fetch Comments to load them from YouTube Studio.'
-                        : 'Comment syncing is currently supported for YouTube videos.'}
+                      No cached comments for this video yet. Click Fetch Comments to load them.
                     </Text>
                   ) : (
                     <div className="bys-list">
@@ -779,28 +835,26 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
                                 {c.text}
                               </Text>
                             </div>
-                            {isYouTube && (
-                              <HStack gap={1.5} vAlign="center">
-                                {c.is_hearted && (
-                                  <Heart
-                                    size={13}
-                                    fill="var(--color-error)"
-                                    color="var(--color-error)"
-                                    aria-label="Hearted"
-                                  />
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  label="Studio"
-                                  tooltip="Open in YouTube Studio to heart or reply"
-                                  icon={<ExternalLink size={13} />}
-                                  href={getStudioCommentUrl(c.video_id?.trim() || video?.video_id)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                            <HStack gap={1.5} vAlign="center">
+                              {c.is_hearted && (
+                                <Heart
+                                  size={13}
+                                  fill="var(--color-error)"
+                                  color="var(--color-error)"
+                                  aria-label="Hearted"
                                 />
-                              </HStack>
-                            )}
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                label={getPlatformOpenLabel(video.platform)}
+                                tooltip={`Open on ${getPlatformOpenLabel(video.platform)}`}
+                                icon={<ExternalLink size={13} />}
+                                href={getStudioCommentUrl(c.video_id?.trim() || video?.video_id, video.platform)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              />
+                            </HStack>
                           </div>
                       ))}
                     </div>
@@ -884,23 +938,25 @@ export const VideoDetailDrawer: React.FC<VideoDetailDrawerProps> = ({
 
           <div className="bys-sheet-body bys-video-detail-sheet-body">{detailBody}</div>
 
-          {video && isYouTube && (
+          {video && (
             <div className="bys-video-detail-sheet-footer">
-              <Button
-                size="lg"
-                width="100%"
-                variant="secondary"
-                label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
-                isLoading={deepRefreshMutation.isPending}
-                icon={<RefreshCw size={14} />}
-                onClick={() => deepRefreshMutation.mutate(video.video_id)}
-              />
+              {isYouTube && (
+                <Button
+                  size="lg"
+                  width="100%"
+                  variant="secondary"
+                  label={deepRefreshMutation.isPending ? 'Fetching…' : 'Deep Sync'}
+                  isLoading={deepRefreshMutation.isPending}
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => deepRefreshMutation.mutate(video.video_id)}
+                />
+              )}
               <Button
                 size="lg"
                 width="100%"
                 variant="primary"
-                label="YouTube"
-                href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                label={getPlatformOpenLabel(video.platform)}
+                href={getExternalVideoUrl(video.video_id, video.platform, video.content_type, channelHandle)}
                 target="_blank"
                 rel="noreferrer"
                 icon={<ExternalLink size={14} />}

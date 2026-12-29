@@ -43,6 +43,7 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   // Cookie JSON state
   const [cookiePlatform, setCookiePlatform] = useState<PlatformType>('youtube');
   const [cookieAccount, setCookieAccount] = useState('');
+  const [cookieHandle, setCookieHandle] = useState('');
   const [cookieYtId, setCookieYtId] = useState('');
   const [cookieRaw, setCookieRaw] = useState('');
   const [cookieBusy, setCookieBusy] = useState(false);
@@ -57,7 +58,9 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
   const cliCommand =
     cookiePlatform === 'tiktok'
       ? '.venv/bin/python -m backend.cli tiktok-login --account my-tiktok'
-      : '.venv/bin/python -m backend.cli login --account main-channel';
+      : cookiePlatform === 'instagram'
+        ? '.venv/bin/python -m backend.cli instagram-login --account my-instagram'
+        : '.venv/bin/python -m backend.cli login --account main-channel';
 
   const refreshAll = async () => {
     await qc.invalidateQueries();
@@ -118,6 +121,10 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
       await api.importCookies({
         account_name: cookieAccount.trim(),
         platform: cookiePlatform,
+        handle:
+          cookiePlatform === 'instagram' || cookiePlatform === 'tiktok'
+            ? cookieHandle.trim() || undefined
+            : undefined,
         youtube_channel_id: cookiePlatform === 'youtube' ? cookieYtId.trim() || undefined : undefined,
         cookies_json: parsed,
       });
@@ -239,11 +246,12 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               >
                 <SegmentedControlItem value="youtube" label="YT" />
                 <SegmentedControlItem value="tiktok" label="TikTok" />
+                <SegmentedControlItem value="instagram" label="IG" />
               </SegmentedControl>
             </HStack>
 
             <Text type="supporting" color="secondary" size="sm">
-              Connect YouTube Studio or TikTok Studio sessions via local Chrome login or imported cookie JSON.
+              Connect YouTube Studio, TikTok Studio, or Instagram sessions via local Chrome login or imported cookie JSON.
             </Text>
 
             <div className="bys-code-block">
@@ -267,6 +275,16 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
                 value={cookieAccount}
                 onChange={setCookieAccount}
               />
+              {(cookiePlatform === 'instagram' || cookiePlatform === 'tiktok') && (
+                <TextInput
+                  label="Handle"
+                  isOptional
+                  size="sm"
+                  placeholder="@username"
+                  value={cookieHandle}
+                  onChange={setCookieHandle}
+                />
+              )}
               {cookiePlatform === 'youtube' && (
                 <TextInput
                   label="YouTube Channel ID"
@@ -280,7 +298,13 @@ export const ConnectOnboarding: React.FC<ConnectOnboardingProps> = ({ onConnecte
               <TextArea
                 label="storage_state.json or Cookie Array"
                 rows={3}
-                placeholder='[{"name": "SAPISID", "value": "...", "domain": ".youtube.com"}]'
+                placeholder={
+                  cookiePlatform === 'instagram'
+                    ? '[{"name": "sessionid", "value": "...", "domain": ".instagram.com"}]'
+                    : cookiePlatform === 'tiktok'
+                      ? '[{"name": "sessionid", "value": "...", "domain": ".tiktok.com"}]'
+                      : '[{"name": "SAPISID", "value": "...", "domain": ".youtube.com"}]'
+                }
                 value={cookieRaw}
                 onChange={setCookieRaw}
               />

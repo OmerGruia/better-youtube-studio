@@ -339,10 +339,17 @@ async def load_external_queue_feed(
         else 0.0
     )
 
+    plat_set = {item.platform for item in items if item.platform}
+    has_non_yt = any(p != "youtube" for p in plat_set)
+    base_label = (
+        "Studio Scheduled Uploads"
+        if has_non_yt
+        else "YouTube Studio Scheduled Uploads"
+    )
     source_label = (
-        f"YouTube Studio + {source}"
+        f"{'Scheduled Uploads' if has_non_yt else 'YouTube Studio'} + {source}"
         if source and studio_rows
-        else (source or "YouTube Studio Scheduled Uploads")
+        else (source or base_label)
     )
 
     return QueueFeedResponse(

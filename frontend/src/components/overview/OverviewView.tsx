@@ -26,6 +26,7 @@ import type {
   MonetizationResponse,
   OverviewResponse,
   OverviewWidgetConfig,
+  PlatformFilter,
   QueueFeedResponse,
   VideoRow,
 } from '../../api/types';
@@ -50,7 +51,8 @@ import {
   formatSignedCompact,
 } from '../../utils/format';
 import { METRIC_TOOLTIPS } from '../../utils/metrics';
-import { getStudioCommentUrl } from '../../utils/studioLinks';
+import { getContentTypeLabel, getPlatformOpenLabel, getStudioCommentUrl } from '../../utils/studioLinks';
+import { PlatformBadge } from '../common/PlatformBadge';
 import { useMobileFilterSlot } from '../layout/MobileFilterSlotContext';
 import type { KpiPopupId } from './KpiDetailPopup';
 import { QueuedVideosWidget } from './QueuedVideosWidget';
@@ -73,6 +75,9 @@ interface OverviewViewProps {
   loading: boolean;
   videosLoading?: boolean;
   monetizationLoading?: boolean;
+  platform: PlatformFilter;
+  connectedPlatforms?: Set<string>;
+  onChangePlatform?: (p: PlatformFilter) => void;
   contentType: ContentFilter;
   dateRange: DateRangeFilter;
   onSelectVideo: (videoId: string) => void;
@@ -115,9 +120,10 @@ const DEFAULT_HIDDEN_SECTIONS = new Set(['chart_daily_views', 'chart_watch_hours
 
 const TopOutlierRow: React.FC<{
   video: VideoRow;
+  showPlatformBadge?: boolean;
   onSelectVideo: (videoId: string) => void;
   onPrefetchVideo?: (videoId: string) => void;
-}> = React.memo(({ video: v, onSelectVideo, onPrefetchVideo }) => {
+}> = React.memo(({ video: v, showPlatformBadge, onSelectVideo, onPrefetchVideo }) => {
   const tick = useLiveMetricTick(
     { kind: 'video', videoId: v.video_id, field: 'views' },
     v.views,
@@ -134,9 +140,12 @@ const TopOutlierRow: React.FC<{
         <div className="bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
           {v.title}
         </div>
-        <Text type="supporting" color="secondary" size="xsm">
-          {v.channel_name} · {v.content_type === 'short' ? 'Short' : 'Long-form'}
-        </Text>
+        <HStack gap={1.5} vAlign="center">
+          {showPlatformBadge && <PlatformBadge platform={v.platform} compact />}
+          <Text type="supporting" color="secondary" size="xsm">
+            {v.channel_name} · {getContentTypeLabel(v.content_type, v.platform)}
+          </Text>
+        </HStack>
       </div>
       <div style={{ textAlign: 'right', flexShrink: 0 }}>
         <div
@@ -181,6 +190,9 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   loading,
   videosLoading,
   monetizationLoading,
+  platform,
+  connectedPlatforms,
+  onChangePlatform,
   contentType,
   dateRange,
   onSelectVideo,
@@ -339,6 +351,12 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   const minRateViews = kpis?.rate_metrics_min_views ?? 100;
   const excludedLowViewCount = kpis?.rate_metrics_excluded_count ?? 0;
   const isLong = contentType === 'long_form';
+  const isSocialOnly = platform === 'tiktok' || platform === 'instagram';
+  const isMixedAll = platform === 'all' && (connectedPlatforms?.size ?? 0) >= 2;
+  const platformBreakdown = kpis?.platform_breakdown ?? [];
+  const showPlatformBreakdown = platform === 'all' && platformBreakdown.length >= 2;
+  const showYppWidget = isVisible('ypp_progress') && !isSocialOnly;
+  const audienceLabel = isSocialOnly ? 'Followers' : isMixedAll ? 'Audience' : 'Subscribers';
   const hookVal = isLong ? kpis?.avg_ctr_pct : kpis?.avg_viewed_pct;
   const hookBaseTooltip = isLong ? METRIC_TOOLTIPS.ctr : METRIC_TOOLTIPS.vvsa;
   const hookTooltip =
@@ -405,33 +423,51 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
       tooltip: METRIC_TOOLTIPS.views24h,
       onClick: () => setActiveKpiPopup('kpi_metric_views_24h'),
     },
-    {
-      id: 'kpi_metric_watch_hours',
-      label: 'Watch Hours',
-      value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
-      numericValue: kpis?.total_watch_hours ?? 0,
-      sub: 'Total watch time',
-      tooltip: METRIC_TOOLTIPS.watchHours,
-      onClick: () => setActiveKpiPopup('kpi_metric_watch_hours'),
-    },
+    isSocialOnly && (kpis?.total_watch_hours ?? 0) === 0
+      ? {
+          id: 'kpi_metric_watch_hours',
+          label: 'Comments',
+          value: formatCompactNumber(kpis?.total_comments ?? 0),
+          numericValue: kpis?.total_comments ?? 0,
+          sub: 'Total comments',
+          tooltip: METRIC_TOOLTIPS.comments,
+        }
+      : {
+          id: 'kpi_metric_watch_hours',
+          label: 'Watch Hours',
+          value: formatCompactNumber(kpis?.total_watch_hours ?? 0),
+          numericValue: kpis?.total_watch_hours ?? 0,
+          sub: 'Total watch time',
+          tooltip: METRIC_TOOLTIPS.watchHours,
+          onClick: () => setActiveKpiPopup('kpi_metric_watch_hours'),
+        },
     {
       id: 'kpi_metric_subs_gained',
-      label: 'Subscribers',
+      label: audienceLabel,
       value: formatCompactNumber(kpis?.total_subscribers),
       numericValue: kpis?.total_subscribers ?? null,
       sub: `${formatSignedCompact(kpis?.total_subs_gained ?? 0)} ${(kpis?.total_subs_gained ?? 0) < 0 ? 'net' : 'gained'}`,
-      tooltip: 'Total channel subscribers and net subscribers gained in the selected window',
+      tooltip: `Total ${audienceLabel.toLowerCase()} and net gained in the selected window`,
       onClick: () => setActiveKpiPopup('kpi_metric_subs_gained'),
     },
-    {
-      id: 'kpi_metric_hook',
-      label: isLong ? 'Avg CTR' : 'Avg VVSA',
-      value: formatPercent(hookVal),
-      numericValue: hookVal ?? null,
-      sub: isLong ? 'Impressions CTR' : 'Viewed vs swiped',
-      tooltip: hookTooltip,
-      onClick: () => setActiveKpiPopup('kpi_metric_hook'),
-    },
+    isSocialOnly
+      ? {
+          id: 'kpi_metric_hook',
+          label: 'Shares & Saves',
+          value: formatCompactNumber((kpis?.total_shares ?? 0) + (kpis?.total_saves ?? 0)),
+          numericValue: (kpis?.total_shares ?? 0) + (kpis?.total_saves ?? 0),
+          sub: `${formatCompactNumber(kpis?.total_shares ?? 0)} shares · ${formatCompactNumber(kpis?.total_saves ?? 0)} saves`,
+          tooltip: 'Combined shares and saves across posts and videos',
+        }
+      : {
+          id: 'kpi_metric_hook',
+          label: isLong ? 'Avg CTR' : 'Avg VVSA',
+          value: formatPercent(hookVal),
+          numericValue: hookVal ?? null,
+          sub: isLong ? 'Impressions CTR' : 'Viewed vs swiped',
+          tooltip: hookTooltip,
+          onClick: () => setActiveKpiPopup('kpi_metric_hook'),
+        },
     {
       id: 'kpi_metric_retention',
       label: 'Retention',
@@ -458,7 +494,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
   const visibleKpiCells = kpiCells.filter((cell) => isVisible(cell.id));
   const showKpiStrip = isVisible('kpi_views') && visibleKpiCells.length > 0;
 
-  const showRowGrowth = isVisible('subscribers') || isVisible('ypp_progress');
+  const showRowGrowth = isVisible('subscribers') || showYppWidget;
   const showRowTrends = isVisible('chart_daily_views') || isVisible('chart_watch_hours');
   const showRowPerf = isVisible('live_watchlist') || isVisible('top_performers');
   const showRowOps = isVisible('queued_videos') || isVisible('kpi_comments');
@@ -651,6 +687,47 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
         </div>
       )}
 
+      {/* 1b. Platform Breakdown Strip (mixed multi-platform All view) */}
+      {showPlatformBreakdown && (
+        <div
+          className="bys-stat-strip"
+          style={
+            {
+              '--bys-kpi-cols': platformBreakdown.length,
+              '--bys-kpi-cols-tablet': platformBreakdown.length,
+              '--bys-kpi-cols-mobile': Math.min(platformBreakdown.length, 2),
+            } as React.CSSProperties
+          }
+        >
+          {platformBreakdown.map((item) => (
+            <button
+              key={item.platform}
+              type="button"
+              className="bys-stat-cell bys-stat-cell-btn"
+              onClick={() => onChangePlatform?.(item.platform)}
+            >
+              <div className="bys-stat-label">
+                <PlatformBadge platform={item.platform} compact />
+                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
+                  {item.video_count} clips
+                </Text>
+              </div>
+              <div className="bys-stat-value">
+                <RollingNumber
+                  value={formatCompactNumber(item.total_views)}
+                  numericValue={item.total_views}
+                  resetKey={dateRange}
+                />
+              </div>
+              <div className="bys-stat-sub">
+                {formatCompactNumber(item.subscribers)}{' '}
+                {item.platform === 'youtube' ? 'subs' : 'followers'}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 2. Upload Pulse */}
       {isVisible('chart_upload_pulse') && (
         <UploadPulseWidget
@@ -673,16 +750,17 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
 
       {/* 3. Growth & Monetization */}
       {showRowGrowth && (
-        <div className={isVisible('subscribers') && isVisible('ypp_progress') ? 'bys-grid-2' : undefined}>
+        <div className={isVisible('subscribers') && showYppWidget ? 'bys-grid-2' : undefined}>
           {isVisible('subscribers') && (
             <SubscriberWidget
               totalSubscribers={kpis?.total_subscribers}
               subsGained={kpis?.total_subs_gained ?? 0}
               dateRange={dateRange}
               trends={trends}
+              audienceLabel={audienceLabel}
             />
           )}
-          {isVisible('ypp_progress') && (
+          {showYppWidget && (
             <YppProgressWidget data={monetizationData} loading={monetizationLoading ?? loading} />
           )}
         </div>
@@ -818,6 +896,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                       <TopOutlierRow
                         key={v.video_id}
                         video={v}
+                        showPlatformBadge={isMixedAll || isSocialOnly}
                         onSelectVideo={onSelectVideo}
                         onPrefetchVideo={onPrefetchVideo}
                       />
@@ -877,6 +956,9 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                             />
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <HStack gap={1.5} vAlign="center">
+                                {(isMixedAll || isSocialOnly) && c.platform && (
+                                  <PlatformBadge platform={c.platform} compact />
+                                )}
                                 <Text size="sm" weight="semibold" maxLines={1}>
                                   {c.author_name}
                                 </Text>
@@ -912,10 +994,14 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
                             <IconButton
                               size="sm"
                               variant="ghost"
-                              label="Open in YouTube Studio"
-                              tooltip="Open in YouTube Studio to heart or reply"
+                              label={`Open on ${getPlatformOpenLabel(c.platform)}`}
+                              tooltip={
+                                c.platform && c.platform !== 'youtube'
+                                  ? `Open on ${getPlatformOpenLabel(c.platform)}`
+                                  : 'Open in YouTube Studio to heart or reply'
+                              }
                               icon={<ExternalLink size={14} />}
-                              href={getStudioCommentUrl(c.video_id)}
+                              href={getStudioCommentUrl(c.video_id, c.platform)}
                               target="_blank"
                               rel="noopener noreferrer"
                             />

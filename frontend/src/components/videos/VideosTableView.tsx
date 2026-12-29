@@ -37,6 +37,8 @@ import {
   toCompactThumbnailUrl,
 } from '../../utils/format';
 import { InlineSparkline } from './InlineSparkline';
+import { PlatformBadge } from '../common/PlatformBadge';
+import { getContentTypeLabel } from '../../utils/studioLinks';
 
 interface VideosTableViewProps {
   videos: VideoRow[];
@@ -191,6 +193,9 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       avg_pct_viewed: (a, b) => numCompare(a.avg_pct_viewed, b.avg_pct_viewed),
       loop_pct: (a, b) => numCompare(a.loop_pct, b.loop_pct),
       likes_per_view_pct: (a, b) => numCompare(a.likes_per_view_pct, b.likes_per_view_pct),
+      likes: (a, b) => a.likes - b.likes,
+      shares: (a, b) => a.shares - b.shares,
+      saves: (a, b) => numCompare(a.saves, b.saves),
       impressions: (a, b) => numCompare(a.impressions, b.impressions),
       ctr_pct: (a, b) => numCompare(a.ctr_pct, b.ctr_pct),
       avd_seconds: (a, b) => numCompare(a.avd_seconds, b.avd_seconds),
@@ -262,9 +267,14 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                 <div className="bys-video-title bys-truncate" style={{ fontSize: 13.5, fontWeight: 500 }}>
                   {row.title}
                 </div>
-                <Text type="supporting" color="secondary" size="xsm">
-                  {row.channel_name} · {row.content_type === 'short' ? 'Short' : 'Long'}
-                </Text>
+                <HStack gap={1.5} vAlign="center">
+                  {(platform === 'all' || row.platform !== 'youtube') && (
+                    <PlatformBadge platform={row.platform} compact />
+                  )}
+                  <Text type="supporting" color="secondary" size="xsm">
+                    {row.channel_name} · {getContentTypeLabel(row.content_type, row.platform)}
+                  </Text>
+                </HStack>
               </div>
             </button>
           );
@@ -573,6 +583,69 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       },
     ];
 
+    const socialCols: TableColumn<VideoTableRow>[] = [
+      {
+        key: 'likes',
+        header: 'Likes',
+        sortable: true,
+        align: 'end',
+        width: pixel(86),
+        renderCell: (row) => (
+          <Text size="sm" hasTabularNumbers>
+            {formatCompactNumber(row.likes)}
+          </Text>
+        ),
+      },
+      {
+        key: 'shares',
+        header: 'Shares',
+        sortable: true,
+        align: 'end',
+        width: pixel(84),
+        renderCell: (row) => (
+          <Text size="sm" color="secondary" hasTabularNumbers>
+            {formatCompactNumber(row.shares)}
+          </Text>
+        ),
+      },
+      {
+        key: 'saves',
+        header: 'Saves',
+        sortable: true,
+        align: 'end',
+        width: pixel(84),
+        renderCell: (row) => (
+          <Text size="sm" color="secondary" hasTabularNumbers>
+            {formatCompactNumber(row.saves ?? 0)}
+          </Text>
+        ),
+      },
+      {
+        key: 'avg_pct_viewed',
+        header: 'Retention',
+        sortable: true,
+        align: 'end',
+        width: pixel(94),
+        renderCell: (row) => (
+          <span
+            className={`tabular-nums ${isLowSample(row.views) ? 'bys-text-disabled' : ''}`}
+            title={lowSampleTitle(row.views)}
+            style={{ fontSize: 13 }}
+          >
+            {formatPercent(row.avg_pct_viewed)}
+          </span>
+        ),
+      },
+    ];
+
+    const socialTailCols: TableColumn<VideoTableRow>[] = [
+      tailCols[0],
+      tailCols[2],
+    ];
+
+    if (platform === 'tiktok' || platform === 'instagram') {
+      return [...baseStart, ...socialCols, ...socialTailCols];
+    }
     if (contentType === 'short') {
       return [...baseStart, ...shortsCols, ...tailCols];
     }
@@ -587,7 +660,7 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
       longFormCols[2],
       ...tailCols,
     ];
-  }, [contentType, minViewsForRates, onSelectVideo]);
+  }, [platform, contentType, minViewsForRates, onSelectVideo]);
 
   useEffect(() => {
     const activeKey = sortState[0]?.sortKey;
@@ -612,16 +685,26 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
   };
 
   if (isMobile) {
-    const mobileSortOptions: Array<{ key: string; label: string }> = [
-      { key: 'published_at', label: 'Newest' },
-      { key: 'performance_score', label: 'Score' },
-      { key: 'views', label: 'Views' },
-      { key: 'outlier_score', label: 'Outlier' },
-      contentType === 'long_form'
-        ? { key: 'ctr_pct', label: 'CTR' }
-        : { key: 'viewed_pct', label: 'VVSA' },
-      { key: 'avg_pct_viewed', label: 'Retention' },
-    ];
+    const isSocialPlat = platform === 'tiktok' || platform === 'instagram';
+    const mobileSortOptions: Array<{ key: string; label: string }> = isSocialPlat
+      ? [
+          { key: 'published_at', label: 'Newest' },
+          { key: 'views', label: 'Views' },
+          { key: 'likes', label: 'Likes' },
+          { key: 'shares', label: 'Shares' },
+          { key: 'saves', label: 'Saves' },
+          { key: 'avg_pct_viewed', label: 'Retention' },
+        ]
+      : [
+          { key: 'published_at', label: 'Newest' },
+          { key: 'performance_score', label: 'Score' },
+          { key: 'views', label: 'Views' },
+          { key: 'outlier_score', label: 'Outlier' },
+          contentType === 'long_form'
+            ? { key: 'ctr_pct', label: 'CTR' }
+            : { key: 'viewed_pct', label: 'VVSA' },
+          { key: 'avg_pct_viewed', label: 'Retention' },
+        ];
 
     return (
       <VStack gap={4}>
@@ -681,9 +764,14 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
               const thumbSrc = toCompactThumbnailUrl(v.thumbnail_url, v.video_id, v.platform);
               const pubDate = formatShortDate(v.published_at);
               const pubTime = formatShortTime(v.published_at);
+              const isSocialRow = v.platform === 'tiktok' || v.platform === 'instagram';
               const isShort = v.content_type === 'short';
-              const rateLabel = isShort ? 'VVSA' : 'CTR';
-              const rateValue = isShort ? formatPercent(v.viewed_pct) : formatPercent(v.ctr_pct);
+              const rateLabel = isSocialRow ? 'Likes' : isShort ? 'VVSA' : 'CTR';
+              const rateValue = isSocialRow
+                ? formatCompactNumber(v.likes)
+                : isShort
+                  ? formatPercent(v.viewed_pct)
+                  : formatPercent(v.ctr_pct);
               const isLowSample = minViewsForRates > 0 && v.views < minViewsForRates;
               const outlierClass =
                 v.status_badge === 'breakout'
@@ -770,11 +858,23 @@ export const VideosTableView: React.FC<VideosTableViewProps> = ({
                       </span>
                     </div>
                     <div className="bys-video-card-metric">
-                      <span className="bys-video-card-metric-label">Subs / Outlier</span>
+                      <span className="bys-video-card-metric-label">
+                        {isSocialRow ? 'Shares / Saves' : 'Subs / Outlier'}
+                      </span>
                       <span className="bys-video-card-metric-val">
-                        <span>{v.subs_gained ? formatSignedCompact(v.subs_gained) : '0'}</span>
-                        {' · '}
-                        <span className={outlierClass}>{formatOutlier(v.outlier_score)}</span>
+                        {isSocialRow ? (
+                          <>
+                            <span>{formatCompactNumber(v.shares)}</span>
+                            {' · '}
+                            <span>{formatCompactNumber(v.saves ?? 0)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{v.subs_gained ? formatSignedCompact(v.subs_gained) : '0'}</span>
+                            {' · '}
+                            <span className={outlierClass}>{formatOutlier(v.outlier_score)}</span>
+                          </>
+                        )}
                       </span>
                     </div>
                   </div>

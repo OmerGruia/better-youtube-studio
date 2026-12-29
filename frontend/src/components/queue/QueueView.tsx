@@ -26,6 +26,8 @@ import {
   formatReleaseDateTime,
   toCompactThumbnailUrl,
 } from '../../utils/format';
+import { getContentTypeLabel, getExternalVideoUrl, getPlatformOpenLabel } from '../../utils/studioLinks';
+import { PlatformBadge } from '../common/PlatformBadge';
 
 interface QueueViewProps {
   data?: QueueFeedResponse;
@@ -127,6 +129,22 @@ export const QueueView: React.FC<QueueViewProps> = ({
             );
           }
 
+          if (item.video_id && (item.platform === 'tiktok' || item.platform === 'instagram')) {
+            return (
+              <a
+                href={getExternalVideoUrl(item.video_id, item.platform, item.content_type)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bys-table-video-btn"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+                title={`Open on ${getPlatformOpenLabel(item.platform)}`}
+              >
+                {thumb}
+                {textBlock}
+              </a>
+            );
+          }
+
           return (
             <HStack gap={3} vAlign="center" style={{ minWidth: 0, paddingBlock: 4 }}>
               {thumb}
@@ -140,9 +158,14 @@ export const QueueView: React.FC<QueueViewProps> = ({
         header: 'Channel',
         width: pixel(140),
         renderCell: (item) => (
-          <Text size="sm" color="secondary" maxLines={1}>
-            {item.channel_name || '—'}
-          </Text>
+          <HStack gap={1.5} vAlign="center" style={{ minWidth: 0 }}>
+            {item.platform && item.platform !== 'youtube' && (
+              <PlatformBadge platform={item.platform} compact />
+            )}
+            <Text size="sm" color="secondary" maxLines={1}>
+              {item.channel_name || '—'}
+            </Text>
+          </HStack>
         ),
       },
       {
@@ -234,7 +257,7 @@ export const QueueView: React.FC<QueueViewProps> = ({
       width: pixel(100),
       renderCell: (item) => (
         <Text size="sm" color="secondary">
-          {item.content_type === 'short' ? 'Short' : 'Long'}
+          {getContentTypeLabel(item.content_type, item.platform)}
         </Text>
       ),
     };

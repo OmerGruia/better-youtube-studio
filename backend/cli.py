@@ -18,6 +18,10 @@ from pathlib import Path
 from backend.config import load_config
 from backend.database import Database
 from backend.providers.csv_importer import import_studio_files
+from backend.providers.instagram_session import (
+    InstagramSessionProvider,
+    interactive_instagram_login,
+)
 from backend.providers.studio_session import (
     StudioSessionProvider,
     interactive_studio_login,
@@ -107,6 +111,37 @@ def cmd_tiktok_login(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_instagram_login(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    db = Database(cfg.db_path)
+
+    print(f"Launching interactive Instagram login for account '{args.account}'...")
+    saved_path, detected_handle = interactive_instagram_login(args.account, cfg.sessions_dir)
+    channel_id = args.channel_id or f"instagram-{_slugify(args.account)}"
+    portable_session_path = f"sessions/{saved_path.name}"
+    final_handle = (
+        f"@{args.handle.strip().lstrip('@')}"
+        if args.handle and args.handle.strip()
+        else detected_handle
+    )
+
+    db.upsert_channel(
+        channel_id,
+        args.name or final_handle or args.account,
+        platform="instagram",
+        handle=final_handle,
+        add_source_type="instagram_session",
+        studio_session_path=portable_session_path,
+        session_status="active",
+        session_message="Authenticated via local instagram-login CLI.",
+    )
+    print(f"\nSaved Instagram Playwright storage_state to: {saved_path}")
+    if final_handle:
+        print(f"Instagram Handle: {final_handle}")
+    print(f"Registered Instagram account '{args.name or args.account}' (id={channel_id}) in {cfg.db_path}")
+    return 0
+
+
 def cmd_sync(args: argparse.Namespace) -> int:
     cfg = load_config()
     db = Database(cfg.db_path)
@@ -114,6 +149,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         db,
         studio_provider=StudioSessionProvider(data_dir=cfg.data_dir),
         tiktok_provider=TikTokStudioProvider(data_dir=cfg.data_dir),
+        instagram_provider=InstagramSessionProvider(data_dir=cfg.data_dir),
     )
     results = asyncio.run(service.sync_all(channel_id=args.channel_id, tier=args.tier))
     print(json.dumps(results, indent=2))
@@ -145,6 +181,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_tt.add_argument("--name", default=None, help="Display account name")
     p_tt.add_argument("--channel-id", default=None, help="Existing local channel ID to attach session to")
     p_tt.set_defaults(func=cmd_tiktok_login)
+
+    p_ig = sub.add_parser(
+        "instagram-login",
+        help="Open Chrome to sign into Instagram and save Playwright storage_state.json",
+    )
+    p_ig.add_argument("--account", required=True, help="Account slug/label (e.g. my-instagram)")
+    p_ig.add_argument("--name", default=None, help="Display account name")
+    p_ig.add_argument("--handle", default=None, help="Optional Instagram @handle")
+    p_ig.add_argument("--channel-id", default=None, help="Existing local channel ID to attach session to")
+    p_ig.set_defaults(func=cmd_instagram_login)
 
     p_csv = sub.add_parser(
         "import-csv",

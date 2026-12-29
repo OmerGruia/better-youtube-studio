@@ -14,6 +14,7 @@ Strictly read-only provider mirroring TikTokStudioProvider & StudioSessionProvid
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -798,6 +799,45 @@ def extract_instagram_comments_from_payloads(
     return list(comments_by_id.values())
 
 
+_IGNORED_GRAPHQL_ROOTS = {
+    "xdt_api__v1__discover__chaining",
+    "xdt_api__v1__feed__timeline__connection",
+    "xdt_api__v1__feed__reels_tray",
+    "xdt_get_inbox_tray_items",
+    "get_paginated_share_sheet_ranked_items",
+    "get_slide_mailbox_for_iris_subscription",
+    "ig_quick_promotion_batch_fetch_root",
+}
+
+
+def _parse_instagram_json_objects(raw_text: str) -> list[dict[str, Any]]:
+    """Parse Instagram JSON / text/javascript responses (handles `for (;;);` prefix and NDJSON)."""
+    cleaned = raw_text.lstrip()
+    if cleaned.startswith("for (;;);"):
+        cleaned = cleaned[9:].lstrip()
+    if not cleaned:
+        return []
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return [parsed]
+        return []
+    except json.JSONDecodeError:
+        pass
+    objects: list[dict[str, Any]] = []
+    for line in cleaned.splitlines():
+        chunk = line.strip()
+        if not chunk:
+            continue
+        try:
+            obj = json.loads(chunk)
+            if isinstance(obj, dict):
+                objects.append(obj)
+        except json.JSONDecodeError:
+            continue
+    return objects
+
+
 class InstagramSessionProvider(DataProvider):
     """Playwright-based read-only sync provider for Instagram."""
 
@@ -878,10 +918,11 @@ class InstagramSessionProvider(DataProvider):
                     if not any(
                         marker in url
                         for marker in (
+                            "/api/graphql",
+                            "/graphql/query",
                             "/api/v1/users/web_profile_info",
                             "/api/v1/feed/user",
                             "/api/v1/clips/user",
-                            "/graphql/query",
                             "/api/v1/insights",
                             "/api/v1/content_scheduling",
                             "/api/v1/accounts/current_user",
@@ -889,15 +930,20 @@ class InstagramSessionProvider(DataProvider):
                     ):
                         return
                     try:
-                        if response.status == 200:
-                            data = await response.json()
-                            if isinstance(data, dict):
-                                if recording_profile_payloads:
-                                    captured_payloads.append(data)
-                                    if "/api/v1/content_scheduling" in url:
-                                        scheduled_api_captured = True
-                                elif "/api/v1/accounts/current_user" in url:
-                                    discovery_payloads.append(data)
+                        if response.status != 200:
+                            return
+                        raw_text = await response.text()
+                        objs = _parse_instagram_json_objects(raw_text)
+                        for data in objs:
+                            d = data.get("data") if isinstance(data.get("data"), dict) else {}
+                            if d and set(d.keys()).issubset(_IGNORED_GRAPHQL_ROOTS | {"xdt_viewer", "viewer"}):
+                                continue
+                            if recording_profile_payloads:
+                                captured_payloads.append(data)
+                                if "/api/v1/content_scheduling" in url:
+                                    scheduled_api_captured = True
+                            elif "/api/v1/accounts/current_user" in url or "viewer" in d or "xdt_viewer" in d:
+                                discovery_payloads.append(data)
                     except Exception:
                         pass
 
@@ -1098,16 +1144,17 @@ class InstagramSessionProvider(DataProvider):
                         return
                     if not any(
                         marker in url
-                        for marker in ("/comments/", "/graphql/query")
+                        for marker in ("/comments/", "/api/graphql", "/graphql/query")
                     ):
                         return
                     try:
-                        if response.status == 200:
-                            data = await response.json()
-                            if isinstance(data, dict):
-                                if current_video_id:
-                                    data = {**data, "_video_id": current_video_id}
-                                captured_payloads.append(data)
+                        if response.status != 200:
+                            return
+                        raw_text = await response.text()
+                        for data in _parse_instagram_json_objects(raw_text):
+                            if current_video_id:
+                                data = {**data, "_video_id": current_video_id}
+                            captured_payloads.append(data)
                     except Exception:
                         pass
 

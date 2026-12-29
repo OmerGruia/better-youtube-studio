@@ -685,3 +685,17 @@ def test_instagram_xdt_user_scheduled_wrapper_and_subsecond_avd(client: TestClie
     assert kpis["posts_count"] == 1
 
 
+def test_parse_instagram_json_objects_for_loop_and_ndjson() -> None:
+    from backend.providers.instagram_session import _parse_instagram_json_objects
+
+    prefixed = 'for (;;);{"data": {"user": {"username": "chalkin01"}}}'
+    objs = _parse_instagram_json_objects(prefixed)
+    assert len(objs) == 1
+    assert objs[0]["data"]["user"]["username"] == "chalkin01"
+
+    ndjson = '{"data": {"a": 1}}\n{"data": {"b": 2}}\n'
+    objs2 = _parse_instagram_json_objects(ndjson)
+    assert [o["data"] for o in objs2] == [{"a": 1}, {"b": 2}]
+
+
+

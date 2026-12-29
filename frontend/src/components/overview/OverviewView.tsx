@@ -1026,6 +1026,7 @@ export const OverviewView: React.FC<OverviewViewProps> = React.memo(({
             videos={videos}
             monetizationData={monetizationData}
             contentType={contentType}
+            audienceLabel={audienceLabel}
             breakoutThreshold={settingsQuery.data?.outlier_breakout_threshold ?? 1.8}
           />
         </Suspense>

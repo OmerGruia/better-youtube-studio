@@ -210,16 +210,42 @@ def _detect_content_type(node: dict[str, Any]) -> str:
     return "post"
 
 
+MEDIA_TYPENAMES = {
+    "GraphImage",
+    "GraphVideo",
+    "GraphSidecar",
+    "XDTMediaDict",
+    "XDTClipMediaDict",
+    "XDTShortcodeMedia",
+}
+
+
 def _is_media_node(node: dict[str, Any]) -> bool:
     has_code_or_pk = bool(node.get("code") or node.get("shortcode") or node.get("pk"))
     if not has_code_or_pk:
         return False
-    # Exclude pure user/comment objects
+    typename = str(node.get("__typename") or "")
+    if typename and (
+        "User" in typename
+        or "Comment" in typename
+        or "Profile" in typename
+        or "Location" in typename
+    ):
+        return False
+    # Exclude pure profile/user objects even if they have pk/id
+    if any(
+        k in node
+        for k in ("follower_count", "edge_followed_by", "edge_owner_to_timeline_media", "biography")
+    ):
+        return False
+    # Exclude pure comment objects
     if node.get("text") and not any(
         k in node
         for k in ("media_type", "product_type", "image_versions2", "display_url", "taken_at", "taken_at_timestamp")
     ):
         return False
+    if typename in MEDIA_TYPENAMES:
+        return True
     return any(
         k in node
         for k in (
@@ -236,9 +262,8 @@ def _is_media_node(node: dict[str, Any]) -> bool:
             "edge_media_to_caption",
             "clips_metadata",
             "carousel_media",
-            "__typename",
         )
-    ) and node.get("__typename") not in ("User", "Comment")
+    )
 
 
 def extract_instagram_metrics_from_payloads(
@@ -484,19 +509,19 @@ def extract_instagram_metrics_from_payloads(
             else insights.get("impressions")
         )
 
-        avd = _safe_float(
-            insights.get("ig_reels_avg_watch_time")
-            if insights.get("ig_reels_avg_watch_time") is not None
-            else (
+        ig_reels_avd_ms = _safe_float(insights.get("ig_reels_avg_watch_time"))
+        if ig_reels_avd_ms is not None:
+            avd = round(ig_reels_avd_ms / 1000.0, 2)
+        else:
+            avd = _safe_float(
                 insights.get("average_watch_time")
                 if insights.get("average_watch_time") is not None
                 else node.get("average_watch_time")
             )
-        )
-        if avd is not None and avd > 1000.0:
-            avd = round(avd / 1000.0, 2)
-        elif avd is not None:
-            avd = round(avd, 2)
+            if avd is not None and avd > 1000.0:
+                avd = round(avd / 1000.0, 2)
+            elif avd is not None:
+                avd = round(avd, 2)
 
         avg_pct = _safe_float(node.get("avg_pct_viewed") or insights.get("avg_pct_viewed"))
         if avg_pct is None and avd is not None and dur and dur > 0:
@@ -542,17 +567,8 @@ def extract_instagram_metrics_from_payloads(
 
         _maybe_extract_profile(node)
 
-        # Unwrap GraphQL/REST nested media wrapper (e.g. {"media": {...}})
-        skip_keys: set[str] = {"insights", "media_insights"}
-        if isinstance(node.get("media"), dict) and _is_media_node(node["media"]):
-            _process_media(node["media"])
-            skip_keys.add("media")
-        elif _is_media_node(node):
-            _process_media(node)
-            # Do not recurse into carousel_media child slides, nested users, or preview comments
-            return
-
-        # Scheduled content payload where future timestamp is on wrapper dict
+        # Check scheduled wrapper BEFORE unwrapping node["media"] so unreleased posts
+        # aren't duplicated as published items in video_map.
         sched_ts_raw = (
             node.get("scheduled_publish_time")
             or node.get("scheduled_time")
@@ -562,7 +578,15 @@ def extract_instagram_metrics_from_payloads(
             sched_sec = _safe_int(sched_ts_raw)
             if sched_sec is not None and sched_sec > 10_000_000_000:
                 sched_sec = sched_sec // 1000
-            raw_id = node.get("id") or node.get("pk") or node.get("media_id")
+            inner_media = node.get("media") if isinstance(node.get("media"), dict) else {}
+            raw_id = (
+                node.get("id")
+                or node.get("pk")
+                or node.get("media_id")
+                or inner_media.get("code")
+                or inner_media.get("pk")
+                or inner_media.get("id")
+            )
             if raw_id is not None and sched_sec is not None and sched_sec > now_sec + 60.0:
                 sched_iso = _epoch_to_iso(sched_sec)
                 if sched_iso:
@@ -570,8 +594,16 @@ def extract_instagram_metrics_from_payloads(
                     sched_vid = (
                         raw_id_str if raw_id_str.startswith("ig_sched_") else f"ig_sched_{raw_id_str}"
                     )
-                    caption = _extract_caption(node)
-                    ct = _detect_content_type(node)
+                    src = inner_media if inner_media else node
+                    caption = _extract_caption(node) or _extract_caption(inner_media)
+                    ct = _detect_content_type(src)
+                    dur_raw = _safe_float(
+                        node.get("video_duration")
+                        or node.get("duration")
+                        or inner_media.get("video_duration")
+                        or inner_media.get("duration")
+                    )
+                    dur = int(round(dur_raw)) if dur_raw is not None and dur_raw > 0 else None
                     scheduled_map[sched_vid] = NormalizedScheduledVideo(
                         video_id=sched_vid,
                         channel_id=channel_id,
@@ -579,10 +611,21 @@ def extract_instagram_metrics_from_payloads(
                             caption, f"{'Reel' if ct == 'short' else 'Post'} {raw_id_str}"
                         ),
                         scheduled_for=sched_iso,
-                        thumbnail_url=_extract_thumbnail(node),
-                        duration_seconds=_safe_int(node.get("video_duration") or node.get("duration")),
+                        thumbnail_url=_extract_thumbnail(node) or _extract_thumbnail(inner_media),
+                        duration_seconds=dur,
                         content_type=ct,  # type: ignore[arg-type]
                     )
+                return
+
+        # Unwrap GraphQL/REST nested media wrapper (e.g. {"media": {...}})
+        skip_keys: set[str] = {"insights", "media_insights"}
+        if isinstance(node.get("media"), dict) and _is_media_node(node["media"]):
+            _process_media(node["media"])
+            skip_keys.add("media")
+        elif _is_media_node(node):
+            _process_media(node)
+            # Do not recurse into carousel_media child slides, nested users, or preview comments
+            return
 
         # Daily analytics trend points from Professional Dashboard insights
         date_str = node.get("date") or node.get("day")
@@ -895,7 +938,9 @@ class InstagramSessionProvider(DataProvider):
                                         const href = a.getAttribute('href') || '';
                                         const m = href.match(/^\\/([A-Za-z0-9_.]{1,35})\\/$/);
                                         if (m && !reserved.has(m[1].toLowerCase())) {
-                                            if (a.textContent && a.textContent.toLowerCase().includes('profile')) return m[1];
+                                            if ((a.textContent && a.textContent.toLowerCase().includes('profile')) || a.querySelector('img')) {
+                                                return m[1];
+                                            }
                                         }
                                     }
                                     return null;
@@ -930,8 +975,13 @@ class InstagramSessionProvider(DataProvider):
                                 await page.wait_for_timeout(1800)
                             except Exception as nav_exc:
                                 warnings.append(f"Partial Instagram navigation warning: {nav_exc}")
+                    else:
+                        warnings.append(
+                            "Could not auto-detect Instagram username; set @handle in Settings for full profile sync."
+                        )
 
                     if tier in ("manual", "deep_studio", "historical"):
+                        recording_profile_payloads = True
                         for extra_url in (
                             "https://www.instagram.com/accounts/professional_dashboard/",
                             "https://www.instagram.com/scheduled_content/",

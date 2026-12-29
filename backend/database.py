@@ -799,7 +799,14 @@ class Database:
                     views is not None
                     and snapshot_time is None
                     and source
-                    in ("studio_session", "youtube_api", "tiktok_session", "instagram_api", "csv")
+                    in (
+                        "studio_session",
+                        "youtube_api",
+                        "tiktok_session",
+                        "instagram_session",
+                        "instagram_api",
+                        "csv",
+                    )
                 ):
                     resolved_views: int | None = max(
                         int(views), int(existing["views"] or 0)

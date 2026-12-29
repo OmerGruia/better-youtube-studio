@@ -563,3 +563,125 @@ def test_instagram_extractor_ignores_carousel_children_and_other_users() -> None
     assert carousel.content_type == "post"
     assert carousel.thumbnail_url == "https://cdn.ig.com/s1.jpg"
 
+
+def test_instagram_xdt_user_scheduled_wrapper_and_subsecond_avd(client: TestClient) -> None:
+    """Verify XDTUserDict traversal, scheduled media wrapper de-dup, sub-second ms AVD, monotonicity, posts_count & @handle."""
+    payload = {
+        "data": {
+            "user": {
+                "__typename": "XDTUserDict",
+                "pk": "12345678",
+                "username": "creator_ig",
+                "full_name": "Creator IG",
+                "follower_count": 777,
+                "edge_owner_to_timeline_media": {
+                    "edges": [
+                        {
+                            "node": {
+                                "__typename": "GraphVideo",
+                                "shortcode": "FAST_REEL",
+                                "video_duration": 10.0,
+                                "video_view_count": 1200,
+                                "edge_liked_by": {"count": 90},
+                                "edge_media_to_comment": {"count": 5},
+                                "insights": {"ig_reels_avg_watch_time": 850},
+                            }
+                        },
+                        {
+                            "node": {
+                                "__typename": "GraphImage",
+                                "shortcode": "STATIC_POST",
+                                "display_url": "https://cdn.ig.com/post.jpg",
+                                "edge_liked_by": {"count": 40},
+                                "edge_media_to_comment": {"count": 2},
+                            }
+                        },
+                    ]
+                },
+            }
+        },
+        "scheduled_items": [
+            {
+                "id": "sched_42",
+                "scheduled_publish_time": 1796500000,
+                "media": {
+                    "pk": "424242",
+                    "code": "UNRELEASED_REEL",
+                    "media_type": 2,
+                    "product_type": "clips",
+                    "caption": {"text": "Upcoming Reel"},
+                    "video_duration": 15.0,
+                },
+            }
+        ],
+    }
+
+    channel, videos, scheduled, _ = extract_instagram_metrics_from_payloads(
+        [payload], "instagram-creator", target_username="creator_ig", now_ts=1796000000.0
+    )
+    assert channel is not None
+    assert channel.subscriber_count == 777
+    assert {v.video_id for v in videos} == {"ig_FAST_REEL", "ig_STATIC_POST"}
+    assert len(scheduled) == 1
+    assert scheduled[0].video_id == "ig_sched_sched_42"
+    assert scheduled[0].title == "Upcoming Reel"
+
+    reel = next(v for v in videos if v.video_id == "ig_FAST_REEL")
+    assert reel.avd_seconds == 0.85
+    assert reel.avg_pct_viewed == 8.5
+
+    # Cookie import normalizes handle with leading '@'
+    imp = client.post(
+        "/api/channels/import-cookies",
+        json={
+            "account_name": "Creator IG",
+            "platform": "instagram",
+            "handle": "creator_ig",
+            "cookies_json": [
+                {"name": "sessionid", "value": "abc", "domain": ".instagram.com", "path": "/"}
+            ],
+        },
+    )
+    assert imp.status_code == 200
+    ch = imp.json()
+    assert ch["handle"] == "@creator_ig"
+
+    # Monotonic view guard for instagram_session + KpiSummary.posts_count populated
+    db: Database = client.app.state.db  # type: ignore[attr-defined]
+    db.upsert_video(
+        video_id="ig_FAST_REEL",
+        channel_id=ch["id"],
+        platform="instagram",
+        title="Fast Reel",
+        content_type="short",
+        views=1200,
+        source="instagram_session",
+    )
+    db.upsert_video(
+        video_id="ig_FAST_REEL",
+        channel_id=ch["id"],
+        platform="instagram",
+        title="Fast Reel",
+        content_type="short",
+        views=900,
+        source="instagram_session",
+    )
+    db.upsert_video(
+        video_id="ig_STATIC_POST",
+        channel_id=ch["id"],
+        platform="instagram",
+        title="Static Post",
+        content_type="post",
+        views=0,
+        likes=40,
+        source="instagram_session",
+    )
+
+    ov = client.get(f"/api/analytics/overview?channel_id={ch['id']}&platform=instagram&date_range=all")
+    assert ov.status_code == 200
+    kpis = ov.json()["kpis"]
+    assert kpis["total_views"] == 1200  # monotonic guard kept 1200 over stale 900
+    assert kpis["shorts_count"] == 1
+    assert kpis["posts_count"] == 1
+
+

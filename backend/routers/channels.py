@@ -110,11 +110,16 @@ async def import_studio_cookies(
         if plat == "tiktok"
         else ("instagram_session" if plat == "instagram" else "studio_session")
     )
+    normalized_handle = (
+        f"@{payload.handle.strip().lstrip('@')}"
+        if payload.handle and payload.handle.strip()
+        else None
+    )
     ch = db.upsert_channel(
         channel_id,
         payload.account_name.strip(),
         platform=plat,
-        handle=(payload.handle.strip() if payload.handle and payload.handle.strip() else None),
+        handle=normalized_handle,
         add_source_type=source_type,
         studio_session_path=f"sessions/{saved_path.name}",
         session_status="active",

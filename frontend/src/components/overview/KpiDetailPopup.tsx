@@ -40,6 +40,7 @@ export interface KpiDetailPopupProps {
   videos: VideoRow[];
   monetizationData: MonetizationResponse | undefined;
   contentType: ContentFilter;
+  audienceLabel?: string;
   breakoutThreshold?: number;
 }
 
@@ -258,6 +259,7 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
   videos,
   monetizationData,
   contentType,
+  audienceLabel = 'Subscribers',
   breakoutThreshold = 1.8,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -615,9 +617,12 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
       </>
     );
   } else if (activeId === 'kpi_metric_subs_gained') {
-    title = 'Subscribers Gained';
+    const audienceLower = audienceLabel.toLowerCase();
+    const audienceSingular =
+      audienceLabel === 'Followers' ? 'follower' : audienceLabel === 'Audience' ? 'member' : 'sub';
+    title = `${audienceLabel} Gained`;
     const netSubs = kpis?.total_subs_gained ?? 0;
-    subtitle = `${formatSignedExact(netSubs)} net subscribers in window`;
+    subtitle = `${formatSignedExact(netSubs)} net ${audienceLower} in window`;
 
     const channels = monetizationData?.channels ?? [];
     const singleYppChannel = channels.length === 1 ? channels[0] : null;
@@ -674,7 +679,7 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
           )}
           <div className="bys-popup-ypp-sub mono">
             {viewsPerSub != null
-              ? `Conversion: 1 sub / ${formatCompactNumber(viewsPerSub)} views`
+              ? `Conversion: 1 ${audienceSingular} / ${formatCompactNumber(viewsPerSub)} views`
               : 'Conversion: —'}
             {shortsConv != null && longConv != null
               ? ` · Shorts 1/${formatCompactNumber(shortsConv)} · Long 1/${formatCompactNumber(longConv)}`
@@ -683,7 +688,7 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
         </div>
 
         {trends.length === 0 ? (
-          <EmptyState isCompact title="No daily subscriber data" />
+          <EmptyState isCompact title={`No daily ${audienceLower} data`} />
         ) : (
           <div className="bys-popup-chart-wrap" style={{ height: 200 }}>
             <StudioBarChart<DailyTrendPoint>
@@ -694,7 +699,7 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
               series={[
                 {
                   dataKey: 'subs_gained',
-                  name: 'Subs Gained',
+                  name: `${audienceLabel} Gained`,
                   getBarColor: (entry) =>
                     entry.subs_gained >= 0 ? CHART_TOKENS.success : CHART_TOKENS.error,
                   radius: 3,
@@ -713,11 +718,11 @@ export const KpiDetailPopup: React.FC<KpiDetailPopupProps> = ({
                     {row.date}
                   </div>
                   <div className="tabular-nums">
-                    Subs Gained: {formatSignedExact(row.subs_gained)}
+                    {audienceLabel} Gained: {formatSignedExact(row.subs_gained)}
                   </div>
                 </div>
               )}
-              ariaLabel="Subscribers gained breakdown"
+              ariaLabel={`${audienceLabel} gained breakdown`}
             />
           </div>
         )}

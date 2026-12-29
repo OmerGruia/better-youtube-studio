@@ -1399,6 +1399,7 @@ def get_overview(
         video_count=len(videos),
         shorts_count=sum(1 for v in videos if v.content_type == "short"),
         long_form_count=sum(1 for v in videos if v.content_type == "long_form"),
+        posts_count=sum(1 for v in videos if v.content_type == "post"),
         breakout_count=sum(1 for v in videos if v.status_badge == "breakout"),
         rate_metrics_min_views=min_views,
         rate_metrics_sample_count=len(rate_videos),

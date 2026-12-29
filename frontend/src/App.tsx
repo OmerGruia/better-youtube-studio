@@ -511,11 +511,16 @@ export const App: React.FC<AppProps> = ({ themeMode, onChangeThemeMode }) => {
 
   const liveMetrics = useLiveMetrics({
     channelId: effectiveChannelId,
-    enabled: liveEnabled && channelsReady,
+    enabled: liveEnabled && channelsReady && activePlatform === 'youtube',
   });
 
   const liveVideoMap = useMemo(() => {
-    if (!liveEnabled || !liveMetrics.data || liveMetrics.data.channel_id !== effectiveChannelId) {
+    if (
+      !liveEnabled ||
+      activePlatform !== 'youtube' ||
+      !liveMetrics.data ||
+      liveMetrics.data.channel_id !== effectiveChannelId
+    ) {
       return null;
     }
     const map = new Map<string, (typeof liveMetrics.data.videos)[number]>();

@@ -636,7 +636,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              {selectedChannelId !== 'all' && channels.length > 0 && onToggleLive && (
+              {selectedChannelId !== 'all' &&
+                channels.length > 0 &&
+                onToggleLive &&
+                (channels.find((c) => c.id === selectedChannelId)?.platform ?? 'youtube') === 'youtube' && (
                 <LivePill
                   compact
                   liveEnabled={liveEnabled}

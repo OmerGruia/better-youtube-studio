@@ -13,6 +13,9 @@ export function getStudioCommentUrl(
   }
   if (platform === 'instagram') {
     if (!trimmed) return 'https://www.instagram.com/';
+    if (trimmed.startsWith('ig_sched_')) {
+      return 'https://www.instagram.com/scheduled_content/';
+    }
     const rawId = trimmed.startsWith('ig_') ? trimmed.slice(3) : trimmed;
     return `https://www.instagram.com/p/${encodeURIComponent(rawId)}/`;
   }
@@ -39,6 +42,9 @@ export function getExternalVideoUrl(
     return 'https://www.tiktok.com/tiktokstudio/content';
   }
   if (platform === 'instagram') {
+    if (trimmed.startsWith('ig_sched_')) {
+      return 'https://www.instagram.com/scheduled_content/';
+    }
     const rawId = trimmed.startsWith('ig_') ? trimmed.slice(3) : trimmed;
     if (!rawId) return 'https://www.instagram.com/';
     const segment = contentType === 'post' ? 'p' : 'reel';

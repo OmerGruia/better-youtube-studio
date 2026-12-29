@@ -435,7 +435,7 @@ async def refresh_studio_session(
                     login_markers = ("/login", "tiktok.com/signup")
                 elif platform == "instagram":
                     target_url = "https://www.instagram.com/"
-                    login_markers = ("/accounts/login",)
+                    login_markers = ("/accounts/login", "/challenge/")
                 else:
                     target_url = (
                         f"https://studio.youtube.com/channel/{youtube_channel_id}"
